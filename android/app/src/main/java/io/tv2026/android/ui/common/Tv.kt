@@ -156,22 +156,37 @@ fun Modifier.tvTextField(field: TvField): Modifier = composed {
         .onFocusChanged { if (!it.isFocused) field.editing = false }
         .onPreviewKeyEvent { e ->
             val handled = e.key in TV_FIELD_KEYS
-            // Releases are swallowed too, so the field never reacts to half a key press.
-            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent handled
+            if (!handled) return@onPreviewKeyEvent false
+            val arrow = e.key in TV_ARROWS
+            // While typing, the keyboard (Gboard) hands the arrows over to the app (after its
+            // microphone, notably), repeating them itself while the key is held. Leaving the
+            // field on the press closed the keyboard before the release: Gboard never saw it and
+            // kept sending "left" 20 times a second, to the whole box. So while typing, the
+            // field is left on the release, once the keyboard has seen the whole press; its own
+            // repeats are ignored.
+            val onRelease = arrow && field.editing
+            val act = if (onRelease) e.type == KeyEventType.KeyUp else e.type == KeyEventType.KeyDown
+            // The other half of the press is swallowed, so the field never reacts to half a press.
+            if (!act || (onRelease && e.nativeKeyEvent.repeatCount > 0)) return@onPreviewKeyEvent true
+            if (onRelease) {
+                keyboard?.hide()
+                field.editing = false
+            }
             when (e.key) {
                 Key.DirectionDown -> focus.moveFocus(FocusDirection.Down)
                 Key.DirectionUp -> focus.moveFocus(FocusDirection.Up)
                 // Left/right reach the side menu and the field's ✕ / micro buttons.
                 Key.DirectionLeft -> focus.moveFocus(FocusDirection.Left)
                 Key.DirectionRight -> focus.moveFocus(FocusDirection.Right)
-                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                else -> {
                     if (field.editing) keyboard?.show() else field.editing = true
-                    true
                 }
-                else -> false
             }
+            true
         }
 }
+
+private val TV_ARROWS = setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)
 
 private val TV_FIELD_KEYS = setOf(
     Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight,
