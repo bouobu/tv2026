@@ -24,6 +24,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -158,6 +159,12 @@ fun Modifier.tvTextField(field: TvField): Modifier = composed {
             val handled = e.key in TV_FIELD_KEYS
             if (!handled) return@onPreviewKeyEvent false
             val arrow = e.key in TV_ARROWS
+            // Arrows handed over by the open keyboard (Gboard after its microphone): they belong
+            // to the text, left/right move the cursor to correct it. Never leave the field (nor
+            // close the keyboard) on them: Gboard, losing its window in the middle of a press,
+            // never sees the release and repeats the arrow forever. Back closes the keyboard,
+            // then the arrows leave the field as usual.
+            if (arrow && field.editing && e.fromSoftKeyboard) return@onPreviewKeyEvent false
             // While typing, the keyboard (Gboard) hands the arrows over to the app (after its
             // microphone, notably), repeating them itself while the key is held. Leaving the
             // field on the press closed the keyboard before the release: Gboard never saw it and
@@ -184,7 +191,12 @@ fun Modifier.tvTextField(field: TvField): Modifier = composed {
             }
             true
         }
+        // What the text did not use (up/down, left at the start…) must not move the focus either.
+        .onKeyEvent { e -> e.key in TV_ARROWS && field.editing && e.fromSoftKeyboard }
 }
+
+private val androidx.compose.ui.input.key.KeyEvent.fromSoftKeyboard: Boolean
+    get() = nativeKeyEvent.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0
 
 private val TV_ARROWS = setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)
 
