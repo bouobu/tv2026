@@ -165,7 +165,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
-            else -> LazyVerticalGrid(
+            else -> io.tv2026.android.ui.common.TvKeepFocusedVisible { LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = if (LocalTvMode.current) 150.dp else 110.dp),
                 // TV: the focused poster grows and gets an outline; leave room so it isn't clipped.
@@ -180,7 +180,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
                         items[i]?.let { PosterCard(it) { onOpen(it.id) } }
                     }
                 }
-            }
+            } }
         }
     }
 }

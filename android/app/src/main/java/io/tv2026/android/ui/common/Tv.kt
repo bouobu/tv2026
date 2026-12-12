@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.focus.FocusDirection
@@ -226,8 +225,6 @@ fun Modifier.tvGridItem(
         grid.items[index] = me
         onDispose { if (grid.items[index] === me) grid.items.remove(index) }
     }
-    // Room kept around the focused poster: it grows (zoom) and gets an outline.
-    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     this.focusRequester(me).onPreviewKeyEvent { e ->
         val dir = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> 0 }
         if (dir == 0 || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -249,21 +246,7 @@ fun Modifier.tvGridItem(
                 state.scrollBy((dir * stride).toFloat())
                 repeat(4) { if (grid.items[target] == null) androidx.compose.runtime.withFrameNanos { } }
             }
-            grid.items[target]?.let { runCatching { it.requestFocus() } } ?: return@launch
-            // The whole poster with its title must be on screen: focusing alone can leave the
-            // row half below the bottom edge (title and year cut off).
-            // Let Compose's own bring-into-view finish first, or the two scrolls cancel each other.
-            androidx.compose.runtime.withFrameNanos { }
-            androidx.compose.runtime.snapshotFlow { state.isScrollInProgress }.first { !it }
-            val now = state.layoutInfo
-            now.visibleItemsInfo.firstOrNull { it.index == target }?.let { t ->
-                val below = t.offset.y + t.size.height + margin - now.viewportEndOffset
-                val above = now.viewportStartOffset - (t.offset.y - margin)
-                when {
-                    below > 0 -> state.scrollBy(below.toFloat())
-                    above > 0 -> state.scrollBy(-above.toFloat())
-                }
-            }
+            grid.items[target]?.let { runCatching { it.requestFocus() } }
         }
         true
     }
@@ -297,4 +280,37 @@ fun Modifier.tvSelectedChip(row: TvChipRow, selected: Boolean): Modifier {
     if (!selected) return this
     androidx.compose.runtime.DisposableEffect(row) { row.selectedShown = true; onDispose { row.selectedShown = false } }
     return this.focusRequester(row.selected)
+}
+
+/**
+ * TV: scrolling inside [content] only brings the focused element fully into view, with a
+ * margin for its zoom and outline, and no further. Compose's TV default puts every focused
+ * element at 30 % of the height: tall posters then hung below the screen edge (title cut
+ * off), and the list jumped on each move.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun TvKeepFocusedVisible(content: @Composable () -> Unit) {
+    if (!LocalTvMode.current) return content()
+    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+    val spec = remember(margin) {
+        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                // The focused element is drawn 5 % larger (tvFocus zoom) than the size given here.
+                val grow = size * 0.05f
+                val start = offset - margin - grow / 2
+                val end = offset + size + grow + margin - containerSize
+                return when {
+                    start < 0 && end > 0 -> end // can't fit: keep the bottom (title) on screen
+                    start < 0 -> start
+                    end > 0 -> end
+                    else -> 0f
+                }
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec,
+        content = content,
+    )
 }
