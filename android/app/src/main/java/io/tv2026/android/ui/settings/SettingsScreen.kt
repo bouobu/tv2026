@@ -1,6 +1,5 @@
 package io.tv2026.android.ui.settings
 
-import kotlinx.coroutines.async
 import io.tv2026.android.ui.common.rememberTvField
 import io.tv2026.android.ui.common.tvTextField
 import io.tv2026.android.ui.common.tvKeyboard
@@ -59,7 +58,10 @@ data class SettingsUiState(
     val error: String? = null,
 )
 
-class SettingsViewModel(private val repo: CatalogRepository) : ViewModel() {
+class SettingsViewModel(
+    private val repo: CatalogRepository,
+    private val updater: io.tv2026.android.core.data.CatalogUpdater,
+) : ViewModel() {
     val credentials = repo.credentials
     val vodCount = repo.vodCount()
     val seriesCount = repo.seriesCount()
@@ -94,16 +96,9 @@ class SettingsViewModel(private val repo: CatalogRepository) : ViewModel() {
 
     fun refreshAll() = run("Mise à jour…") {
         _state.update { it.copy(busy = "Films, séries et chaînes…") }
-        // Films (the big one) alongside séries then Direct: their downloads overlap the film
-        // grouping instead of waiting for it. Two lists at most in memory at once.
-        val (vod, rest) = kotlinx.coroutines.coroutineScope {
-            val vod = async { repo.refreshVod() }
-            val rest = async { repo.refreshSeries() to repo.refreshLive() }
-            vod.await() to rest.await()
-        }
-        val (series, live) = rest
+        val r = updater.updateAll()
         _state.update {
-            it.copy(message = "${vod.items} films, ${series.items} séries, ${live.items} chaînes mis à jour.")
+            it.copy(message = "${r.films} films, ${r.series} séries, ${r.channels} chaînes mis à jour.")
         }
     }
 
@@ -121,7 +116,7 @@ class SettingsViewModel(private val repo: CatalogRepository) : ViewModel() {
 @Composable
 fun SettingsScreen() {
     val container = appContainer()
-    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog) })
+    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog, container.updater) })
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val vod by vm.vodCount.collectAsStateWithLifecycle(0)
@@ -199,7 +194,18 @@ fun SettingsScreen() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Catalogue local", style = MaterialTheme.typography.titleMedium)
                     Text("$vod films · $series séries · $live chaînes")
-                    Button(onClick = vm::refreshAll, enabled = !busy, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Tout mettre à jour") }
+                    val updating by container.updater.running.collectAsStateWithLifecycle()
+                    val lastAt by container.updater.lastAt.collectAsStateWithLifecycle()
+                    Text(
+                        when {
+                            updating -> "Mise à jour du catalogue…"
+                            lastAt == 0L -> "Pas encore mis à jour depuis cette version."
+                            else -> "Dernière mise à jour : ${sinceLabel(lastAt)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = vm::refreshAll, enabled = !busy && !updating, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Tout mettre à jour") }
+                    AutoUpdateChoice()
                 }
             }
             PlayerSettingsCard()
@@ -298,6 +304,37 @@ private fun DisplaySettingsCard() {
             )
         }
     }
+}
+
+/** "il y a 3 h", "il y a 2 j"… */
+private fun sinceLabel(at: Long): String {
+    val min = ((System.currentTimeMillis() - at) / 60_000).coerceAtLeast(0)
+    return when {
+        min < 1 -> "à l'instant"
+        min < 60 -> "il y a $min min"
+        min < 48 * 60 -> "il y a ${min / 60} h"
+        else -> "il y a ${min / (24 * 60)} j"
+    }
+}
+
+@Composable
+private fun AutoUpdateChoice() {
+    val settings = appContainer().settings
+    val current by settings.autoUpdateHours.collectAsStateWithLifecycle()
+    Text("Mise à jour automatique", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    listOf(0 to "Désactivée", 6 to "Toutes les 6 h", 12 to "Toutes les 12 h", 24 to "Toutes les 24 h").forEach { (h, label) ->
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().tvFocus(zoom = 1f).selectable(h == current) { settings.setAutoUpdateHours(h) },
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.RadioButton(h == current, onClick = { settings.setAutoUpdateHours(h) })
+            Text(label)
+        }
+    }
+    Text(
+        "Pendant que l'application est ouverte, jamais pendant une vidéo.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

@@ -12,8 +12,11 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import io.tv2026.android.core.connection.ConnectionLock
 import io.tv2026.android.core.data.CatalogRepository
+import io.tv2026.android.core.data.CatalogUpdater
 import io.tv2026.android.core.data.HomeRepository
 import io.tv2026.android.core.data.RoomProgressStore
+import io.tv2026.android.core.data.episodeAfter
+import io.tv2026.android.core.data.playRequest
 import io.tv2026.android.core.security.TmdbKeyStore
 import io.tv2026.android.core.db.AppDatabase
 import io.tv2026.android.core.security.CredentialStore
@@ -33,13 +36,16 @@ class AppContainer(context: Context) {
     /** THE single-connection lock: shared by the player and (phase 4) the download engine. */
     val connectionLock = ConnectionLock()
     val catalog = CatalogRepository(database.catalogDao(), credentialStore)
-    val progress = RoomProgressStore(database.progressDao())
+    val progress = RoomProgressStore(database.progressDao()) { req ->
+        req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
+    }
     val tmdbKey = TmdbKeyStore(context)
     val home = HomeRepository(
         database.progressDao(), database.catalogDao(), database.trendingDao(), tmdbKey,
         context.getSharedPreferences("tmdb_cache", Context.MODE_PRIVATE),
     )
     val settings = AppSettings(context)
+    val updater = CatalogUpdater(catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope)
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
 
     /** Downloads land in app-specific storage (no permission; removed with the app). */

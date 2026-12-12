@@ -197,7 +197,13 @@ class CatalogRepository(
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)
     suspend fun vodInfo(id: Long): VodInfo = client().getVodInfo(id)
-    suspend fun seriesInfo(id: Long): SeriesInfo = client().getSeriesInfo(id)
+    suspend fun seriesInfo(id: Long): SeriesInfo = client().getSeriesInfo(id).also { lastSeries = it }
+
+    /** Last series opened: the player and "en cours" ask for it again right after the page. */
+    @Volatile private var lastSeries: SeriesInfo? = null
+
+    /** [seriesInfo], reusing the last one fetched when it is the same series. */
+    suspend fun seriesInfoCached(id: Long): SeriesInfo = lastSeries?.takeIf { it.seriesId == id } ?: seriesInfo(id)
     suspend fun shortEpg(streamId: Long): List<EpgEntry> = client().getShortEpg(streamId, 2)
 
     /**

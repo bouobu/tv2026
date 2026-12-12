@@ -45,3 +45,10 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_watched_parent_id` ON `watched` (`parent_id`)")
     }
 }
+
+/** v8: finished films / episodes stay in "en cours" (removed by hand only). */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `progress` ADD COLUMN `finished` INTEGER NOT NULL DEFAULT 0")
+    }
+}

@@ -34,8 +34,17 @@ data class ContinueItem(
     private val playTitle: String,
     /** Series of an episode: "en cours" opens its page. */
     val parentId: Long?,
+    /** Watched to the end (stays until removed by hand). */
+    val finished: Boolean = false,
 ) {
-    val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    /** Next episode of the series, not started yet. */
+    val upNext: Boolean get() = !finished && positionMs == 0L
+
+    val progress: Float get() = when {
+        finished -> 1f
+        durationMs > 0 -> (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        else -> 0f
+    }
 
     /** Playing it resumes at the saved position (the player reads it). */
     fun request() = PlayRequest(
@@ -80,13 +89,13 @@ class HomeRepository(
         if (ext.isEmpty()) return null
         return ContinueItem(
             MediaKind.MOVIE, r.mediaId, v?.displayName?.ifEmpty { null } ?: v?.name ?: r.title, null,
-            r.image ?: v?.streamIcon, r.positionMs, r.durationMs, ext, r.title, null,
+            r.image ?: v?.streamIcon, r.positionMs, r.durationMs, ext, r.title, null, r.finished,
         )
     }
 
     private fun episodeItem(r: ProgressEntity, s: SeriesEntity?) = ContinueItem(
         MediaKind.EPISODE, r.mediaId, s?.displayName?.ifEmpty { null } ?: s?.name ?: r.title, r.subtitle,
-        r.image ?: s?.cover, r.positionMs, r.durationMs, r.ext, r.title, r.parentId,
+        r.image ?: s?.cover, r.positionMs, r.durationMs, r.ext, r.title, r.parentId, r.finished,
     )
 
     /**

@@ -11,6 +11,7 @@ import androidx.compose.ui.focus.focusRequester
 import android.content.Intent
 import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import io.tv2026.android.core.download.DownloadService
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Download
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         openRequest.value = intent?.getStringExtra(EXTRA_OPEN)
         setContent { Tv2026Theme { AppRoot(openRequest) } }
+        checkCatalogUpdates()
     }
 
     private val openRequest = mutableStateOf<String?>(null)
@@ -90,6 +92,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_OPEN)?.let { openRequest.value = it }
+    }
+
+    /**
+     * Automatic catalogue update, checked while this screen is visible: a while after it
+     * appears (start, wake from standby, back from the player), then every 30 min — the box
+     * often stays on this app for days. Never starts during playback (the player covers it).
+     */
+    private fun checkCatalogUpdates() {
+        val c = (application as Tv2026App).container
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                kotlinx.coroutines.delay(UPDATE_FIRST_CHECK_MS)
+                while (true) {
+                    c.updater.updateIfDue(c.settings.autoUpdateHours.value)
+                    kotlinx.coroutines.delay(UPDATE_CHECK_EVERY_MS)
+                }
+            }
+        }
     }
 
     override fun onStart() {
@@ -103,6 +123,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val UPDATE_FIRST_CHECK_MS = 15_000L
+        const val UPDATE_CHECK_EVERY_MS = 30 * 60_000L
         const val EXTRA_OPEN = "open"
         const val OPEN_DOWNLOADS = "downloads"
     }

@@ -25,7 +25,15 @@ data class ProgressEntity(
     /** Series id of an episode. */
     @ColumnInfo(name = "parent_id") val parentId: Long? = null,
     val image: String? = null,
-)
+    /**
+     * Watched to the end: kept so the card stays in "en cours" until removed by hand.
+     * Never a resume point (playing it again starts from the beginning).
+     */
+    @ColumnInfo(defaultValue = "0") val finished: Boolean = false,
+) {
+    /** Actually started and not finished: has a position to resume from. */
+    val resumable: Boolean get() = !finished && positionMs > 0
+}
 
 /** A film or episode watched to the end (≥ 95 %, or "next episode" near the end). */
 @Entity(tableName = "watched", primaryKeys = ["kind", "media_id"], indices = [androidx.room.Index("parent_id")])

@@ -90,7 +90,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
         for ((title, list) in listOf("Films en cours" to resumeMovies, "Séries en cours" to resumeEpisodes)) {
             if (list.isEmpty()) continue
             item(key = title) {
-                Row(title, hint = if (LocalTvMode.current) "Maintenir OK pour retirer" else null) {
+                Row(title) {
                     items(list, key = { "${it.kind}:${it.id}" }) { item ->
                         val key = "${item.kind}:${item.id}"
                         ContinueCard(
@@ -163,14 +163,9 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
 }
 
 @Composable
-private fun Row(title: String, hint: String? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun Row(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (hint != null) Text(
-                "   $hint", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(title, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
         LazyRow(
             contentPadding = if (LocalTvMode.current) PaddingValues(horizontal = 20.dp, vertical = 14.dp) else PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -184,7 +179,10 @@ private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Poster with the progress bar; tap opens its page, ✕ (or a long press) removes it from the list. */
+/**
+ * Poster with the progress bar; tap opens its page. Removing (by hand only — finished titles
+ * stay): ✕ on the poster (phone), "Retirer" under it (TV), or a long press.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () -> Unit, removeFocus: FocusRequester) {
@@ -203,8 +201,9 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
         }
         true
     }
+    Column(Modifier.width(posterWidth())) {
     Column(
-        Modifier.width(posterWidth()).focusRequester(removeFocus).then(remote).tvFocus()
+        Modifier.fillMaxWidth().focusRequester(removeFocus).then(remote).tvFocus()
             .combinedClickable(onClick = onPlay, onLongClick = { menu = true }),
     ) {
         Box(
@@ -221,7 +220,7 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
                 modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(6.dp),
             )
             // Visible remove button (long press does the same). On TV the remote can't reach a
-            // button inside the card: a long OK press opens the menu (hint by the row title).
+            // button inside the card: "Retirer" sits under it instead.
             if (!tv) IconButton(
                 onClick = onRemove,
                 modifier = Modifier.align(Alignment.TopEnd).size(36.dp).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f),
@@ -231,7 +230,7 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(3.dp).size(18.dp),
                 )
             }
-            LinearProgressIndicator(
+            if (item.progress > 0f) LinearProgressIndicator(
                 progress = { item.progress },
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
             )
@@ -242,10 +241,25 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
         Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp))
         Text(
-            item.subtitle ?: "Reprise à ${formatTime(item.positionMs)}",
+            when {
+                item.kind == MediaKind.MOVIE -> if (item.finished) "Vu" else "Reprise à ${formatTime(item.positionMs)}"
+                item.finished -> listOfNotNull("Vu", item.subtitle).joinToString(" · ")
+                item.upNext -> "À suivre : ${item.subtitle.orEmpty()}"
+                else -> item.subtitle.orEmpty()
+            },
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    // TV: down from the poster lands here; down again goes to the next row.
+    if (tv) androidx.compose.material3.TextButton(
+        onClick = onRemove,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+        modifier = Modifier.padding(top = 4.dp).tvFocus(RoundedCornerShape(50), 1.05f),
+    ) {
+        Icon(Icons.Default.Close, null, Modifier.size(16.dp))
+        Text("Retirer", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium)
+    }
     }
 }
 

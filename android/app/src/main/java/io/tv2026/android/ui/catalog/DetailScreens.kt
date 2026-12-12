@@ -122,7 +122,7 @@ private fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composab
 }
 
 @Composable
-private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, download: @Composable () -> Unit) {
+private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = false, download: @Composable () -> Unit) {
     // On TV the remote starts on "Lire": OK right away plays the film.
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -130,7 +130,7 @@ private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, download: @Composab
     Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 8.dp)) {
         Button(onClick = onPlay, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f).focusRequester(playFocus)) {
             Icon(Icons.Default.PlayArrow, null)
-            Text(if (resumeMs != null) "Reprendre à ${formatTime(resumeMs)}" else "Lire")
+            Text(if (resumeMs != null) "Reprendre à ${formatTime(resumeMs)}" else if (seen) "Revoir" else "Lire")
         }
         download()
     }
@@ -240,8 +240,9 @@ private fun MovieBody(info: VodInfo, modifier: Modifier) {
         val playRow: @Composable () -> Unit = {
             val dl = rememberDownload(DownloadKind.MOVIE, info.streamId)
             PlayButtons(
-                resume?.positionMs,
+                resume?.takeIf { it.resumable }?.positionMs,
                 onPlay = { PlayerActivity.start(context, PlayRequest(PlayKind.MOVIE, info.streamId, info.containerExtension, info.name, image = info.posterUrl)) },
+                seen = resume?.finished == true,
             ) {
                 DownloadButton(dl) {
                     DownloadRequest(DownloadKind.MOVIE, info.streamId, info.name, info.containerExtension, image = info.posterUrl)
@@ -308,7 +309,9 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier) {
     val progressDao = appContainer().database.progressDao()
     // null until read: the season shown on arrival must not be picked from empty data.
     val progressOrNull by remember(info.seriesId) { progressDao.observeAll(MediaKind.EPISODE) }.collectAsStateWithLifecycle(null)
-    val progress = progressOrNull.orEmpty()
+    // Only real resume points: finished episodes (kept for "en cours") and the next one
+    // queued there (not started) are not "in progress".
+    val progress = progressOrNull.orEmpty().filter { it.resumable }
     val resumeById = progress.associate { it.mediaId to it }
     val watchedOrNull by remember(info.seriesId) { progressDao.observeWatchedEpisodes(info.seriesId) }.collectAsStateWithLifecycle(null)
     val watched = watchedOrNull.orEmpty()
