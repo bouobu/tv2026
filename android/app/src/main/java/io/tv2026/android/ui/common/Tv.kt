@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.focus.FocusDirection
@@ -195,12 +196,18 @@ fun Modifier.tvBackToTop(onBack: suspend () -> Unit): Modifier = composed {
 }
 
 /** Focus requesters of a lazy grid's composed items, by index (see [tvGridItem]). */
-class TvGridFocus {
+class TvGridFocus internal constructor(
+    /** Outlives the items: the one a move starts from may scroll away and be disposed mid-move. */
+    internal val scope: kotlinx.coroutines.CoroutineScope,
+) {
     internal val items = HashMap<Int, androidx.compose.ui.focus.FocusRequester>()
 }
 
 @Composable
-fun rememberTvGridFocus(): TvGridFocus = remember { TvGridFocus() }
+fun rememberTvGridFocus(): TvGridFocus {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return remember(scope) { TvGridFocus(scope) }
+}
 
 /**
  * TV, on the wrapper of a lazy grid item: up/down go exactly one row, same column. Compose's
@@ -219,7 +226,8 @@ fun Modifier.tvGridItem(
         grid.items[index] = me
         onDispose { if (grid.items[index] === me) grid.items.remove(index) }
     }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Room kept around the focused poster: it grows (zoom) and gets an outline.
+    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     this.focusRequester(me).onPreviewKeyEvent { e ->
         val dir = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> 0 }
         if (dir == 0 || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -232,7 +240,7 @@ fun Modifier.tvGridItem(
             target = info.totalItemsCount - 1
             if (target / cols == index / cols) return@onPreviewKeyEvent true // already on the last row
         }
-        scope.launch {
+        grid.scope.launch {
             if (grid.items[target] == null) {
                 // One row further: an item's height plus the gap between rows.
                 val a = visible.firstOrNull { it.index == index }
@@ -241,7 +249,21 @@ fun Modifier.tvGridItem(
                 state.scrollBy((dir * stride).toFloat())
                 repeat(4) { if (grid.items[target] == null) androidx.compose.runtime.withFrameNanos { } }
             }
-            grid.items[target]?.let { runCatching { it.requestFocus() } }
+            grid.items[target]?.let { runCatching { it.requestFocus() } } ?: return@launch
+            // The whole poster with its title must be on screen: focusing alone can leave the
+            // row half below the bottom edge (title and year cut off).
+            // Let Compose's own bring-into-view finish first, or the two scrolls cancel each other.
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.snapshotFlow { state.isScrollInProgress }.first { !it }
+            val now = state.layoutInfo
+            now.visibleItemsInfo.firstOrNull { it.index == target }?.let { t ->
+                val below = t.offset.y + t.size.height + margin - now.viewportEndOffset
+                val above = now.viewportStartOffset - (t.offset.y - margin)
+                when {
+                    below > 0 -> state.scrollBy(below.toFloat())
+                    above > 0 -> state.scrollBy(-above.toFloat())
+                }
+            }
         }
         true
     }

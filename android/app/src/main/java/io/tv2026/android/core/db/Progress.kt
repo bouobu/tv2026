@@ -64,6 +64,10 @@ abstract class ProgressDao {
     @Query("SELECT * FROM watched WHERE kind = 'EPISODE' AND parent_id = :seriesId ORDER BY watched_at DESC")
     abstract fun observeWatchedEpisodes(seriesId: Long): Flow<List<WatchedEntity>>
 
+    /** "Retirer" on a series in "en cours": every started episode of it, not just the latest. */
+    @Query("DELETE FROM progress WHERE kind = 'EPISODE' AND parent_id = :seriesId")
+    abstract suspend fun deleteSeriesEpisodes(seriesId: Long)
+
     /** After an episode is finished: the older episodes of that series are done too. */
     @Query("DELETE FROM progress WHERE kind = 'EPISODE' AND parent_id = :seriesId AND updated_at <= :before")
     abstract suspend fun deleteOlderEpisodes(seriesId: Long, before: Long)

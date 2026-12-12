@@ -89,7 +89,15 @@ class HomeRepository(
         r.image ?: s?.cover, r.positionMs, r.durationMs, r.ext, r.title, r.parentId,
     )
 
-    suspend fun removeContinue(item: ContinueItem) = progressDao.delete(item.kind, item.id)
+    /**
+     * Series: one card stands for the whole series, so every episode position goes — removing
+     * only the latest one would let an older episode take its place on the next refresh.
+     */
+    suspend fun removeContinue(item: ContinueItem) {
+        val series = item.parentId
+        if (item.kind == MediaKind.EPISODE && series != null) progressDao.deleteSeriesEpisodes(series)
+        else progressDao.delete(item.kind, item.id)
+    }
 
     // ------------------------------------------------------------ trending
 
