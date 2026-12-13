@@ -213,7 +213,15 @@ private fun AppRoot(openRequest: MutableState<String?>) {
     fun Page(tab: Tab, content: @Composable () -> Unit) =
         CompositionLocalProvider(LocalPageFocus provides pageFocus.getValue(tab), content = content)
     val host: @Composable (Modifier) -> Unit = { m ->
-        NavHost(nav, startDestination = start, modifier = m) {
+        // No fade between screens: the side menu (or bottom bar) appears and disappears at once
+        // when a detail page opens or closes, so a fade made the menu change before the page did.
+        NavHost(
+            nav, startDestination = start, modifier = m,
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
+            exitTransition = { androidx.compose.animation.ExitTransition.None },
+            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+            popExitTransition = { androidx.compose.animation.ExitTransition.None },
+        ) {
             composable(Tab.HOME.route) { Page(Tab.HOME) {
                 HomeScreen(
                     onOpenMovie = { id -> openDetail(Tab.HOME, "movie/$id") },

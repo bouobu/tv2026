@@ -154,12 +154,17 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             Tv2026Theme {
                 val next by vm.nextEpisode.collectAsState()
+                // Same TV / phone choice as the main screen (pick lists open on the current choice…).
+                val uiMode by (application as Tv2026App).container.settings.uiMode.collectAsState()
+                val tv = androidx.compose.runtime.remember(uiMode) { io.tv2026.android.ui.common.useTvLayout(uiMode, this) }
+                androidx.compose.runtime.CompositionLocalProvider(io.tv2026.android.ui.common.LocalTvMode provides tv) {
                 PlayerScreen(
                     vm.engine, vm.controller, inPip = inPip.value, onClose = ::finish, onSwitchEngine = vm::switchEngine,
                     nextEpisode = next, onNext = vm::playNext,
                     avOffsetMs = vm.avOffsetMs.collectAsState().value, bluetooth = vm.bluetooth.collectAsState().value,
                     onAvOffset = vm::setAvOffset,
                 )
+                }
             }
         }
         if (savedInstanceState == null) intent.toPlayRequest()?.let(vm.controller::open) ?: finish()

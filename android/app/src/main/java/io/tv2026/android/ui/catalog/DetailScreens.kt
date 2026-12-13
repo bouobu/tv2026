@@ -338,6 +338,11 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier) {
     }
     val season = info.seasons.getOrNull(seasonIndex)
     val seasonChips = io.tv2026.android.ui.common.rememberTvChipRow()
+    // The row opens scrolled to the season shown (one chip before it shows there are more).
+    val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(seasonChosen) {
+        if (seasonChosen) seasonRow.scrollToItem((seasonIndex - 1).coerceAtLeast(0))
+    }
     val resumeRow: @Composable () -> Unit = {
         target?.let { ep ->
             val left = ordered.size - ordered.indexOf(ep)
@@ -386,6 +391,7 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier) {
                 // TV: room around the chips for the focus outline (the row clips its content).
                 LazyRow(
                     Modifier.tvChipRow(seasonChips),
+                    state = seasonRow,
                     contentPadding = if (tv) androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         else androidx.compose.foundation.layout.PaddingValues(0.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -63,6 +63,14 @@ import io.tv2026.android.ui.common.appContainer
 import io.tv2026.android.ui.player.PlayerActivity
 import io.tv2026.android.ui.player.formatTime
 import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.tv2026.android.core.data.HomeRepository
+import io.tv2026.android.ui.common.factory
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 
 /** Accueil: "Continuer à regarder", then (with a TMDB key) this week's trending titles. */
 @Composable
@@ -70,13 +78,19 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
     val home = appContainer().home
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val resume by home.continueWatching.collectAsStateWithLifecycle(emptyList())
+    // Kept by the view model while a detail page is open: coming back, the rows are there on
+    // the first frame, so the lists restore their scroll and the opened card gets the focus.
+    val vm: HomeViewModel = viewModel(factory = factory { HomeViewModel(home) })
+    val resumeOrNull by vm.resume.collectAsStateWithLifecycle()
     val hasKey by home.hasTmdbKey.collectAsStateWithLifecycle()
-    val movies by home.trendingMovies.collectAsStateWithLifecycle(emptyList())
-    val shows by home.trendingSeries.collectAsStateWithLifecycle(emptyList())
-
+    val moviesOrNull by vm.movies.collectAsStateWithLifecycle()
+    val showsOrNull by vm.shows.collectAsStateWithLifecycle()
     // At most every 12 h (the repository decides); quiet on failure, Réglages shows errors.
     LaunchedEffect(hasKey) { if (hasKey) home.refreshTrending() }
+    val resume = resumeOrNull ?: return
+    val movies = moviesOrNull ?: return
+    val shows = showsOrNull ?: return
+
     val removeFocus = remember { mutableMapOf<String, FocusRequester>() }
 
     LazyColumn(
@@ -84,7 +98,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item { Text("Accueil", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 16.dp)) }
+        item(key = "title") { Text("Accueil", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 16.dp)) }
 
         val resumeMovies = resume.filter { it.kind == MediaKind.MOVIE }
         val resumeEpisodes = resume.filter { it.kind == MediaKind.EPISODE }
@@ -121,7 +135,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
             }
         }
         if (hasKey && movies.isNotEmpty()) {
-            item {
+            item(key = "trending-movies") {
                 Row("Tendances films") {
                     items(movies, key = { it.streamId }) { v ->
                         Box(Modifier.width(posterWidth())) {
@@ -134,7 +148,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
             }
         }
         if (hasKey && shows.isNotEmpty()) {
-            item {
+            item(key = "trending-series") {
                 Row("Tendances séries") {
                     items(shows, key = { it.seriesId }) { s ->
                         Box(Modifier.width(posterWidth())) {
@@ -148,7 +162,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
         }
 
         // Explanations for empty rows.
-        item {
+        item(key = "hints") {
             // TV: not left of the cards above, or "left" from a card would land on the button
             // below instead of the side menu.
             Column(Modifier.padding(horizontal = if (LocalTvMode.current) 24.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -267,3 +281,10 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
 
 @Composable
 private fun posterWidth() = if (LocalTvMode.current) 150.dp else 120.dp
+
+/** Null until loaded: the page is drawn once, complete (see [HomeScreen]). */
+class HomeViewModel(home: HomeRepository) : ViewModel() {
+    val resume: StateFlow<List<ContinueItem>?> = home.continueWatching.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val movies: StateFlow<List<io.tv2026.android.core.db.VodStreamEntity>?> = home.trendingMovies.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val shows: StateFlow<List<io.tv2026.android.core.db.SeriesEntity>?> = home.trendingSeries.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+}
