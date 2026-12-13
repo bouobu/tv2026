@@ -181,6 +181,7 @@ private fun AppRoot(openRequest: MutableState<String?>) {
         val previous = lastTab
         if (onTab) lastTab = currentTab
         val changed = previous != null && previous != currentTab
+        if (changed && currentTab != null) pageFocus.getValue(currentTab).disarm()
         if (tv && onTab && currentTab != null && (changed || enterCurrent > 0)) {
             // The page composes, then loads its rows (Accueil: several queries, slow on the
             // box): wait up to 3 s for its first element, as long as the focus is still on
@@ -203,6 +204,8 @@ private fun AppRoot(openRequest: MutableState<String?>) {
         launchSingleTop = true
         restoreState = true
     }
+    /** Detail page opened from a tab: coming back, the focus returns to the card. */
+    fun openDetail(tab: Tab, route: String) { pageFocus.getValue(tab).arm(); nav.navigate(route) }
     @Composable
     fun Page(tab: Tab, content: @Composable () -> Unit) =
         CompositionLocalProvider(LocalPageFocus provides pageFocus.getValue(tab), content = content)
@@ -210,8 +213,8 @@ private fun AppRoot(openRequest: MutableState<String?>) {
         NavHost(nav, startDestination = start, modifier = m) {
             composable(Tab.HOME.route) { Page(Tab.HOME) {
                 HomeScreen(
-                    onOpenMovie = { id -> nav.navigate("movie/$id") },
-                    onOpenSeries = { id -> nav.navigate("show/$id") },
+                    onOpenMovie = { id -> openDetail(Tab.HOME, "movie/$id") },
+                    onOpenSeries = { id -> openDetail(Tab.HOME, "show/$id") },
                     onOpenSettings = {
                         nav.navigate(Tab.SETTINGS.route) {
                             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -221,8 +224,8 @@ private fun AppRoot(openRequest: MutableState<String?>) {
                     },
                 )
             } }
-            composable(Tab.MOVIES.route) { Page(Tab.MOVIES) { CatalogScreen(CatalogKind.VOD) { id -> nav.navigate("movie/$id") } } }
-            composable(Tab.SERIES.route) { Page(Tab.SERIES) { CatalogScreen(CatalogKind.SERIES) { id -> nav.navigate("show/$id") } } }
+            composable(Tab.MOVIES.route) { Page(Tab.MOVIES) { CatalogScreen(CatalogKind.VOD) { id -> openDetail(Tab.MOVIES, "movie/$id") } } }
+            composable(Tab.SERIES.route) { Page(Tab.SERIES) { CatalogScreen(CatalogKind.SERIES) { id -> openDetail(Tab.SERIES, "show/$id") } } }
             composable(Tab.LIVE.route) { Page(Tab.LIVE) { LiveScreen() } }
             composable(Tab.DOWNLOADS.route) { Page(Tab.DOWNLOADS) { DownloadsScreen() } }
             composable(Tab.SETTINGS.route) { Page(Tab.SETTINGS) { SettingsScreen() } }

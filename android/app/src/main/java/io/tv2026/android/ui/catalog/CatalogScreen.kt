@@ -41,6 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import io.tv2026.android.ui.common.VoiceSearchButton
+import io.tv2026.android.ui.common.tvReturnFocus
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -128,6 +130,20 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
 
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val gridFocus = rememberTvGridFocus()
+    // TV, back from a detail page: the grid may come back at another position (its items
+    // reload), the poster opened then is not on screen and can't take the focus back
+    // (tvReturnFocus): bring it back into view first.
+    var reopen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
+    val tvMode = LocalTvMode.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val target = reopen.takeIf { it >= 0 && tvMode } ?: return@LaunchedEffect
+        reopen = -1
+        kotlinx.coroutines.withTimeoutOrNull(2_000) {
+            androidx.compose.runtime.snapshotFlow { items.itemCount }.first { it > target }
+            androidx.compose.runtime.withFrameNanos { }
+            if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) gridState.scrollToItem(target)
+        }
+    }
     val searchFocus = remember { FocusRequester() }
     val chips = io.tv2026.android.ui.common.rememberTvChipRow()
     Column(Modifier.fillMaxSize()) {
@@ -179,7 +195,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             ) {
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     Box(Modifier.tvGridItem(i, gridState, gridFocus)) {
-                        items[i]?.let { PosterCard(it) { onOpen(it.id) } }
+                        items[i]?.let { PosterCard(it) { reopen = i; onOpen(it.id) } }
                     }
                 }
             } }
@@ -205,8 +221,8 @@ private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
 }
 
 @Composable
-fun PosterCard(item: PosterItem, onClick: () -> Unit) {
-    Column(Modifier.tvFocus().clickable(onClick = onClick)) {
+fun PosterCard(item: PosterItem, focusKey: Any = item.id, onClick: () -> Unit) {
+    Column(Modifier.tvReturnFocus(focusKey).tvFocus().clickable(onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),

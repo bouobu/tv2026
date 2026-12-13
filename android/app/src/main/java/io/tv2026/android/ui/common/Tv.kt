@@ -81,6 +81,50 @@ class PageFocus {
 
     /** null when the page has nothing to focus. */
     fun target(): androidx.compose.ui.focus.FocusRequester? = last ?: elements.firstOrNull()
+
+    // Back from a detail page: the page is composed anew, the focus must go back to the
+    // card that was opened ([tvReturnFocus]), not to the side menu.
+    internal var lastKey: String? = null
+    internal var returnKey by mutableStateOf<String?>(null)
+    /** Bumped by [arm]: only cards composed after it (the page coming back) take the focus. */
+    internal var armCount = 0
+
+    /** Before opening a detail page from this page. */
+    fun arm() { returnKey = lastKey; armCount++ }
+
+    /** Entering the page from the menu: its own rule applies (where the focus was, or the top). */
+    fun disarm() { returnKey = null }
+}
+
+/**
+ * TV, on a card that opens a detail page: coming back from that page puts the focus back on
+ * it. [key]: unique within the page.
+ */
+fun Modifier.tvReturnFocus(key: Any): Modifier = composed {
+    val page = LocalPageFocus.current
+    if (!LocalTvMode.current || page == null) return@composed this
+    val k = key.toString()
+    val me = remember { androidx.compose.ui.focus.FocusRequester() }
+    val born = remember { page.armCount }
+    var focused by remember { mutableStateOf(false) }
+    val mine = page.returnKey == k && born == page.armCount
+    LaunchedEffect(mine) {
+        if (!mine) return@LaunchedEffect
+        // The card may not be placed yet (list restoring its position): retry for 2 s.
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (!focused && page.returnKey == k && System.nanoTime() < deadline) {
+            runCatching { me.requestFocus() }
+            androidx.compose.runtime.withFrameNanos { }
+        }
+        if (page.returnKey == k) page.returnKey = null
+    }
+    this.focusRequester(me).onFocusChanged {
+        focused = it.hasFocus
+        if (it.hasFocus) {
+            page.lastKey = k
+            if (page.returnKey == k && born == page.armCount) page.returnKey = null
+        }
+    }
 }
 
 /** Provided around the pages of the tabs (not the side menu, not detail pages). */

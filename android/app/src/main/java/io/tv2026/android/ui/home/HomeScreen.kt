@@ -1,6 +1,7 @@
 package io.tv2026.android.ui.home
 
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import io.tv2026.android.ui.common.tvReturnFocus
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
@@ -113,6 +114,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
                                 scope.launch { home.removeContinue(item) }
                             },
                             removeFocus = removeFocus.getOrPut(key) { FocusRequester() },
+                            focusKey = "c:$key",
                         )
                     }
                 }
@@ -123,7 +125,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
                 Row("Tendances films") {
                     items(movies, key = { it.streamId }) { v ->
                         Box(Modifier.width(posterWidth())) {
-                            PosterCard(PosterItem(v.streamId, v.displayName.ifEmpty { v.name }, v.streamIcon, v.rating, v.year, v.versionCount)) {
+                            PosterCard(PosterItem(v.streamId, v.displayName.ifEmpty { v.name }, v.streamIcon, v.rating, v.year, v.versionCount), focusKey = "tm:${v.streamId}") {
                                 onOpenMovie(v.streamId)
                             }
                         }
@@ -136,7 +138,7 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
                 Row("Tendances séries") {
                     items(shows, key = { it.seriesId }) { s ->
                         Box(Modifier.width(posterWidth())) {
-                            PosterCard(PosterItem(s.seriesId, s.displayName.ifEmpty { s.name }, s.cover, s.rating, s.year, s.versionCount)) {
+                            PosterCard(PosterItem(s.seriesId, s.displayName.ifEmpty { s.name }, s.cover, s.rating, s.year, s.versionCount), focusKey = "ts:${s.seriesId}") {
                                 onOpenSeries(s.seriesId)
                             }
                         }
@@ -185,7 +187,7 @@ private fun Hint(text: String) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () -> Unit, removeFocus: FocusRequester) {
+private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () -> Unit, removeFocus: FocusRequester, focusKey: String) {
     var menu by remember { mutableStateOf(false) }
     val tv = LocalTvMode.current
     // TV: OK resumes, a long OK press opens the menu (Compose doesn't turn a held key into a
@@ -203,7 +205,7 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
     }
     Column(Modifier.width(posterWidth())) {
     Column(
-        Modifier.fillMaxWidth().focusRequester(removeFocus).then(remote).tvFocus()
+        Modifier.fillMaxWidth().focusRequester(removeFocus).tvReturnFocus(focusKey).then(remote).tvFocus()
             .combinedClickable(onClick = onPlay, onLongClick = { menu = true }),
     ) {
         Box(
