@@ -237,11 +237,12 @@ private fun TmdbSettingsCard() {
     var message by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tendances (TMDB)", style = MaterialTheme.typography.titleMedium)
+            Text("TMDB : tendances et genres", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Affiche dans l'Accueil les films et séries tendance de la semaine présents dans votre catalogue. " +
-                    "Créez une clé gratuite sur themoviedb.org (Paramètres › API). Seule la liste publique des " +
-                    "tendances est téléchargée ; rien de votre catalogue ni de vos identifiants n'est envoyé.",
+                "Affiche dans l'Accueil les films et séries tendance de la semaine présents dans votre catalogue, " +
+                    "et permet de filtrer Films et Séries par genre (Action, Comédie…). Créez une clé gratuite sur " +
+                    "themoviedb.org (Paramètres › API). Pour trouver les genres, l'app envoie à TMDB le titre et " +
+                    "l'année de vos films et séries (ou leur numéro TMDB) ; jamais l'adresse du fournisseur ni vos identifiants.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (hasKey) {
@@ -270,7 +271,7 @@ private fun TmdbSettingsCard() {
                     busy = true; message = null
                     scope.launch {
                         home.saveTmdbKey(key).fold(
-                            { key = ""; message = "Clé valide. Les tendances sont dans l'Accueil." },
+                            { key = ""; message = "Clé valide. Les tendances sont dans l'Accueil ; les genres se préparent en arrière-plan." },
                             { message = it.message ?: "Vérification impossible." },
                         )
                         busy = false

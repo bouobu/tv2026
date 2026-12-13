@@ -184,11 +184,17 @@ class CatalogRepository(
     fun seriesCount(): Flow<Int> = dao.seriesCount()
     fun liveCount(): Flow<Int> = dao.liveCount()
 
-    fun vodPager(categoryId: String?, search: String, sort: SortOrder): Flow<PagingData<VodStreamEntity>> =
-        Pager(PAGING) { dao.vodPaging(CatalogQuery.build("vod_streams", categoryId, search, sort, "added_at", groupIdColumn = "stream_id")) }.flow
+    fun vodPager(categoryId: String?, search: String, sort: SortOrder, genreId: Int? = null): Flow<PagingData<VodStreamEntity>> =
+        Pager(PAGING) {
+            dao.vodPaging(CatalogQuery.build("vod_streams", categoryId, search, sort, "added_at", groupIdColumn = "stream_id",
+                genre = genreId?.let { CatalogKind.VOD to it }))
+        }.flow
 
-    fun seriesPager(categoryId: String?, search: String, sort: SortOrder): Flow<PagingData<SeriesEntity>> =
-        Pager(PAGING) { dao.seriesPaging(CatalogQuery.build("series", categoryId, search, sort, "last_modified", groupIdColumn = "series_id")) }.flow
+    fun seriesPager(categoryId: String?, search: String, sort: SortOrder, genreId: Int? = null): Flow<PagingData<SeriesEntity>> =
+        Pager(PAGING) {
+            dao.seriesPaging(CatalogQuery.build("series", categoryId, search, sort, "last_modified", groupIdColumn = "series_id",
+                genre = genreId?.let { CatalogKind.SERIES to it }))
+        }.flow
 
     fun livePager(categoryId: String?, search: String): Flow<PagingData<LiveStreamEntity>> =
         Pager(PAGING) {

@@ -19,6 +19,10 @@ class Tv2026App : Application() {
             runCatching { container.catalog.regroupIfNeeded() }
                 .onFailure { android.util.Log.w("TV2026", "Version grouping failed: ${it::class.simpleName}") }
         }
+        // TMDB genres: at start-up (resumes an unfinished lookup) and as soon as a key is added.
+        container.appScope.launch {
+            container.tmdbKey.hasKey.collect { if (it) container.genres.start() }
+        }
         // Keep the foreground service up whenever the queue has work.
         container.appScope.launch {
             container.database.downloadDao().observeAll()

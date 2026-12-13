@@ -19,9 +19,14 @@ object CatalogQuery {
         recentColumn: String,
         /** Set for films/series: one row per group of copies (the best-ranked one). */
         groupIdColumn: String? = null,
+        /** Films/series: only titles with this TMDB genre (see Genres.kt). */
+        genre: Pair<CatalogKind, Int>? = null,
     ): SimpleSQLiteQuery {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any>()
+        // Genres belong to a whole group of copies: filtering on them keeps whole groups.
+        val genreWhere = genre?.let { "group_key IN (SELECT group_key FROM title_genres WHERE kind = ? AND genre_id = ?)" }
+        val genreArgs = genre?.let { listOf<Any>(it.first.name, it.second) }.orEmpty()
         if (!categoryId.isNullOrEmpty()) {
             where += "category_id = ?"
             args += categoryId
@@ -41,8 +46,10 @@ object CatalogQuery {
         // Unfiltered films/series: read the precomputed preferred copies. GROUP BY over the
         // whole table (200k rows) per page made opening a tab take seconds on a TV box.
         if (groupIdColumn != null && where.isEmpty()) {
-            return SimpleSQLiteQuery("SELECT * FROM $table WHERE is_primary = 1 ORDER BY $order", args.toTypedArray())
+            val g = genreWhere?.let { " AND $it" }.orEmpty()
+            return SimpleSQLiteQuery("SELECT * FROM $table WHERE is_primary = 1$g ORDER BY $order", genreArgs.toTypedArray())
         }
+        if (genreWhere != null) { where += genreWhere; args.addAll(genreArgs) }
         val sql = buildString {
             // SQLite: with MAX(), the bare columns come from the row holding the maximum,
             // i.e. the preferred copy of each group.

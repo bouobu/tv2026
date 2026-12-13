@@ -1,8 +1,5 @@
 package io.tv2026.android.ui.catalog
 
-import io.tv2026.android.ui.common.tvAboveChips
-import io.tv2026.android.ui.common.tvSelectedChip
-import io.tv2026.android.ui.common.tvChipRow
 import io.tv2026.android.ui.common.rememberTvGridFocus
 import io.tv2026.android.ui.common.tvGridItem
 import androidx.compose.ui.focus.focusRequester
@@ -25,18 +22,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +66,10 @@ import androidx.paging.map
 import coil.compose.AsyncImage
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.db.CatalogKind
+import io.tv2026.android.core.db.CategoryEntity
+import io.tv2026.android.core.db.GenreCount
+import io.tv2026.android.core.db.GenreDao
+import io.tv2026.android.core.data.GenreIndexer
 import io.tv2026.android.core.db.SortOrder
 import io.tv2026.android.ui.common.CenteredMessage
 import io.tv2026.android.ui.common.appContainer
@@ -90,26 +92,45 @@ data class PosterItem(
     val versions: Int = 1,
 )
 
-private data class Filter(val categoryId: String?, val search: String, val sort: SortOrder)
+/** What the filter button narrows the grid to. */
+sealed interface CatalogFilter {
+    data object All : CatalogFilter
+    /** A TMDB genre (Action, Comédie…), from the title itself. */
+    data class Genre(val id: Int) : CatalogFilter
+    /** One of the provider's categories. */
+    data class Category(val id: String) : CatalogFilter
+}
+
+private data class Query(val filter: CatalogFilter, val search: String, val sort: SortOrder)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class CatalogViewModel(private val repo: CatalogRepository, val kind: CatalogKind) : ViewModel() {
-    val category = MutableStateFlow<String?>(null)
+class CatalogViewModel(
+    private val repo: CatalogRepository,
+    genreDao: GenreDao,
+    val kind: CatalogKind,
+) : ViewModel() {
+    val filter = MutableStateFlow<CatalogFilter>(CatalogFilter.All)
     val search = MutableStateFlow("")
     val sort = MutableStateFlow(SortOrder.RECENT)
 
     val categories = repo.categories(kind).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Genres some title has, in French alphabetical order. */
+    val genres = genreDao.counts(kind)
+        .map { list -> val c = java.text.Collator.getInstance(java.util.Locale.FRENCH); list.sortedWith { a, b -> c.compare(a.name, b.name) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val count: Flow<Int> = if (kind == CatalogKind.VOD) repo.vodCount() else repo.seriesCount()
 
     val items: Flow<PagingData<PosterItem>> =
-        combine(category, search.debounce(250), sort) { c, s, o -> Filter(c, s, o) }
-            .flatMapLatest { f ->
+        combine(filter, search.debounce(250), sort) { f, s, o -> Query(f, s, o) }
+            .flatMapLatest { q ->
+                val category = (q.filter as? CatalogFilter.Category)?.id
+                val genre = (q.filter as? CatalogFilter.Genre)?.id
                 if (kind == CatalogKind.VOD) {
-                    repo.vodPager(f.categoryId, f.search, f.sort).map { pd ->
+                    repo.vodPager(category, q.search, q.sort, genre).map { pd ->
                         pd.map { PosterItem(it.streamId, it.displayName.ifEmpty { it.name }, it.streamIcon, it.rating, it.year, it.versionCount) }
                     }
                 } else {
-                    repo.seriesPager(f.categoryId, f.search, f.sort).map { pd ->
+                    repo.seriesPager(category, q.search, q.sort, genre).map { pd ->
                         pd.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount) }
                     }
                 }
@@ -120,9 +141,12 @@ class CatalogViewModel(private val repo: CatalogRepository, val kind: CatalogKin
 @Composable
 fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
     val container = appContainer()
-    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, kind) })
+    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind) })
     val categories by vm.categories.collectAsStateWithLifecycle()
-    val selected by vm.category.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val genres by vm.genres.collectAsStateWithLifecycle()
+    val hasTmdbKey by container.tmdbKey.hasKey.collectAsStateWithLifecycle()
+    val genreProgress by container.genres.progress.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
@@ -136,7 +160,6 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
     var reopen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(intArrayOf()) }
     val tvMode = LocalTvMode.current
     val searchFocus = remember { FocusRequester() }
-    val chips = io.tv2026.android.ui.common.rememberTvChipRow()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val searchField = rememberTvField()
@@ -148,7 +171,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             OutlinedTextField(
                 value = search,
                 onValueChange = { vm.search.value = it },
-                modifier = Modifier.weight(1f).focusRequester(searchFocus).tvAboveChips(chips).tvTextField(searchField), readOnly = searchField.readOnly,
+                modifier = Modifier.weight(1f).focusRequester(searchFocus).tvTextField(searchField), readOnly = searchField.readOnly,
                 singleLine = true, keyboardOptions = tvKeyboard(),
                 placeholder = { Text(if (kind == CatalogKind.VOD) "Rechercher un film" else "Rechercher une série") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -156,22 +179,17 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
                 trailingIcon = if (tv) null else ({ Row { searchActions() } }),
             )
             if (tv) searchActions()
+            FilterButton(
+                filter, genres, categories, hasTmdbKey, genreProgress,
+                kind = kind, onSelect = { vm.filter.value = it },
+            )
             SortMenu(sort) { vm.sort.value = it }
-        }
-        LazyRow(
-            Modifier.tvChipRow(chips),
-            // TV: room above/below for the focus outline (the row clips its content).
-            contentPadding = if (io.tv2026.android.ui.common.LocalTvMode.current) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item { FilterChip(selected == null, { vm.category.value = null }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, selected == null).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f)) }
-            items(categories, key = { it.categoryId }) { c ->
-                FilterChip(selected == c.categoryId, { vm.category.value = c.categoryId }, { Text(c.categoryName) }, modifier = Modifier.tvSelectedChip(chips, selected == c.categoryId).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f))
-            }
         }
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
+            items.itemCount == 0 && filter is CatalogFilter.Genre && items.loadState.refresh is androidx.paging.LoadState.NotLoading ->
+                CenteredMessage("Aucun titre dans ce genre pour l'instant.")
             // Posters not there yet (first frames, coming back from a detail page): an empty
             // grid would lose its scroll position and jump back to it once they arrive.
             items.itemCount == 0 -> Box(Modifier.fillMaxSize())
@@ -221,6 +239,113 @@ private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
                 }
         }
     }
+}
+
+/** One line of the filter list. */
+private sealed interface FilterLine {
+    data class Header(val text: String) : FilterLine
+    data class Note(val text: String) : FilterLine
+    data class Choice(val filter: CatalogFilter, val name: String, val count: Int? = null) : FilterLine
+}
+
+/**
+ * "Filtrer ▾" next to "Trier": opens the list of genres (TMDB: from the titles themselves),
+ * then the provider's categories. The button shows the current choice.
+ */
+@Composable
+private fun FilterButton(
+    current: CatalogFilter,
+    genres: List<GenreCount>,
+    categories: List<CategoryEntity>,
+    hasTmdbKey: Boolean,
+    progress: GenreIndexer.Progress?,
+    kind: CatalogKind,
+    onSelect: (CatalogFilter) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val label = when (current) {
+        CatalogFilter.All -> "Filtrer"
+        is CatalogFilter.Genre -> genres.firstOrNull { it.genreId == current.id }?.name ?: "Genre"
+        is CatalogFilter.Category -> categories.firstOrNull { it.categoryId == current.id }?.categoryName ?: "Catégorie"
+    }
+    val active = current != CatalogFilter.All
+    val pill = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        Icon(Icons.Default.FilterList, null)
+        Text(label, Modifier.padding(start = 6.dp).widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    // One button whatever the state (swapping it for another kind of button when a filter is
+    // chosen would drop the TV focus to the side menu): only its colours change.
+    androidx.compose.material3.OutlinedButton(
+        onClick = { open = true },
+        modifier = Modifier.padding(start = 8.dp).tvFocus(pill, 1.05f),
+        colors = if (active) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
+        content = content,
+    )
+    if (!open) return
+
+    val lines = buildList {
+        add(FilterLine.Choice(CatalogFilter.All, if (kind == CatalogKind.VOD) "Tous les films" else "Toutes les séries"))
+        add(FilterLine.Header("Genres"))
+        when {
+            !hasTmdbKey -> add(FilterLine.Note("Ajoutez une clé TMDB dans les Réglages pour filtrer par genre (Action, Comédie…)."))
+            progress != null -> add(FilterLine.Note("Recherche des genres en cours : ${progress.done} / ${progress.total} titres. La liste se complète au fur et à mesure."))
+            genres.isEmpty() -> add(FilterLine.Note("Genres pas encore disponibles."))
+        }
+        genres.forEach { add(FilterLine.Choice(CatalogFilter.Genre(it.genreId), it.name, it.titles)) }
+        if (categories.isNotEmpty()) {
+            add(FilterLine.Header("Catégories du fournisseur"))
+            categories.forEach { add(FilterLine.Choice(CatalogFilter.Category(it.categoryId), it.categoryName)) }
+        }
+    }
+    val selectedIndex = lines.indexOfFirst { it is FilterLine.Choice && it.filter == current }.coerceAtLeast(0)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Fermer") } },
+        title = { Text("Filtrer") },
+        text = {
+            // Opens scrolled to, and focused on, the current choice.
+            androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState((selectedIndex - 1).coerceAtLeast(0))) {
+                items(lines.size) { i ->
+                    when (val line = lines[i]) {
+                        is FilterLine.Header -> Text(
+                            line.text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                        )
+                        is FilterLine.Note -> Text(
+                            line.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        is FilterLine.Choice -> {
+                            val isCurrent = line.filter == current
+                            Row(
+                                Modifier.fillMaxWidth().tvInitialFocus(isCurrent).tvFocus(zoom = 1f)
+                                    .clickable { open = false; onSelect(line.filter) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(Modifier.width(24.dp)) {
+                                    if (isCurrent) Icon(Icons.Default.Check, "Choix actuel", tint = MaterialTheme.colorScheme.primary)
+                                }
+                                Text(
+                                    line.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                                line.count?.let {
+                                    Text("%,d".format(java.util.Locale.FRENCH, it), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable

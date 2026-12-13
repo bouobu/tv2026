@@ -32,4 +32,25 @@ class CatalogQueryTest {
         val q = CatalogQuery.build("vod_streams", "12", "", SortOrder.RECENT, "added_at", groupIdColumn = "stream_id")
         assert(q.sql.contains("GROUP BY")) { q.sql }
     }
+
+    @Test
+    fun genreAloneReadsPrimaryCopies() {
+        val q = CatalogQuery.build("vod_streams", null, "", SortOrder.RECENT, "added_at", groupIdColumn = "stream_id",
+            genre = CatalogKind.VOD to 28)
+        assertEquals(
+            "SELECT * FROM vod_streams WHERE is_primary = 1 AND group_key IN " +
+                "(SELECT group_key FROM title_genres WHERE kind = ? AND genre_id = ?) ORDER BY added_at DESC, name COLLATE NOCASE",
+            q.sql,
+        )
+        assertEquals(2, q.argCount)
+    }
+
+    @Test
+    fun genreWithSearchGroupsAndBindsInOrder() {
+        val q = CatalogQuery.build("series", null, "dune", SortOrder.NAME, "last_modified", groupIdColumn = "series_id",
+            genre = CatalogKind.SERIES to 18)
+        assert(q.sql.contains("WHERE search_name LIKE ? AND group_key IN (SELECT group_key FROM title_genres WHERE kind = ? AND genre_id = ?)")) { q.sql }
+        assert(q.sql.contains("GROUP BY")) { q.sql }
+        assertEquals(3, q.argCount)
+    }
 }

@@ -13,11 +13,13 @@ import java.util.concurrent.TimeUnit
 import io.tv2026.android.core.connection.ConnectionLock
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.data.CatalogUpdater
+import io.tv2026.android.core.data.GenreIndexer
 import io.tv2026.android.core.data.HomeRepository
 import io.tv2026.android.core.data.RoomProgressStore
 import io.tv2026.android.core.data.episodeAfter
 import io.tv2026.android.core.data.playRequest
 import io.tv2026.android.core.security.TmdbKeyStore
+import io.tv2026.android.core.net.TmdbClient
 import io.tv2026.android.core.db.AppDatabase
 import io.tv2026.android.core.security.CredentialStore
 import kotlinx.coroutines.CoroutineScope
@@ -40,12 +42,26 @@ class AppContainer(context: Context) {
         req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
     }
     val tmdbKey = TmdbKeyStore(context)
+    /**
+     * Debuggable builds only: a local fake TMDB for emulator tests (shared pref "dev" →
+     * "tmdbBase"). Release builds always use the real TMDB.
+     */
+    private val tmdbBase: String? =
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            context.getSharedPreferences("dev", Context.MODE_PRIVATE).getString("tmdbBase", null)
+        else null
+    private val tmdbClient: (String) -> TmdbClient = { key -> tmdbBase?.let { TmdbClient(key, it) } ?: TmdbClient(key) }
     val home = HomeRepository(
         database.progressDao(), database.catalogDao(), database.trendingDao(), tmdbKey,
-        context.getSharedPreferences("tmdb_cache", Context.MODE_PRIVATE),
+        context.getSharedPreferences("tmdb_cache", Context.MODE_PRIVATE), clientFactory = tmdbClient,
     )
     val settings = AppSettings(context)
-    val updater = CatalogUpdater(catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope)
+    /** TMDB genres of the catalogue's titles: with a key, after each update and at start-up. */
+    val genres = GenreIndexer(database.genreDao(), tmdbKey, appScope, clientFactory = tmdbClient)
+    val updater = CatalogUpdater(
+        catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
+        afterUpdate = genres::start,
+    )
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
 
     /** Downloads land in app-specific storage (no permission; removed with the app). */

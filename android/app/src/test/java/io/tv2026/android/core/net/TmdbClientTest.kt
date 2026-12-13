@@ -65,4 +65,50 @@ class TmdbClientTest {
             assertFalse(e.authFailed)
         }
     }
+
+    @Test fun search_parsesHits_andSendsYearAndFrench() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"results":[{"id":438631,"title":"Dune","original_title":"Dune","release_date":"2021-09-15","genre_ids":[878,12]},
+               {"id":841,"title":"Dune","original_title":"Dune","release_date":"","genre_ids":[]}]}""",
+        ))
+        val hits = TmdbClient("k", base).search(TmdbClient.Media.MOVIE, "Dune", 2021)
+        assertEquals(TmdbClient.Hit(438631, "Dune", "Dune", 2021, listOf(878, 12)), hits[0])
+        assertNull(hits[1].year)
+        val r = server.takeRequest().requestUrl!!
+        assertEquals("/3/search/movie", r.encodedPath)
+        assertEquals("Dune", r.queryParameter("query"))
+        assertEquals("2021", r.queryParameter("year"))
+        assertEquals("fr-FR", r.queryParameter("language"))
+    }
+
+    @Test fun tvSearch_usesNameAndFirstAirDate() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"results":[{"id":1399,"name":"Game of Thrones","original_name":"Game of Thrones","first_air_date":"2011-04-17","genre_ids":[18]}]}""",
+        ))
+        val hits = TmdbClient("k", base).search(TmdbClient.Media.TV, "Game of Thrones", 2011)
+        assertEquals(TmdbClient.Hit(1399, "Game of Thrones", "Game of Thrones", 2011, listOf(18)), hits.single())
+        assertEquals("2011", server.takeRequest().requestUrl!!.queryParameter("first_air_date_year"))
+    }
+
+    @Test fun genresOf_unknownIdIsNull() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(TmdbClient("k", base).genresOf(TmdbClient.Media.MOVIE, 1))
+    }
+
+    @Test fun genresOf_andGenreNames() = runTest {
+        server.enqueue(MockResponse().setBody("""{"id":5,"genres":[{"id":28,"name":"Action"},{"id":35,"name":"Comédie"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"genres":[{"id":28,"name":"Action"},{"id":35,"name":"Comédie"}]}"""))
+        val c = TmdbClient("k", base)
+        assertEquals(listOf(28, 35), c.genresOf(TmdbClient.Media.MOVIE, 5))
+        assertEquals(mapOf(28 to "Action", 35 to "Comédie"), c.genreNames(TmdbClient.Media.MOVIE))
+        assertEquals("/3/movie/5", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals("/3/genre/movie/list", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test fun tooManyRequests_waitsAndRetries() = runTest {
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
+        server.enqueue(MockResponse().setBody("""{"genres":[{"id":18}]}"""))
+        assertEquals(listOf(18), TmdbClient("k", base).genresOf(TmdbClient.Media.TV, 7))
+        assertEquals(2, server.requestCount)
+    }
 }

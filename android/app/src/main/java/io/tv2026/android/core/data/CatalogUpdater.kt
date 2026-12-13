@@ -22,6 +22,8 @@ class CatalogUpdater(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Runs after each successful update (the genre lookup of new titles). */
+    private val afterUpdate: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val scheduled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -47,6 +49,7 @@ class CatalogUpdater(
             val t = now()
             prefs.edit().putLong(K_LAST, t).apply()
             _lastAt.value = t
+            afterUpdate()
             UpdateSummary(vod.items, rest.first.items, rest.second.items)
         } finally {
             _running.value = false
