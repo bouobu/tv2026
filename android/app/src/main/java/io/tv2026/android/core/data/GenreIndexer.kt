@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * Each title group is looked up once: by the TMDB id the provider gave, else by a title
  * search accepted only when the title matches. Series first, then films, newest first, so
  * what the user is likely to browse is ready early. Paced below TMDB's rate limit.
- * Stops on a refused key or when TMDB stays unreachable; the next [start] resumes.
+ * Stops on a refused key or when TMDB stays unreachable; the next [start] resumes
+ * (app start, back on screen, after a catalogue update).
  */
 class GenreIndexer(
     private val dao: GenreDao,
@@ -103,8 +104,10 @@ class GenreIndexer(
                         val found = try {
                             lookup(client, kind, t).also { failures.set(0) }
                         } catch (e: TmdbException) {
-                            // Refused key: stop now. Unreachable: give up after a run of failures.
+                            // Refused key: stop now. Unreachable: give up after a run of failures, a
+                            // pause apart — back from a freeze, every request in flight fails at once.
                             if (e.authFailed || failures.incrementAndGet() >= MAX_FAILURES) throw e
+                            delay(FAILURE_PAUSE_MS)
                             null
                         }
                         if (found != null) {
@@ -159,6 +162,7 @@ class GenreIndexer(
         private const val WORKERS = 6
         private const val BATCH = 200
         private const val MAX_FAILURES = 10
+        private const val FAILURE_PAUSE_MS = 3_000L
         private const val RETRY_NOT_FOUND_MS = 30L * 24 * 60 * 60 * 1000
 
         /**

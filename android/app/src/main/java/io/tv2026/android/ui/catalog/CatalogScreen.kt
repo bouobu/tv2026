@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,6 +184,13 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             )
             SortMenu(sort) { vm.sort.value = it }
         }
+        filterLabel(filter, genres, categories)?.let {
+            Text(
+                "Filtre : $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
+            )
+        }
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
@@ -241,6 +247,13 @@ private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
     }
 }
 
+/** Name of the current filter, null for "everything". */
+private fun filterLabel(f: CatalogFilter, genres: List<GenreCount>, categories: List<CategoryEntity>): String? = when (f) {
+    CatalogFilter.All -> null
+    is CatalogFilter.Genre -> genres.firstOrNull { it.genreId == f.id }?.name ?: "genre"
+    is CatalogFilter.Category -> categories.firstOrNull { it.categoryId == f.id }?.categoryName ?: "catégorie"
+}
+
 /** One line of the filter list. */
 private sealed interface FilterLine {
     data class Header(val text: String) : FilterLine
@@ -249,8 +262,8 @@ private sealed interface FilterLine {
 }
 
 /**
- * "Filtrer ▾" next to "Trier": opens the list of genres (TMDB: from the titles themselves),
- * then the provider's categories. The button shows the current choice.
+ * Filter icon next to "Trier": opens the list of genres (TMDB: from the titles themselves),
+ * then the provider's categories.
  */
 @Composable
 private fun FilterButton(
@@ -263,28 +276,15 @@ private fun FilterButton(
     onSelect: (CatalogFilter) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val label = when (current) {
-        CatalogFilter.All -> "Filtrer"
-        is CatalogFilter.Genre -> genres.firstOrNull { it.genreId == current.id }?.name ?: "Genre"
-        is CatalogFilter.Category -> categories.firstOrNull { it.categoryId == current.id }?.categoryName ?: "Catégorie"
-    }
     val active = current != CatalogFilter.All
     val pill = androidx.compose.foundation.shape.RoundedCornerShape(50)
-    val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-        Icon(Icons.Default.FilterList, null)
-        Text(label, Modifier.padding(start = 6.dp).widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // An icon like "Trier" (a name in the button made the top bar jump as it changed width).
+    // A filter on: the icon turns to the accent colour with a dot; its name is shown under the bar.
+    IconButton(onClick = { open = true }, modifier = Modifier.tvFocus(pill, 1.1f)) {
+        androidx.compose.material3.BadgedBox(badge = { if (active) androidx.compose.material3.Badge() }) {
+            Icon(Icons.Default.FilterList, "Filtrer", tint = if (active) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
+        }
     }
-    // One button whatever the state (swapping it for another kind of button when a filter is
-    // chosen would drop the TV focus to the side menu): only its colours change.
-    androidx.compose.material3.OutlinedButton(
-        onClick = { open = true },
-        modifier = Modifier.padding(start = 8.dp).tvFocus(pill, 1.05f),
-        colors = if (active) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
-        content = content,
-    )
     if (!open) return
 
     val lines = buildList {

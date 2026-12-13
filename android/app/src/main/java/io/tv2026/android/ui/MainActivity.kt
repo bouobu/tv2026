@@ -117,6 +117,9 @@ class MainActivity : ComponentActivity() {
         // Back in the foreground: downloads held by the system's background limit may resume.
         val c = (application as Tv2026App).container
         c.downloads.releaseHold()
+        // The genre lookup stops when the system freezes the app in the background (Samsung
+        // does as soon as it leaves the screen): pick it up again.
+        if (c.tmdbKey.hasKey.value) c.genres.start()
         lifecycleScope.launch {
             if (c.database.downloadDao().pendingCount() > 0) DownloadService.start(this@MainActivity)
         }
