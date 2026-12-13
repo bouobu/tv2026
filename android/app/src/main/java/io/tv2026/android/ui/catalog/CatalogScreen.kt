@@ -167,7 +167,9 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
             else -> io.tv2026.android.ui.common.TvKeepFocusedVisible { LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = if (LocalTvMode.current) 150.dp else 110.dp),
+                // TV: 5 posters per row on a 1080p screen. With 4, a poster with its title was about as
+                // tall as the grid area: the focused (enlarged) one could not fit and was cut.
+                columns = GridCells.Adaptive(minSize = if (LocalTvMode.current) 130.dp else 110.dp),
                 // TV: the focused poster grows and gets an outline; leave room so it isn't clipped.
                 contentPadding = if (LocalTvMode.current) PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 48.dp) else PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -231,8 +233,11 @@ fun PosterCard(item: PosterItem, onClick: () -> Unit) {
                 )
             }
         }
-        Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+        // Every card has the same height (title on 2 lines, year line even when empty): with a
+        // long title on some cards only, the rows had different heights and the TV scrolling
+        // jumped when the focus moved onto such a card.
+        Text(item.name, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp))
-        item.year?.let { Text("$it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(item.year?.toString() ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -323,12 +323,16 @@ fun TvKeepFocusedVisible(content: @Composable () -> Unit) {
     val spec = remember(margin) {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                // The focused element is drawn 5 % larger (tvFocus zoom) than the size given here.
+                // The focused element is drawn 5 % larger (tvFocus zoom, from its centre) than
+                // the size given here.
                 val grow = size * 0.05f
                 val start = offset - margin - grow / 2
-                val end = offset + size + grow + margin - containerSize
+                val end = offset + size + grow / 2 + margin - containerSize
                 return when {
-                    start < 0 && end > 0 -> end // can't fit: keep the bottom (title) on screen
+                    // Can't fit (poster about as tall as the screen): always keep its bottom (the
+                    // title) on screen. Not "whichever edge is out": once the bottom was aligned
+                    // the top was out, the next move aligned the top, and so on — a jump each move.
+                    end - start > containerSize -> end
                     start < 0 -> start
                     end > 0 -> end
                     else -> 0f
