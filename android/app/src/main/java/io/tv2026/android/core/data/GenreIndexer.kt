@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Fills in the TMDB genres of the catalogue's titles, in the background (see core/db/Genres.kt).
  *
  * Each title group is looked up once: by the TMDB id the provider gave, else by a title
- * search accepted only when the title matches. Series first, then films, newest first, so
+ * search accepted only when the title matches. Series and films alternate, newest first, so
  * what the user is likely to browse is ready early. Paced below TMDB's rate limit.
  * Stops on a refused key or when TMDB stays unreachable; the next [start] resumes
  * (app start, back on screen, after a catalogue update).
@@ -39,11 +39,16 @@ class GenreIndexer(
     /** Minimum time between two TMDB requests, all workers together. */
     private val spacingMs: Long = 30,
 ) {
-    /** Titles looked up in the current pass, out of [total]; null when idle. */
+    /** Titles of one kind already looked up (this pass and earlier ones), out of all of them. */
     data class Progress(val done: Int, val total: Int)
 
-    private val _progress = MutableStateFlow<Progress?>(null)
-    val progress: StateFlow<Progress?> = _progress.asStateFlow()
+    private val _progress = MutableStateFlow<Map<CatalogKind, Progress>>(emptyMap())
+    /** Per kind, while a pass runs; empty when idle. */
+    val progress: StateFlow<Map<CatalogKind, Progress>> = _progress.asStateFlow()
+
+    private val _active = MutableStateFlow(false)
+    /** A pass is running (the app keeps a foreground service up meanwhile). */
+    val active: StateFlow<Boolean> = _active.asStateFlow()
 
     private val running = AtomicBoolean(false)
     private val again = AtomicBoolean(false)
@@ -52,6 +57,7 @@ class GenreIndexer(
     fun start() {
         again.set(true)
         if (!running.compareAndSet(false, true)) return
+        _active.value = true
         scope.launch {
             try {
                 while (again.getAndSet(false)) {
@@ -61,8 +67,9 @@ class GenreIndexer(
                     }
                 }
             } finally {
-                _progress.value = null
+                _progress.value = emptyMap()
                 running.set(false)
+                _active.value = false
             }
         }
     }
@@ -75,11 +82,28 @@ class GenreIndexer(
         pace(); dao.replaceNames(CatalogKind.VOD, client.genreNames(TmdbClient.Media.MOVIE))
         dao.forgetNotFound(now() - RETRY_NOT_FOUND_MS)
         dao.prune()
-        val todo = dao.seriesTodo().map { CatalogKind.SERIES to it } + dao.vodTodo().map { CatalogKind.VOD to it }
+        val series = dao.seriesTodo()
+        val films = dao.vodTodo()
+        // One series, one film, and so on: both lists get genres from the start (series first
+        // made films wait for the whole series catalogue). Newest first within each.
+        val todo = ArrayList<Pair<CatalogKind, GenreTodo>>(series.size + films.size)
+        for (i in 0 until maxOf(series.size, films.size)) {
+            series.getOrNull(i)?.let { todo += CatalogKind.SERIES to it }
+            films.getOrNull(i)?.let { todo += CatalogKind.VOD to it }
+        }
         if (todo.isEmpty()) return
         val t0 = now()
-        val done = AtomicInteger()
-        _progress.value = Progress(0, todo.size)
+        // Counted from what earlier passes already found: a pass picks up where the last one stopped.
+        val done = mapOf(
+            CatalogKind.SERIES to AtomicInteger(dao.lookedUp(CatalogKind.SERIES)),
+            CatalogKind.VOD to AtomicInteger(dao.lookedUp(CatalogKind.VOD)),
+        )
+        val total = mapOf(
+            CatalogKind.SERIES to done.getValue(CatalogKind.SERIES).get() + series.size,
+            CatalogKind.VOD to done.getValue(CatalogKind.VOD).get() + films.size,
+        )
+        fun publish() { _progress.value = total.mapValues { (k, t) -> Progress(done.getValue(k).get(), t) } }
+        publish()
         val failures = AtomicInteger()
         val buffer = ArrayList<Pair<CatalogKind, Found>>()
         val bufferLock = Mutex()
@@ -114,7 +138,8 @@ class GenreIndexer(
                             val full = bufferLock.withLock { buffer += kind to found; buffer.size >= BATCH }
                             if (full) flush()
                         }
-                        _progress.value = Progress(done.incrementAndGet(), todo.size)
+                        done.getValue(kind).incrementAndGet()
+                        publish()
                     }
                 }
             }
@@ -160,7 +185,7 @@ class GenreIndexer(
 
     companion object {
         private const val WORKERS = 6
-        private const val BATCH = 200
+        private const val BATCH = 50
         private const val MAX_FAILURES = 10
         private const val FAILURE_PAUSE_MS = 3_000L
         private const val RETRY_NOT_FOUND_MS = 30L * 24 * 60 * 60 * 1000

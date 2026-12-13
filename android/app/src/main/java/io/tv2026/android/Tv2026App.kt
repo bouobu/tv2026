@@ -23,6 +23,10 @@ class Tv2026App : Application() {
         container.appScope.launch {
             container.tmdbKey.hasKey.collect { if (it) container.genres.start() }
         }
+        // While it runs: a foreground service, so Android doesn't freeze it when the app leaves the screen.
+        container.appScope.launch {
+            container.genres.active.collect { if (it) io.tv2026.android.core.data.GenreService.start(this@Tv2026App) }
+        }
         // Keep the foreground service up whenever the queue has work.
         container.appScope.launch {
             container.database.downloadDao().observeAll()

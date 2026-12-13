@@ -179,7 +179,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             )
             if (tv) searchActions()
             FilterButton(
-                filter, genres, categories, hasTmdbKey, genreProgress,
+                filter, genres, categories, hasTmdbKey, genreProgress[kind],
                 kind = kind, onSelect = { vm.filter.value = it },
             )
             SortMenu(sort) { vm.sort.value = it }
@@ -292,7 +292,7 @@ private fun FilterButton(
         add(FilterLine.Header("Genres"))
         when {
             !hasTmdbKey -> add(FilterLine.Note("Ajoutez une clé TMDB dans les Réglages pour filtrer par genre (Action, Comédie…)."))
-            progress != null -> add(FilterLine.Note("Recherche des genres en cours : ${progress.done} / ${progress.total} titres. La liste se complète au fur et à mesure."))
+            progress != null && progress.done < progress.total -> add(FilterLine.Note("Recherche des genres en cours : ${"%,d".format(java.util.Locale.FRENCH, progress.done)} / ${"%,d".format(java.util.Locale.FRENCH, progress.total)} titres. La liste se complète au fur et à mesure."))
             genres.isEmpty() -> add(FilterLine.Note("Genres pas encore disponibles."))
         }
         genres.forEach { add(FilterLine.Choice(CatalogFilter.Genre(it.genreId), it.name, it.titles)) }

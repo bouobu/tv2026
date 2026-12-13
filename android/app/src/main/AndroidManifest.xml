@@ -61,5 +61,11 @@
             android:name=".core.download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- TMDB genre lookup: keeps running when the app leaves the screen; ends with the app (stopWithTask). -->
+        <service
+            android:name=".core.data.GenreService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

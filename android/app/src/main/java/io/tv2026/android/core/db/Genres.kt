@@ -120,6 +120,9 @@ abstract class GenreDao {
         insertTitleGenres(genres)
     }
 
+    @Query("SELECT COUNT(*) FROM genre_lookups WHERE kind = :kind")
+    abstract suspend fun lookedUp(kind: CatalogKind): Int
+
     /** "Not found" answers older than [before] get another try (TMDB grows, titles get fixed). */
     @Query("DELETE FROM genre_lookups WHERE tmdb_id IS NULL AND checked_at < :before")
     abstract suspend fun forgetNotFound(before: Long)
