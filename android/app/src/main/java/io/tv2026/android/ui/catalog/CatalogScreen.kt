@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import io.tv2026.android.ui.common.VoiceSearchButton
 import io.tv2026.android.ui.common.tvReturnFocus
-import kotlinx.coroutines.flow.first
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -130,20 +129,11 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
 
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val gridFocus = rememberTvGridFocus()
-    // TV, back from a detail page: the grid may come back at another position (its items
-    // reload), the poster opened then is not on screen and can't take the focus back
-    // (tvReturnFocus): bring it back into view first.
-    var reopen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
+    // TV, back from a detail page: the grid came back one row off (its own saved position),
+    // then jumped. Its exact position when the poster was opened is restored before the
+    // first frame; tvReturnFocus then puts the focus back on that poster.
+    var reopen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(intArrayOf()) }
     val tvMode = LocalTvMode.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        val target = reopen.takeIf { it >= 0 && tvMode } ?: return@LaunchedEffect
-        reopen = -1
-        kotlinx.coroutines.withTimeoutOrNull(2_000) {
-            androidx.compose.runtime.snapshotFlow { items.itemCount }.first { it > target }
-            androidx.compose.runtime.withFrameNanos { }
-            if (gridState.layoutInfo.visibleItemsInfo.none { it.index == target }) gridState.scrollToItem(target)
-        }
-    }
     val searchFocus = remember { FocusRequester() }
     val chips = io.tv2026.android.ui.common.rememberTvChipRow()
     Column(Modifier.fillMaxSize()) {
@@ -181,7 +171,18 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
-            else -> io.tv2026.android.ui.common.TvKeepFocusedVisible { LazyVerticalGrid(
+            // Posters not there yet (first frames, coming back from a detail page): an empty
+            // grid would lose its scroll position and jump back to it once they arrive.
+            items.itemCount == 0 -> Box(Modifier.fillMaxSize())
+            else -> io.tv2026.android.ui.common.TvKeepFocusedVisible {
+                // Once, as the grid first appears (state writes only: safe during composition).
+                remember {
+                    reopen.takeIf { it.size == 3 && tvMode && it[0] < items.itemCount }
+                        ?.also { gridState.requestScrollToItem(it[1], it[2]) } != null
+                }
+                // Then forgotten — once too: not on every recomposition (the click itself sets it).
+                androidx.compose.runtime.LaunchedEffect(Unit) { reopen = intArrayOf() }
+                LazyVerticalGrid(
                 state = gridState,
                 // TV: 5 posters per row on a 1080p screen. With 4, a poster with its title was about as
                 // tall as the grid area: the focused (enlarged) one could not fit and was cut.
@@ -195,7 +196,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
             ) {
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     Box(Modifier.tvGridItem(i, gridState, gridFocus)) {
-                        items[i]?.let { PosterCard(it) { reopen = i; onOpen(it.id) } }
+                        items[i]?.let { PosterCard(it) { reopen = intArrayOf(i, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset); onOpen(it.id) } }
                     }
                 }
             } }
