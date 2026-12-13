@@ -127,6 +127,25 @@ fun Modifier.tvReturnFocus(key: Any): Modifier = composed {
     }
 }
 
+/**
+ * Focuses this element once when it appears, if [enabled] (TV only): a choice list opens
+ * on the current choice. Retries for 1 s because a dialog's window and a lazy list's items
+ * may not be ready on the first frame.
+ */
+fun Modifier.tvInitialFocus(enabled: Boolean): Modifier = composed {
+    if (!LocalTvMode.current || !enabled) return@composed this
+    val me = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val deadline = System.nanoTime() + 1_000_000_000L
+        while (!focused && System.nanoTime() < deadline) {
+            runCatching { me.requestFocus() }
+            androidx.compose.runtime.withFrameNanos { }
+        }
+    }
+    this.focusRequester(me).onFocusChanged { focused = it.hasFocus }
+}
+
 /** Provided around the pages of the tabs (not the side menu, not detail pages). */
 val LocalPageFocus = androidx.compose.runtime.staticCompositionLocalOf<PageFocus?> { null }
 

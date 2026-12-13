@@ -4,6 +4,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SkipNext
 import io.tv2026.android.core.player.PlayRequest
 import io.tv2026.android.ui.common.tvFocus
+import io.tv2026.android.ui.common.tvInitialFocus
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -458,10 +459,10 @@ private fun TrackPicker(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { t ->
                     Row(
-                        Modifier.fillMaxWidth().tvFocus(zoom = 1f).selectable(t.id == selected) { onPick(t.id) }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().tvInitialFocus(t.id == selected).tvFocus(zoom = 1f).selectable(t.id == selected) { onPick(t.id) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(t.id == selected, onClick = { onPick(t.id) })
+                        RadioButton(t.id == selected, onClick = null) // the row handles the click: one focus stop per line
                         Text(t.name)
                     }
                 }

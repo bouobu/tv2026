@@ -13,6 +13,7 @@ import io.tv2026.android.ui.common.tvTextField
 import io.tv2026.android.ui.common.tvKeyboard
 import io.tv2026.android.ui.common.LocalTvMode
 import io.tv2026.android.ui.common.tvFocus
+import io.tv2026.android.ui.common.tvInitialFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -215,6 +216,7 @@ private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
                     DropdownMenuItem(
                         text = { Text(if (o == current) "✓ $label" else label) },
                         onClick = { onSelect(o); open = false },
+                        modifier = Modifier.tvInitialFocus(o == current),
                     )
                 }
         }

@@ -10,6 +10,7 @@ import io.tv2026.android.core.data.episodesInOrder
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.focus.focusRequester
 import io.tv2026.android.ui.common.tvFocus
+import io.tv2026.android.ui.common.tvInitialFocus
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -199,11 +200,12 @@ fun VersionPicker(options: List<VersionOption>, selected: Long, onSelect: (Long)
             confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Fermer") } },
             title = { Text("Choisir la version") },
             text = {
-                LazyColumn {
+                // Opens scrolled to, and focused on, the current version.
+                LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(current)) {
                     itemsIndexed(options, key = { _, o -> o.id }) { i, o ->
                         val isCurrent = o.id == selected
                         Row(
-                            Modifier.fillMaxWidth().tvFocus(zoom = 1f)
+                            Modifier.fillMaxWidth().tvInitialFocus(isCurrent).tvFocus(zoom = 1f)
                                 .clickable { open = false; onSelect(o.id) }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
