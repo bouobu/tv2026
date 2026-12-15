@@ -131,17 +131,26 @@ fun Modifier.tvReturnFocus(key: Any): Modifier = composed {
  * Focuses this element once when it appears, if [enabled] (TV only): a choice list opens
  * on the current choice. Retries for 1 s because a dialog's window and a lazy list's items
  * may not be ready on the first frame.
+ *
+ * In a lazy list, an item scrolled away and back is composed anew and would take the focus
+ * again (going up a grid jumped to its first poster): [onDone] is called once it has the
+ * focus, for the caller to turn [enabled] off. The modifier keeps the same shape either way,
+ * so turning it off doesn't disturb the focus.
  */
-fun Modifier.tvInitialFocus(enabled: Boolean): Modifier = composed {
-    if (!LocalTvMode.current || !enabled) return@composed this
+fun Modifier.tvInitialFocus(enabled: Boolean, onDone: (() -> Unit)? = null): Modifier = composed {
+    if (!LocalTvMode.current) return@composed this
     val me = remember { androidx.compose.ui.focus.FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(enabled) {
+        // Already focused when turned on (the card just clicked): nothing to do, and [onDone]
+        // must not undo what the caller just set (where to come back to).
+        if (!enabled || focused) return@LaunchedEffect
         val deadline = System.nanoTime() + 1_000_000_000L
         while (!focused && System.nanoTime() < deadline) {
             runCatching { me.requestFocus() }
             androidx.compose.runtime.withFrameNanos { }
         }
+        if (focused) onDone?.invoke()
     }
     this.focusRequester(me).onFocusChanged { focused = it.hasFocus }
 }
@@ -302,12 +311,14 @@ fun rememberTvGridFocus(): TvGridFocus {
  * TV, on the wrapper of a lazy grid item: up/down go exactly one row, same column. Compose's
  * own search picks the first card of the next row when that row is not composed yet (tall
  * posters: the next row is entirely below the screen). Not-yet-composed target: scroll one row,
- * then focus it. From the first row, "up" keeps the default (chips, search field).
+ * then focus it. From the first row, "up" keeps the default (chips, search field, a header).
+ * [first]: grid index of item 0, when full-width headers come before the items.
  */
 fun Modifier.tvGridItem(
     index: Int,
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
     grid: TvGridFocus,
+    first: Int = 0,
 ): Modifier = composed {
     if (!LocalTvMode.current) return@composed this
     val me = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -319,18 +330,20 @@ fun Modifier.tvGridItem(
         val dir = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> 0 }
         if (dir == 0 || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         val info = state.layoutInfo
-        val visible = info.visibleItemsInfo
+        // Grid items only (not the headers), by their index among the items.
+        val visible = info.visibleItemsInfo.filter { it.index >= first }
         val cols = (visible.maxOfOrNull { it.column } ?: return@onPreviewKeyEvent false) + 1
+        val total = info.totalItemsCount - first
         var target = index + dir * cols
         if (target < 0) return@onPreviewKeyEvent false
-        if (target >= info.totalItemsCount) {
-            target = info.totalItemsCount - 1
+        if (target >= total) {
+            target = total - 1
             if (target / cols == index / cols) return@onPreviewKeyEvent true // already on the last row
         }
         grid.scope.launch {
             if (grid.items[target] == null) {
                 // One row further: an item's height plus the gap between rows.
-                val a = visible.firstOrNull { it.index == index }
+                val a = visible.firstOrNull { it.index == index + first }
                 val b = visible.firstOrNull { it.row == (a?.row ?: 0) + 1 } ?: visible.firstOrNull { it.row == (a?.row ?: 0) - 1 }
                 val stride = if (a != null && b != null) kotlin.math.abs(b.offset.y - a.offset.y) else (a?.size?.height ?: 0)
                 state.scrollBy((dir * stride).toFloat())

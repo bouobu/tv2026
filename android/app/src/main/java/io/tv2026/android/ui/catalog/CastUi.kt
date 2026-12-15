@@ -58,6 +58,7 @@ import io.tv2026.android.ui.common.appContainer
 import io.tv2026.android.ui.common.tvFocus
 import io.tv2026.android.ui.common.tvInitialFocus
 import io.tv2026.android.ui.common.tvReturnFocus
+import io.tv2026.android.ui.common.tvGridItem
 import io.tv2026.android.ui.common.userMessage
 
 /** What the actor page needs: TMDB id when known, else it is found by name. */
@@ -114,7 +115,7 @@ fun CastRow(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: Stri
                 val key = keyOf(a)
                 val me = requesters.getOrPut(key) { FocusRequester() }
                 DisposableEffect(key) { placed += key; onDispose { placed -= key } }
-                ActorCard(a, Modifier.focusRequester(me).onFocusChanged { if (it.hasFocus) last = key }.tvInitialFocus(opened == key)) {
+                ActorCard(a, Modifier.focusRequester(me).onFocusChanged { if (it.hasFocus) last = key }.tvInitialFocus(opened == key) { opened = null }) {
                     opened = key
                     onOpenActor(ActorRef(a.id, a.name, a.photo, series = kind == CatalogKind.SERIES))
                 }
@@ -186,6 +187,9 @@ fun ActorScreen(ref: ActorRef, onBack: () -> Unit, onOpenMovie: (Long) -> Unit, 
     // Kept across a visit to a title's page: same tab, same scroll, focus back on that poster.
     val movieGrid = rememberLazyGridState()
     val showGrid = rememberLazyGridState()
+    // TV: up / down go exactly one row (as in Films / Séries).
+    val movieFocus = io.tv2026.android.ui.common.rememberTvGridFocus()
+    val showFocus = io.tv2026.android.ui.common.rememberTvGridFocus()
     var opened by rememberSaveable(ref) { mutableStateOf<String?>(null) }
     /** null until chosen: films, unless the actor has none here. */
     var seriesTab by rememberSaveable(ref) { mutableStateOf<Boolean?>(null) }
@@ -239,9 +243,12 @@ fun ActorScreen(ref: ActorRef, onBack: () -> Unit, onOpenMovie: (Long) -> Unit, 
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                items(items, key = { "$prefix:${it.id}" }) { p ->
+                                val state = if (series) showGrid else movieGrid
+                                val gridFocus = if (series) showFocus else movieFocus
+                                items(items.size, key = { "$prefix:${items[it].id}" }) { i ->
+                                    val p = items[i]
                                     val key = "$prefix:${p.id}"
-                                    Box(Modifier.tvInitialFocus(focusOn == key)) {
+                                    Box(Modifier.tvGridItem(i, state, gridFocus).tvInitialFocus(focusOn == key) { opened = null; autoFocus = false }) {
                                         PosterCard(p, focusKey = key) {
                                             opened = key
                                             if (series) onOpenSeries(p.id) else onOpenMovie(p.id)

@@ -457,10 +457,12 @@ private fun TrackPicker(
         text = {
             // Opens scrolled to the current choice (one line above it shows there is more).
             val start = options.indexOfFirst { it.id == selected }.coerceAtLeast(1) - 1
+            // Only on opening: scrolled away and back, the current line must not take the focus again.
+            var arriving by remember { mutableStateOf(true) }
             androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(start)) {
                 items(options.size) { i -> val t = options[i]
                     Row(
-                        Modifier.fillMaxWidth().tvInitialFocus(t.id == selected).tvFocus(zoom = 1f).selectable(t.id == selected) { onPick(t.id) }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().tvInitialFocus(t.id == selected && arriving) { arriving = false }.tvFocus(zoom = 1f).selectable(t.id == selected) { onPick(t.id) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(t.id == selected, onClick = null) // the row handles the click: one focus stop per line

@@ -201,11 +201,13 @@ fun VersionPicker(options: List<VersionOption>, selected: Long, onSelect: (Long)
             title = { Text("Choisir la version") },
             text = {
                 // Opens scrolled to, and focused on, the current version.
+                // Only on opening: scrolled away and back, the current line must not take the focus again.
+                var arriving by remember { mutableStateOf(true) }
                 LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(current)) {
                     itemsIndexed(options, key = { _, o -> o.id }) { i, o ->
                         val isCurrent = o.id == selected
                         Row(
-                            Modifier.fillMaxWidth().tvInitialFocus(isCurrent).tvFocus(zoom = 1f)
+                            Modifier.fillMaxWidth().tvInitialFocus(isCurrent && arriving) { arriving = false }.tvFocus(zoom = 1f)
                                 .clickable { open = false; onSelect(o.id) }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,

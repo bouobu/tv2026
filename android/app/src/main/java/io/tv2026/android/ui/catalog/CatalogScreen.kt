@@ -197,7 +197,14 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
             )
         }
-        if (search.isNotBlank()) SearchActorsRow(actors, onOpenActor)
+        // Matching actors: a row of the grid (scrolls with it), or above the "no title" message.
+        val actorRow = search.isNotBlank() && actors.isNotEmpty()
+        if (actorRow && items.itemCount == 0) SearchActorsRow(actors, onOpenActor)
+        // The actors arrive after the titles: a list still at its top shows their row (a row
+        // added above the first visible one would otherwise stay just out of sight).
+        androidx.compose.runtime.LaunchedEffect(actorRow) {
+            if (actorRow && gridState.firstVisibleItemIndex <= 1) gridState.scrollToItem(0)
+        }
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
             items.itemCount == 0 && search.isNotBlank() -> CenteredMessage(
@@ -229,8 +236,12 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
                 // TV: Back deep in the grid → back to the top, on the search field.
                 modifier = Modifier.fillMaxSize().tvBackToTop { gridState.scrollToItem(0); searchFocus.requestFocus() },
             ) {
+                if (actorRow) item(key = "actors", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    SearchActorsRow(actors, onOpenActor)
+                }
+                val first = if (actorRow) 1 else 0
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
-                    Box(Modifier.tvGridItem(i, gridState, gridFocus)) {
+                    Box(Modifier.tvGridItem(i, gridState, gridFocus, first)) {
                         items[i]?.let { PosterCard(it) { reopen = intArrayOf(i, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset); onOpen(it.id) } }
                     }
                 }
@@ -318,6 +329,8 @@ private fun FilterButton(
         title = { Text("Filtrer") },
         text = {
             // Opens scrolled to, and focused on, the current choice.
+            // Only on opening: scrolled away and back, the current line must not take the focus again.
+            var arriving by remember { mutableStateOf(true) }
             androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState((selectedIndex - 1).coerceAtLeast(0))) {
                 items(lines.size) { i ->
                     when (val line = lines[i]) {
@@ -332,7 +345,7 @@ private fun FilterButton(
                         is FilterLine.Choice -> {
                             val isCurrent = line.filter == current
                             Row(
-                                Modifier.fillMaxWidth().tvInitialFocus(isCurrent).tvFocus(zoom = 1f)
+                                Modifier.fillMaxWidth().tvInitialFocus(isCurrent && arriving) { arriving = false }.tvFocus(zoom = 1f)
                                     .clickable { open = false; onSelect(line.filter) }
                                     .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
