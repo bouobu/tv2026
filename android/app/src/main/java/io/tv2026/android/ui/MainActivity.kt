@@ -241,10 +241,29 @@ private fun AppRoot(openRequest: MutableState<String?>) {
             composable(Tab.DOWNLOADS.route) { Page(Tab.DOWNLOADS) { DownloadsScreen() } }
             composable(Tab.SETTINGS.route) { Page(Tab.SETTINGS) { SettingsScreen() } }
             composable("movie/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
-                MovieDetailScreen(it.arguments!!.getLong("id")) { nav.popBackStack() }
+                MovieDetailScreen(it.arguments!!.getLong("id"), { nav.popBackStack() }) { a -> nav.navigate(a.route()) }
             }
             composable("show/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
-                SeriesDetailScreen(it.arguments!!.getLong("id")) { nav.popBackStack() }
+                SeriesDetailScreen(it.arguments!!.getLong("id"), { nav.popBackStack() }) { a -> nav.navigate(a.route()) }
+            }
+            composable(
+                io.tv2026.android.ui.catalog.ActorRef.ROUTE,
+                listOf(
+                    navArgument("id") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("photo") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) {
+                val args = it.arguments!!
+                val ref = io.tv2026.android.ui.catalog.ActorRef(
+                    args.getLong("id").takeIf { id -> id > 0 }, args.getString("name").orEmpty(),
+                    args.getString("photo")?.takeIf { p -> p.isNotEmpty() },
+                )
+                io.tv2026.android.ui.catalog.ActorScreen(
+                    ref, onBack = { nav.popBackStack() },
+                    onOpenMovie = { id -> nav.navigate("movie/$id") },
+                    onOpenSeries = { id -> nav.navigate("show/$id") },
+                )
             }
         }
     }

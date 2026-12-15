@@ -111,4 +111,50 @@ class TmdbClientTest {
         assertEquals(listOf(18), TmdbClient("k", base).genresOf(TmdbClient.Media.TV, 7))
         assertEquals(2, server.requestCount)
     }
+
+    @Test fun movieCast_withPhotos_inOrder_noDuplicates() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"cast":[{"id":1,"name":"Amy Adams","character":"Louise","profile_path":"/a.jpg"},
+               {"id":2,"name":"Jeremy Renner","character":"","profile_path":null},
+               {"id":1,"name":"Amy Adams","character":"Louise (voix)"}]}""",
+        ))
+        val cast = TmdbClient("k", base).cast(TmdbClient.Media.MOVIE, 329865)!!
+        assertEquals(listOf("Amy Adams", "Jeremy Renner"), cast.map { it.name })
+        assertEquals("https://image.tmdb.org/t/p/w185/a.jpg", cast[0].photo)
+        assertEquals("Louise", cast[0].character)
+        assertNull(cast[1].photo)
+        assertNull(cast[1].character)
+        assertEquals("/3/movie/329865/credits", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test fun seriesCast_usesAllSeasons_roleFromRoles() = runTest {
+        server.enqueue(MockResponse().setBody("""{"cast":[{"id":5,"name":"Bob","roles":[{"character":"Chef"}]}]}"""))
+        val cast = TmdbClient("k", base).cast(TmdbClient.Media.TV, 42)!!
+        assertEquals("Chef", cast.single().character)
+        assertEquals("/3/tv/42/aggregate_credits", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test fun unknownTitle_castIsNull() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(TmdbClient("k", base).cast(TmdbClient.Media.MOVIE, 1))
+    }
+
+    @Test fun findPerson_firstResult_byName() = runTest {
+        server.enqueue(MockResponse().setBody("""{"results":[{"id":9,"name":"Amy Adams","profile_path":"/p.jpg"},{"id":10,"name":"Other"}]}"""))
+        val p = TmdbClient("k", base).findPerson("Amy Adams")!!
+        assertEquals(9L, p.id)
+        val r = server.takeRequest()
+        assertEquals("/3/search/person", r.requestUrl!!.encodedPath)
+        assertEquals("Amy Adams", r.requestUrl!!.queryParameter("query"))
+    }
+
+    @Test fun filmography_splitsMoviesAndSeries() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"cast":[{"id":1,"media_type":"movie"},{"id":2,"media_type":"tv"},{"id":1,"media_type":"movie"},{"id":3,"media_type":"movie"}]}""",
+        ))
+        val f = TmdbClient("k", base).filmography(9)!!
+        assertEquals(listOf(1L, 3L), f.movies)
+        assertEquals(listOf(2L), f.shows)
+        assertEquals("/3/person/9/combined_credits", server.takeRequest().requestUrl!!.encodedPath)
+    }
 }

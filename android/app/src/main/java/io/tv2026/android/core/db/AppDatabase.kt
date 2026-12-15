@@ -29,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun trendingDao(): TrendingDao
     abstract fun genreDao(): GenreDao
+    abstract fun castDao(): CastDao
 
     companion object {
         fun build(context: Context): AppDatabase =

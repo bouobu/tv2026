@@ -22,9 +22,11 @@ class TmdbException(val authFailed: Boolean, message: String) : Exception(messag
 /**
  * TMDB lookups: the weekly trending lists, and the genres of the catalogue's titles.
  *
- * Privacy: the trending lists send nothing. The genre lookup sends a title's TMDB id, or
- * its clean title and year when the provider gives no id — never the provider's address,
- * account or category names. The key is never logged or put in exception messages.
+ * Privacy: the trending lists send nothing. The genre and cast lookups send a title's TMDB
+ * id, or its clean title and year when the provider gives no id; the actor pages send an
+ * actor's TMDB id or name — never the provider's address, account or category names.
+ * Actor photos are loaded from TMDB's image server. The key is never logged or put in
+ * exception messages.
  *
  * Accepts a v3 API key (sent as `api_key`) or a v4 read access token (a JWT,
  * sent as a Bearer header).
@@ -91,6 +93,57 @@ class TmdbClient(
         }
     }
 
+    /** An actor: [photo] is a full image URL, or null when TMDB has none. */
+    data class Person(val id: Long, val name: String, val character: String?, val photo: String?)
+
+    /** What a person played in, as TMDB ids. */
+    data class Filmography(val movies: List<Long>, val shows: List<Long>)
+
+    /**
+     * Main cast of one title, in billing order (series: all seasons, most episodes first);
+     * null when TMDB doesn't know this id.
+     */
+    suspend fun cast(media: Media, id: Long, max: Int = MAX_CAST): List<Person>? = withContext(Dispatchers.IO) {
+        val path = if (media == Media.MOVIE) "movie/$id/credits" else "tv/$id/aggregate_credits"
+        val root = get(path, mapOf("language" to LANGUAGE)) ?: return@withContext null
+        root["cast"]?.jsonArray.orEmpty().mapNotNull { c ->
+            val o = c.jsonObject
+            val pid = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val role = o["character"]?.jsonPrimitive?.contentOrNull
+                ?: o["roles"]?.jsonArray?.firstOrNull()?.jsonObject?.get("character")?.jsonPrimitive?.contentOrNull
+            Person(pid, name, role?.takeIf { it.isNotBlank() }, photoUrl(o))
+        }.distinctBy { it.id }.take(max)
+    }
+
+    /** The best match for an actor's name (the provider's cast list has names only). */
+    suspend fun findPerson(name: String): Person? = withContext(Dispatchers.IO) {
+        val root = get("search/person", mapOf("query" to name, "language" to LANGUAGE, "include_adult" to "false"))
+            ?: return@withContext null
+        val o = root["results"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@withContext null
+        val id = o["id"]?.jsonPrimitive?.longOrNull ?: return@withContext null
+        Person(id, o["name"]?.jsonPrimitive?.contentOrNull ?: name, null, photoUrl(o))
+    }
+
+    /** Films and series a person acted in; null when TMDB doesn't know this id. */
+    suspend fun filmography(personId: Long): Filmography? = withContext(Dispatchers.IO) {
+        val root = get("person/$personId/combined_credits", mapOf("language" to LANGUAGE)) ?: return@withContext null
+        val movies = LinkedHashSet<Long>()
+        val shows = LinkedHashSet<Long>()
+        root["cast"]?.jsonArray.orEmpty().forEach { c ->
+            val o = c.jsonObject
+            val id = o["id"]?.jsonPrimitive?.longOrNull ?: return@forEach
+            when (o["media_type"]?.jsonPrimitive?.contentOrNull) {
+                "movie" -> movies += id
+                "tv" -> shows += id
+            }
+        }
+        Filmography(movies.toList(), shows.toList())
+    }
+
+    private fun photoUrl(o: JsonObject): String? =
+        o["profile_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("/") }?.let { "$IMAGE_BASE$it" }
+
     /**
      * GET [path] as a JSON object; null on 404. Waits and retries when TMDB says
      * "too many requests" (429), up to [MAX_RETRIES] times.
@@ -134,6 +187,9 @@ class TmdbClient(
     private companion object {
         const val LANGUAGE = "fr-FR"
         const val MAX_RETRIES = 3
+        const val MAX_CAST = 20
+        /** Actor photos, 185 px wide: enough for a round thumbnail on a TV. */
+        const val IMAGE_BASE = "https://image.tmdb.org/t/p/w185"
         val defaultHttp: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)

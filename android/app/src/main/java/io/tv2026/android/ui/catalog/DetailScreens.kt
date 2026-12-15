@@ -108,7 +108,7 @@ private fun <T> rememberLoad(key: Any, fetch: suspend () -> T): Load<T> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
+internal fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
     // Nested in the main Scaffold, which already applies the system-bar insets.
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -138,7 +138,7 @@ private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = fal
 }
 
 @Composable
-fun MovieDetailScreen(streamId: Long, onBack: () -> Unit) {
+fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit) {
     val repo = appContainer().catalog
     val versions by remember(streamId) { repo.vodVersions(streamId) }.collectAsStateWithLifecycle(emptyList())
     // Starts on the copy that was tapped (the preferred one of the grid's filter).
@@ -155,7 +155,7 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit) {
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
                 is Load.Error -> CenteredMessage(load.message, body)
-                is Load.Ready -> MovieBody(load.data, body)
+                is Load.Ready -> MovieBody(load.data, body, onOpenActor)
             }
         }
     }
@@ -230,7 +230,7 @@ fun VersionPicker(options: List<VersionOption>, selected: Long, onSelect: (Long)
 }
 
 @Composable
-private fun MovieBody(info: VodInfo, modifier: Modifier) {
+private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit) {
     val context = LocalContext.current
     val progressDao = appContainer().database.progressDao()
     val resume by remember(info.streamId) { progressDao.observe(MediaKind.MOVIE, info.streamId) }.collectAsStateWithLifecycle(null)
@@ -271,7 +271,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier) {
         }
         if (!tv) item { playRow() }
         if (!tv) info.plot?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
-        info.cast?.let { item { Meta(listOf("Avec : $it")) } }
+        item(key = "cast") { CastRow(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.tmdbId, info.cast, onOpenActor) }
         info.trailer?.let { url ->
             item {
                 OutlinedButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) {
@@ -283,7 +283,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier) {
 }
 
 @Composable
-fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit) {
+fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit) {
     val repo = appContainer().catalog
     val versions by remember(seriesId) { repo.seriesVersions(seriesId) }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable(seriesId) { mutableLongStateOf(seriesId) }
@@ -299,14 +299,14 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit) {
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
                 is Load.Error -> CenteredMessage(load.message, body)
-                is Load.Ready -> SeriesBody(load.data, body)
+                is Load.Ready -> SeriesBody(load.data, body, onOpenActor)
             }
         }
     }
 }
 
 @Composable
-private fun SeriesBody(info: SeriesInfo, modifier: Modifier) {
+private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit) {
     val context = LocalContext.current
     val progressDao = appContainer().database.progressDao()
     // null until read: the season shown on arrival must not be picked from empty data.
@@ -384,6 +384,7 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier) {
         }
         if (!tv && target != null) item { resumeRow() }
         info.plot?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+        item(key = "cast") { CastRow(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, null, info.cast, onOpenActor) }
         if (info.seasons.isEmpty()) {
             item { Meta(listOf("Aucun épisode disponible.")) }
         } else {
@@ -473,7 +474,7 @@ private fun Poster(url: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun Meta(parts: List<String>) {
+internal fun Meta(parts: List<String>) {
     if (parts.isNotEmpty()) {
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

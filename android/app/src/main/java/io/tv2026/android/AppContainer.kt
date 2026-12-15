@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import io.tv2026.android.core.connection.ConnectionLock
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.data.CatalogUpdater
+import io.tv2026.android.core.data.CastRepository
 import io.tv2026.android.core.data.GenreIndexer
 import io.tv2026.android.core.data.HomeRepository
 import io.tv2026.android.core.data.RoomProgressStore
@@ -58,6 +59,8 @@ class AppContainer(context: Context) {
     val settings = AppSettings(context)
     /** TMDB genres of the catalogue's titles: with a key, after each update and at start-up. */
     val genres = GenreIndexer(database.genreDao(), tmdbKey, appScope, clientFactory = tmdbClient)
+    /** Actors of a title and the titles of an actor (TMDB). */
+    val cast = CastRepository(database.castDao(), database.catalogDao(), tmdbKey, tmdbClient)
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = genres::start,
