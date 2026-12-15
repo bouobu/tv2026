@@ -141,6 +141,17 @@ class TmdbClient(
         Filmography(movies.toList(), shows.toList())
     }
 
+    /** Episode summaries of one season: episode number → summary (French; empty ones left out). */
+    suspend fun seasonOverviews(tvId: Long, season: Int): Map<Int, String> = withContext(Dispatchers.IO) {
+        val root = get("tv/$tvId/season/$season", mapOf("language" to LANGUAGE)) ?: return@withContext emptyMap()
+        root["episodes"]?.jsonArray.orEmpty().mapNotNull { e ->
+            val o = e.jsonObject
+            val n = o["episode_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val text = o["overview"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            n to text
+        }.toMap()
+    }
+
     private fun photoUrl(o: JsonObject): String? =
         o["profile_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("/") }?.let { "$IMAGE_BASE$it" }
 

@@ -337,6 +337,14 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
         }
     }
     val season = info.seasons.getOrNull(seasonIndex)
+    // Episodes the provider sends without a summary: TMDB's (French), when there is a key.
+    val c = appContainer()
+    val hasKey by c.tmdbKey.hasKey.collectAsStateWithLifecycle()
+    val missingPlot = season?.episodes?.any { it.plot.isNullOrBlank() } == true
+    val tmdbPlots by androidx.compose.runtime.produceState(emptyMap<Int, String>(), info.seriesId, season?.seasonNumber, hasKey && missingPlot) {
+        value = emptyMap()
+        if (hasKey && missingPlot && season != null) value = c.cast.episodePlots(info.seriesId, season.seasonNumber)
+    }
     val seasonChips = io.tv2026.android.ui.common.rememberTvChipRow()
     // The row opens scrolled to the season shown (one chip before it shows there are more).
     val seasonRow = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -452,7 +460,8 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
                             gapSize = 0.dp,
                         )
                     }
-                    ep.plot?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    (ep.plot?.takeIf { it.isNotBlank() } ?: tmdbPlots[ep.episodeNum])
+                        ?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
             }

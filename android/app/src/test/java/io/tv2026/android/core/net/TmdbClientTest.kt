@@ -157,4 +157,15 @@ class TmdbClientTest {
         assertEquals(listOf(2L), f.shows)
         assertEquals("/3/person/9/combined_credits", server.takeRequest().requestUrl!!.encodedPath)
     }
+
+    @Test fun seasonOverviews_byEpisodeNumber_skipsEmpty() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"episodes":[{"episode_number":1,"overview":" Le début. "},{"episode_number":2,"overview":""},{"episode_number":3}]}""",
+        ))
+        val plots = TmdbClient("k", base).seasonOverviews(42, 2)
+        assertEquals(mapOf(1 to "Le début."), plots)
+        val r = server.takeRequest()
+        assertEquals("/3/tv/42/season/2", r.requestUrl!!.encodedPath)
+        assertEquals("fr-FR", r.requestUrl!!.queryParameter("language"))
+    }
 }

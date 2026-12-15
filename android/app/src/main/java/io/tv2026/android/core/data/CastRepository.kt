@@ -10,8 +10,8 @@ import io.tv2026.android.core.net.TmdbException
 import io.tv2026.android.core.security.TmdbKeyStore
 
 /**
- * Actors of a title (with their photos, from TMDB), and the catalogue's titles an actor
- * played in. Without a TMDB key, or when TMDB doesn't know the title, the provider's cast
+ * Actors of a title (with their photos, from TMDB), the catalogue's titles an actor
+ * played in, and episode summaries the provider leaves out. Without a TMDB key, or when TMDB doesn't know the title, the provider's cast
  * names are shown instead (no photo).
  */
 class CastRepository(
@@ -50,6 +50,27 @@ class CastRepository(
         val result = fromTmdb?.takeIf { it.isNotEmpty() } ?: fromProvider
         synchronized(castCache) { castCache[cacheKey] = result }
         return result
+    }
+
+    /**
+     * Summaries TMDB has for a season's episodes (episode number → text), for the episodes
+     * the provider sends without one. Empty without a key, or when TMDB doesn't know the series.
+     */
+    suspend fun episodePlots(seriesId: Long, season: Int): Map<Int, String> {
+        val cacheKey = "$seriesId:$season"
+        synchronized(plotsCache) { plotsCache[cacheKey] }?.let { return it }
+        val client = client() ?: return emptyMap()
+        val plots = try {
+            tmdbIdOf(client, CatalogKind.SERIES, seriesId, null)?.let { client.seasonOverviews(it, season) } ?: emptyMap()
+        } catch (e: TmdbException) {
+            return emptyMap() // not cached: next time may work
+        }
+        synchronized(plotsCache) { plotsCache[cacheKey] = plots }
+        return plots
+    }
+
+    private val plotsCache = object : LinkedHashMap<String, Map<Int, String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<Int, String>>) = size > 20
     }
 
     /** TMDB's entry for an actor known by name only (from the provider's list); null if none. */
