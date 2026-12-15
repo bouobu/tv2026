@@ -141,18 +141,26 @@ fun Modifier.tvInitialFocus(enabled: Boolean, onDone: (() -> Unit)? = null): Mod
     if (!LocalTvMode.current) return@composed this
     val me = remember { androidx.compose.ui.focus.FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    /** A key pressed here: the user has taken over, the focus is never pulled back. */
+    var acted by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) {
         // Already focused when turned on (the card just clicked): nothing to do, and [onDone]
         // must not undo what the caller just set (where to come back to).
         if (!enabled || focused) return@LaunchedEffect
+        acted = false
+        // For the whole second, not just until the first success: the element that opened this
+        // one may vanish meanwhile (a button replaced by a form) and the focus fall elsewhere.
         val deadline = System.nanoTime() + 1_000_000_000L
-        while (!focused && System.nanoTime() < deadline) {
-            runCatching { me.requestFocus() }
+        var got = false
+        while (!acted && System.nanoTime() < deadline) {
+            if (!focused) runCatching { me.requestFocus() } else got = true
             androidx.compose.runtime.withFrameNanos { }
         }
-        if (focused) onDone?.invoke()
+        if (got || focused) onDone?.invoke()
     }
-    this.focusRequester(me).onFocusChanged { focused = it.hasFocus }
+    this.focusRequester(me)
+        .onFocusChanged { focused = it.hasFocus }
+        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) acted = true; false }
 }
 
 /** Provided around the pages of the tabs (not the side menu, not detail pages). */

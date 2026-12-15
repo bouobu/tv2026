@@ -22,7 +22,7 @@ import io.tv2026.android.core.data.playRequest
 import io.tv2026.android.core.security.TmdbKeyStore
 import io.tv2026.android.core.net.TmdbClient
 import io.tv2026.android.core.db.AppDatabase
-import io.tv2026.android.core.security.CredentialStore
+import io.tv2026.android.core.security.ProviderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,10 +35,10 @@ class AppContainer(context: Context) {
     /** Process-wide scope for work that must outlive a screen (e.g. final progress save). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val database: AppDatabase = AppDatabase.build(context)
-    val credentialStore = CredentialStore(context)
+    val providerStore = ProviderStore(context)
     /** THE single-connection lock: shared by the player and (phase 4) the download engine. */
     val connectionLock = ConnectionLock()
-    val catalog = CatalogRepository(database.catalogDao(), credentialStore)
+    val catalog = CatalogRepository(database.catalogDao(), providerStore)
     val progress = RoomProgressStore(database.progressDao()) { req ->
         req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
     }

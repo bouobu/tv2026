@@ -25,7 +25,8 @@ import io.tv2026.android.core.net.XtreamErrorKind
 import io.tv2026.android.core.net.XtreamException
 import io.tv2026.android.core.player.PlayKind
 import io.tv2026.android.core.player.PlayRequest
-import io.tv2026.android.core.security.CredentialStore
+import io.tv2026.android.core.security.ProviderInfo
+import io.tv2026.android.core.security.ProviderStore
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -33,99 +34,167 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class RefreshResult(val categories: Int, val items: Int)
+/** [failed]: names of the providers that couldn't be reached (their previous rows are kept). */
+data class RefreshResult(val categories: Int, val items: Int, val failed: List<String> = emptyList())
 
 /**
  * Single entry point for provider metadata and the local cache — the Android
  * counterpart of the desktop catalog/series/live services + repos.
- * Refreshes fetch from the provider then atomically replace the cached rows;
+ * Refreshes fetch from the providers then replace each one's cached rows;
  * the UI only ever reads from Room (paged), never the raw 26k-item lists.
+ *
+ * Several providers share one catalogue: every id in Room carries its provider (see
+ * [ProviderIds]); it is turned back into the provider's own id only to talk to it.
  */
 class CatalogRepository(
     private val dao: CatalogDao,
-    private val credentialStore: CredentialStore,
+    private val providerStore: ProviderStore,
     private val clientFactory: (XtreamCredentials) -> XtreamClient = { XtreamClient(it) },
 ) {
-    private val _credentials = MutableStateFlow(credentialStore.status())
+    private val _providers = MutableStateFlow(providerStore.list())
+    val providers: StateFlow<List<ProviderInfo>> = _providers.asStateFlow()
+
+    private val _credentials = MutableStateFlow(status())
+    /** At least one provider set up (start page, automatic updates). */
     val credentials: StateFlow<CredentialsStatus> = _credentials.asStateFlow()
 
-    private fun client(): XtreamClient {
-        val creds = credentialStore.get()
-            ?: throw XtreamException(XtreamErrorKind.NO_CREDENTIALS, "No provider configured. Open Settings.")
+    private fun status() = providerStore.list().let { CredentialsStatus(it.isNotEmpty(), it.firstOrNull()?.baseUrl, it.firstOrNull()?.username) }
+
+    private fun changed() {
+        _providers.value = providerStore.list()
+        _credentials.value = status()
+    }
+
+    private fun mainProvider(): Int = _providers.value.firstOrNull { it.main }?.id ?: 0
+
+    private fun client(provider: Int): XtreamClient {
+        val creds = providerStore.credentials(provider)
+            ?: throw XtreamException(XtreamErrorKind.NO_CREDENTIALS, "Fournisseur introuvable. Ouvrez les Réglages.")
         return clientFactory(creds)
     }
 
-    /** Validates the credentials against the provider before storing them. */
-    suspend fun saveCredentials(creds: XtreamCredentials): AccountInfo {
+    /** The provider of a title / channel / episode, by its app-wide id. */
+    private fun clientFor(id: Long): XtreamClient = client(ProviderIds.provider(id))
+
+    /**
+     * Adds ([id] null) or updates a provider, after checking the login with it. [password]
+     * empty when updating: the stored one is kept.
+     */
+    suspend fun saveProvider(id: Int?, name: String, baseUrl: String, username: String, password: String): AccountInfo {
+        val pass = password.ifEmpty { id?.let { providerStore.credentials(it)?.password }.orEmpty() }
+        val creds = XtreamCredentials(baseUrl, username, pass)
         val info = clientFactory(creds).getAccountInfo()
-        credentialStore.set(creds)
-        _credentials.value = credentialStore.status()
+        providerStore.save(id ?: providerStore.newId(), name, creds)
+        changed()
         return info
     }
 
-    fun clearCredentials() {
-        credentialStore.clear()
-        _credentials.value = credentialStore.status()
+    /** Forgets a provider and removes its titles and channels from the catalogue. */
+    suspend fun removeProvider(id: Int) {
+        providerStore.remove(id)
+        changed()
+        withContext(Dispatchers.Default) {
+            dao.deleteProvider(id)
+            regroup(force = true)
+        }
     }
 
-    suspend fun testConnection(): AccountInfo = client().getAccountInfo()
+    /** Equally good copies of a title: this provider's is preferred. */
+    suspend fun setMainProvider(id: Int) {
+        providerStore.setMain(id)
+        changed()
+        if (_providers.value.size > 1) withContext(Dispatchers.Default) { regroup(force = true) }
+    }
+
+    suspend fun testConnection(provider: Int): AccountInfo = client(provider).getAccountInfo()
+
+    /**
+     * Runs [block] for each provider; one that fails keeps its previous rows. Throws only when
+     * all fail (the first error).
+     */
+    private suspend fun eachProvider(block: suspend (Int, XtreamClient) -> RefreshResult): RefreshResult {
+        val list = providerStore.list()
+        if (list.isEmpty()) throw XtreamException(XtreamErrorKind.NO_CREDENTIALS, "Aucun fournisseur. Ouvrez les Réglages.")
+        var categories = 0
+        var items = 0
+        val failed = ArrayList<String>()
+        var firstError: Exception? = null
+        for (p in list) {
+            try {
+                val r = block(p.id, client(p.id))
+                categories += r.categories
+                items += r.items
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed += p.name
+                if (firstError == null) firstError = e
+            }
+        }
+        if (failed.size == list.size) throw firstError!!
+        return RefreshResult(categories, items, failed)
+    }
 
     // ------------------------------------------------------------ refresh
 
     // CPU-heavy (200k rows: parsing, grouping, normalising): never on the caller's thread —
     // on a TV box this froze the UI long enough for an ANR.
-    suspend fun refreshVod(): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
-        val c = client()
+    suspend fun refreshVod(): RefreshResult = eachProvider { p, c -> refreshVodOf(p, c) }
+        .also { if (providerStore.list().size > 1) withContext(Dispatchers.Default) { regroupVod() } }
+
+    private suspend fun refreshVodOf(p: Int, c: XtreamClient): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
         val t = RefreshTimer("vod")
         val cats = async { c.getVodCategories() }
         val streams = async { c.getVodStreams() }
-        val catRows = cats.await().toEntities(CatalogKind.VOD)
-        val list = streams.await()
+        val catRows = cats.await().toEntities(CatalogKind.VOD, p)
+        val list = streams.await().filter { ProviderIds.fits(it.streamId) }
         t.lap("download+parse", list.size)
         val v = catRows.associate { it.categoryId to it.categoryName }.let { names ->
-            Versions.group(list.map { Versions.Input(it.streamId, it.name, it.year, names[it.categoryId], it.tmdbId) })
+            Versions.group(list.map { Versions.Input(ProviderIds.global(p, it.streamId), it.name, it.year, names[ProviderIds.category(p, it.categoryId)], it.tmdbId) }, mainProvider())
         }
         val rows = parallelRows(list.size) { i ->
             val it = list[i]
             val o = v[i]
             VodStreamEntity(
-                streamId = it.streamId, name = it.name, searchName = SearchText.normalize(it.name),
+                streamId = ProviderIds.global(p, it.streamId), name = it.name, searchName = SearchText.normalize(it.name),
                 streamIcon = it.streamIcon, rating = it.rating, containerExtension = it.containerExtension,
-                categoryId = it.categoryId, year = it.year, addedAt = it.addedAt, tmdbId = it.tmdbId,
+                categoryId = ProviderIds.category(p, it.categoryId), year = it.year, addedAt = it.addedAt, tmdbId = it.tmdbId,
                 groupKey = o.groupKey, displayName = o.displayName, versionLabel = o.label, versionRank = o.rank, versionCount = o.count,
                 isPrimary = o.primary,
             )
         }
         t.lap("group+map", rows.size)
-        dao.replaceVod(catRows, rows)
+        dao.replaceVod(p, catRows, rows)
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
 
-    suspend fun refreshSeries(): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
-        val c = client()
+    suspend fun refreshSeries(): RefreshResult = eachProvider { p, c -> refreshSeriesOf(p, c) }
+        .also { if (providerStore.list().size > 1) withContext(Dispatchers.Default) { regroupSeries() } }
+
+    private suspend fun refreshSeriesOf(p: Int, c: XtreamClient): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
         val t = RefreshTimer("series")
         val cats = async { c.getSeriesCategories() }
         val list = async { c.getSeries() }
-        val catRows = cats.await().toEntities(CatalogKind.SERIES)
-        val items = list.await()
+        val catRows = cats.await().toEntities(CatalogKind.SERIES, p)
+        val items = list.await().filter { ProviderIds.fits(it.seriesId) }
         t.lap("download+parse", items.size)
         val v = catRows.associate { it.categoryId to it.categoryName }.let { names ->
-            Versions.group(items.map { Versions.Input(it.seriesId, it.name, it.year, names[it.categoryId], it.tmdbId) })
+            Versions.group(items.map { Versions.Input(ProviderIds.global(p, it.seriesId), it.name, it.year, names[ProviderIds.category(p, it.categoryId)], it.tmdbId) }, mainProvider())
         }
         val rows = parallelRows(items.size) { i ->
             val it = items[i]
             val o = v[i]
             SeriesEntity(
-                seriesId = it.seriesId, name = it.name, searchName = SearchText.normalize(it.name),
-                cover = it.cover, rating = it.rating, categoryId = it.categoryId, year = it.year,
+                seriesId = ProviderIds.global(p, it.seriesId), name = it.name, searchName = SearchText.normalize(it.name),
+                cover = it.cover, rating = it.rating, categoryId = ProviderIds.category(p, it.categoryId), year = it.year,
                 lastModified = it.lastModified, plot = it.plot, genre = it.genre, tmdbId = it.tmdbId,
                 groupKey = o.groupKey, displayName = o.displayName, versionLabel = o.label, versionRank = o.rank, versionCount = o.count,
                 isPrimary = o.primary,
             )
         }
         t.lap("group+map", rows.size)
-        dao.replaceSeries(catRows, rows)
+        dao.replaceSeries(p, catRows, rows)
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
@@ -137,41 +206,51 @@ class CatalogRepository(
      * refresh. Reads only the five columns grouping needs and writes back only the version
      * columns — loading 200k full rows at once runs a phone out of memory.
      */
-    suspend fun regroupIfNeeded(): Unit = withContext(Dispatchers.Default) {
-        if (dao.vodNeedsGrouping()) {
-            val cats = dao.categoryList(CatalogKind.VOD).associate { it.categoryId to it.categoryName }
-            val out = Versions.group(dao.vodGroupingRows().map { Versions.Input(it.id, it.name, it.year, cats[it.categoryId], it.tmdbId) })
-            out.chunked(UPDATE_CHUNK).forEach { dao.setVodVersions(it) }
-        }
-        if (dao.seriesNeedsGrouping()) {
-            val cats = dao.categoryList(CatalogKind.SERIES).associate { it.categoryId to it.categoryName }
-            val out = Versions.group(dao.seriesGroupingRows().map { Versions.Input(it.id, it.name, it.year, cats[it.categoryId], it.tmdbId) })
-            out.chunked(UPDATE_CHUNK).forEach { dao.setSeriesVersions(it) }
-        }
+    suspend fun regroupIfNeeded(): Unit = withContext(Dispatchers.Default) { regroup(force = false) }
+
+    /** [force]: always (providers added, removed or reordered: copies group across them). */
+    private suspend fun regroup(force: Boolean) {
+        if (force || dao.vodNeedsGrouping()) regroupVod()
+        if (force || dao.seriesNeedsGrouping()) regroupSeries()
+    }
+
+    private suspend fun regroupVod() {
+        val cats = dao.categoryList(CatalogKind.VOD).associate { it.categoryId to it.categoryName }
+        val out = Versions.group(dao.vodGroupingRows().map { Versions.Input(it.id, it.name, it.year, cats[it.categoryId], it.tmdbId) }, mainProvider())
+        out.chunked(UPDATE_CHUNK).forEach { dao.setVodVersions(it) }
+    }
+
+    private suspend fun regroupSeries() {
+        val cats = dao.categoryList(CatalogKind.SERIES).associate { it.categoryId to it.categoryName }
+        val out = Versions.group(dao.seriesGroupingRows().map { Versions.Input(it.id, it.name, it.year, cats[it.categoryId], it.tmdbId) }, mainProvider())
+        out.chunked(UPDATE_CHUNK).forEach { dao.setSeriesVersions(it) }
     }
 
     /** All copies of a film, preferred first (a single-element list when it has none). */
     fun vodVersions(id: Long): Flow<List<VodStreamEntity>> = dao.vodVersions(id)
     fun seriesVersions(id: Long): Flow<List<SeriesEntity>> = dao.seriesVersions(id)
 
-    suspend fun refreshLive(): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
-        val c = client()
+    suspend fun refreshLive(): RefreshResult = eachProvider { p, c -> refreshLiveOf(p, c) }
+
+    private suspend fun refreshLiveOf(p: Int, c: XtreamClient): RefreshResult = withContext(Dispatchers.Default) { coroutineScope {
         val t = RefreshTimer("live")
         val cats = async { c.getLiveCategories() }
         val list = async { c.getLiveStreams() }
-        val catRows = cats.await().toEntities(CatalogKind.LIVE)
-        val raw = list.await()
+        val catRows = cats.await().toEntities(CatalogKind.LIVE, p)
+        val raw = list.await().filter { ProviderIds.fits(it.streamId) }
         t.lap("download+parse", raw.size)
         val rows = parallelRows(raw.size) { i ->
             val it = raw[i]
             LiveStreamEntity(
-                streamId = it.streamId, name = it.name, searchName = SearchText.normalize(it.name),
+                streamId = ProviderIds.global(p, it.streamId), name = it.name, searchName = SearchText.normalize(it.name),
                 icon = it.icon, number = it.number, epgChannelId = it.epgChannelId,
-                categoryId = it.categoryId, hasArchive = it.hasArchive, position = i,
+                categoryId = ProviderIds.category(p, it.categoryId), hasArchive = it.hasArchive,
+                // The provider's own order, one provider after the other.
+                position = p * LIVE_SLOT + i,
             )
         }
         t.lap("map", rows.size)
-        dao.replaceLive(catRows, rows)
+        dao.replaceLive(p, catRows, rows)
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
@@ -202,35 +281,46 @@ class CatalogRepository(
         }.flow
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)
-    suspend fun vodInfo(id: Long): VodInfo = client().getVodInfo(id)
-    suspend fun seriesInfo(id: Long): SeriesInfo = client().getSeriesInfo(id).also { lastSeries = it }
+    suspend fun vodInfo(id: Long): VodInfo =
+        clientFor(id).getVodInfo(ProviderIds.remote(id)).copy(streamId = id)
+
+    suspend fun seriesInfo(id: Long): SeriesInfo {
+        val p = ProviderIds.provider(id)
+        val info = client(p).getSeriesInfo(ProviderIds.remote(id))
+        return info.copy(
+            seriesId = id,
+            seasons = info.seasons.map { s -> s.copy(episodes = s.episodes.map { it.copy(episodeId = ProviderIds.global(p, it.episodeId)) }) },
+        ).also { lastSeries = it }
+    }
 
     /** Last series opened: the player and "en cours" ask for it again right after the page. */
     @Volatile private var lastSeries: SeriesInfo? = null
 
     /** [seriesInfo], reusing the last one fetched when it is the same series. */
     suspend fun seriesInfoCached(id: Long): SeriesInfo = lastSeries?.takeIf { it.seriesId == id } ?: seriesInfo(id)
-    suspend fun shortEpg(streamId: Long): List<EpgEntry> = client().getShortEpg(streamId, 2)
+    suspend fun shortEpg(streamId: Long): List<EpgEntry> = clientFor(streamId).getShortEpg(ProviderIds.remote(streamId), 2)
 
     /**
      * Stable (unsigned) provider URL for [req]. It embeds the credentials: hand
      * it straight to the player, never log, display or persist it.
      */
     fun mediaUrl(req: PlayRequest): String {
-        val c = client()
+        val c = clientFor(req.id)
+        val id = ProviderIds.remote(req.id)
         return when (req.kind) {
-            PlayKind.MOVIE -> c.buildMovieUrl(req.id, req.ext)
-            PlayKind.EPISODE -> c.buildEpisodeUrl(req.id, req.ext)
-            PlayKind.LIVE -> c.buildLiveUrl(req.id, req.ext.ifBlank { "ts" })
+            PlayKind.MOVIE -> c.buildMovieUrl(id, req.ext)
+            PlayKind.EPISODE -> c.buildEpisodeUrl(id, req.ext)
+            PlayKind.LIVE -> c.buildLiveUrl(id, req.ext.ifBlank { "ts" })
         }
     }
 
     /** Provider URL of a download (credentials read now, never stored with the item). */
     fun downloadUrl(item: io.tv2026.android.core.download.DownloadEntity): String {
-        val c = client()
+        val c = clientFor(item.streamId)
+        val id = ProviderIds.remote(item.streamId)
         return when (item.kind) {
-            io.tv2026.android.core.download.DownloadKind.MOVIE -> c.buildMovieUrl(item.streamId, item.containerExtension)
-            io.tv2026.android.core.download.DownloadKind.EPISODE -> c.buildEpisodeUrl(item.streamId, item.containerExtension)
+            io.tv2026.android.core.download.DownloadKind.MOVIE -> c.buildMovieUrl(id, item.containerExtension)
+            io.tv2026.android.core.download.DownloadKind.EPISODE -> c.buildEpisodeUrl(id, item.containerExtension)
         }
     }
 
@@ -238,11 +328,13 @@ class CatalogRepository(
         val PAGING = PagingConfig(pageSize = 60, prefetchDistance = 30, enablePlaceholders = false)
         /** Rows per write transaction, so the grid stays readable while regrouping. */
         const val UPDATE_CHUNK = 5_000
+        /** Live positions: each provider's channels in a block of their own. */
+        const val LIVE_SLOT = 1_000_000
     }
 }
 
-private fun List<Category>.toEntities(kind: CatalogKind) =
-    mapIndexed { i, c -> CategoryEntity(kind, c.categoryId, c.categoryName, c.parentId, i) }
+private fun List<Category>.toEntities(kind: CatalogKind, provider: Int) =
+    mapIndexed { i, c -> CategoryEntity(kind, ProviderIds.category(provider, c.categoryId), c.categoryName, c.parentId, provider * 100_000 + i) }
 
 /** Per-stage refresh timings in logcat (tag TV2026Refresh): counts and milliseconds only. */
 private class RefreshTimer(private val what: String) {

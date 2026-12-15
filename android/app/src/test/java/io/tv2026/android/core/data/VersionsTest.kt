@@ -137,4 +137,37 @@ class VersionsTest {
         assertTrue(byId.getValue(10).primary) // French ranks first; tie between 10 and 30 → lowest id
         assertTrue(byId.getValue(40).primary)
     }
+
+    @Test fun `two providers - best copy wins, main provider on a tie`() {
+        val a = { id: Long -> ProviderIds.global(0, id) }
+        val b = { id: Long -> ProviderIds.global(1, id) }
+        // Same quality on both: provider 1 is main → its copy, although its id is higher.
+        var out = Versions.group(listOf(
+            Versions.Input(a(10), "FR - Dune (2021)", 2021, null, tmdbId = 438631),
+            Versions.Input(b(5), "FR - Dune (2021)", 2021, null, tmdbId = 438631),
+        ), mainProvider = 1).associateBy { it.id }
+        assertEquals(out[a(10)]!!.groupKey, out[b(5)]!!.groupKey)
+        assertTrue(out[b(5)]!!.primary)
+        // Main is provider 0, but provider 1 has the better copy (4K): it wins.
+        out = Versions.group(listOf(
+            Versions.Input(a(10), "FR - Dune (2021)", 2021, null, tmdbId = 438631),
+            Versions.Input(b(5), "FR - Dune (2021) 4K", 2021, null, tmdbId = 438631),
+        ), mainProvider = 0).associateBy { it.id }
+        assertTrue(out[b(5)]!!.primary)
+        assertEquals(2, out[a(10)]!!.count)
+    }
+
+    @Test fun `same name in the same category on two providers - copies, not episodes`() {
+        val out = Versions.group(listOf(
+            Versions.Input(ProviderIds.global(0, 3), "Film 3", null, "Films FR"),
+            Versions.Input(ProviderIds.global(1, 3), "Film 3", null, "Films FR"),
+        ))
+        assertEquals(1, out.map { it.groupKey }.distinct().size)
+        // On one provider, the same name twice in one category stays apart (episodes).
+        val one = Versions.group(listOf(
+            Versions.Input(1, "Film 3", null, "Films FR"),
+            Versions.Input(2, "Film 3", null, "Films FR"),
+        ))
+        assertEquals(2, one.map { it.groupKey }.distinct().size)
+    }
 }

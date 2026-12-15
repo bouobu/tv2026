@@ -329,7 +329,12 @@ private fun AppRoot(openRequest: MutableState<String?>) {
                                     else FocusRequester.Default
                                 }
                                 // Same element as when we left (same tab), else the top of the page.
-                                enter = { currentTab?.let { pageFocus.getValue(it).target() } ?: FocusRequester.Default }
+                                // Only for "right" from the menu: when the app itself puts the focus
+                                // on an element of the page (a form that just opened…), it goes there.
+                                enter = { dir ->
+                                    if (dir != FocusDirection.Right) FocusRequester.Default
+                                    else currentTab?.let { pageFocus.getValue(it).target() } ?: FocusRequester.Default
+                                }
                             }.focusGroup(),
                     )
                     // Back from anywhere in a tab's page (deep in a long grid…) jumps to the

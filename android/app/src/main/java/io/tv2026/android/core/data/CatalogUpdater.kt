@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class UpdateSummary(val films: Int, val series: Int, val channels: Int)
+/** [failed]: providers that couldn't be reached (their previous catalogue is kept). */
+data class UpdateSummary(val films: Int, val series: Int, val channels: Int, val failed: List<String> = emptyList())
 
 /**
  * "Tout mettre à jour" (films, séries, chaînes), by hand from Réglages or on its own when the
@@ -50,7 +51,10 @@ class CatalogUpdater(
             prefs.edit().putLong(K_LAST, t).apply()
             _lastAt.value = t
             afterUpdate()
-            UpdateSummary(vod.items, rest.first.items, rest.second.items)
+            UpdateSummary(
+                vod.items, rest.first.items, rest.second.items,
+                (vod.failed + rest.first.failed + rest.second.failed).distinct(),
+            )
         } finally {
             _running.value = false
         }
