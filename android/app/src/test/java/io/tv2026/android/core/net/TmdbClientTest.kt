@@ -168,4 +168,15 @@ class TmdbClientTest {
         assertEquals("/3/tv/42/season/2", r.requestUrl!!.encodedPath)
         assertEquals("fr-FR", r.requestUrl!!.queryParameter("language"))
     }
+
+    @Test fun searchPeople_actorsOnly() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"results":[{"id":1,"name":"Amy Adams","known_for_department":"Acting","profile_path":"/a.jpg"},
+               {"id":2,"name":"Amy Director","known_for_department":"Directing"},
+               {"id":3,"name":"Amy Unknown"}]}""",
+        ))
+        val people = TmdbClient("k", base).searchPeople("amy")
+        assertEquals(listOf(1L, 3L), people.map { it.id })
+        assertEquals("https://image.tmdb.org/t/p/w185/a.jpg", people[0].photo)
+    }
 }

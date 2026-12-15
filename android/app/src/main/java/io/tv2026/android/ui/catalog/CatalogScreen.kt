@@ -83,6 +83,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.mapLatest
 
 /** What a poster grid shows — common to movies and series. */
 data class PosterItem(
@@ -107,6 +108,7 @@ class CatalogViewModel(
     private val repo: CatalogRepository,
     genreDao: GenreDao,
     val kind: CatalogKind,
+    cast: io.tv2026.android.core.data.CastRepository,
 ) : ViewModel() {
     val filter = MutableStateFlow<CatalogFilter>(CatalogFilter.All)
     val search = MutableStateFlow("")
@@ -116,6 +118,9 @@ class CatalogViewModel(
     /** Genres some title has, in French alphabetical order. */
     val genres = genreDao.counts(kind)
         .map { list -> val c = java.text.Collator.getInstance(java.util.Locale.FRENCH); list.sortedWith { a, b -> c.compare(a.name, b.name) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Actors matching the search (TMDB), shown above the titles. */
+    val actors = search.debounce(500).mapLatest { cast.searchActors(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val count: Flow<Int> = if (kind == CatalogKind.VOD) repo.vodCount() else repo.seriesCount()
 
@@ -138,9 +143,9 @@ class CatalogViewModel(
 }
 
 @Composable
-fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
+fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (Long) -> Unit) {
     val container = appContainer()
-    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind) })
+    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind, container.cast) })
     val categories by vm.categories.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val genres by vm.genres.collectAsStateWithLifecycle()
@@ -150,6 +155,7 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
     val sort by vm.sort.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
     val items = vm.items.collectAsLazyPagingItems()
+    val actors by vm.actors.collectAsStateWithLifecycle()
 
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val gridFocus = rememberTvGridFocus()
@@ -191,9 +197,13 @@ fun CatalogScreen(kind: CatalogKind, onOpen: (Long) -> Unit) {
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
             )
         }
+        if (search.isNotBlank()) SearchActorsRow(actors, onOpenActor)
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
-            items.itemCount == 0 && search.isNotBlank() -> CenteredMessage("Aucun résultat pour « $search ».")
+            items.itemCount == 0 && search.isNotBlank() -> CenteredMessage(
+                if (actors.isNotEmpty()) "Aucun titre nommé « $search ». Choisissez un acteur ci-dessus pour voir ses ${if (kind == CatalogKind.VOD) "films" else "séries"}."
+                else "Aucun résultat pour « $search ».",
+            )
             items.itemCount == 0 && filter is CatalogFilter.Genre && items.loadState.refresh is androidx.paging.LoadState.NotLoading ->
                 CenteredMessage("Aucun titre dans ce genre pour l'instant.")
             // Posters not there yet (first frames, coming back from a detail page): an empty

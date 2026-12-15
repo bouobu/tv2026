@@ -73,6 +73,18 @@ class CastRepository(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<Int, String>>) = size > 20
     }
 
+    /** Actors whose name matches a search (at least 3 letters); empty without a key or on error. */
+    suspend fun searchActors(query: String): List<Actor> {
+        val q = query.trim()
+        if (q.length < 3) return emptyList()
+        val client = client() ?: return emptyList()
+        return try {
+            client.searchPeople(q).map { Actor(it.id, it.name, null, it.photo) }
+        } catch (e: TmdbException) {
+            emptyList()
+        }
+    }
+
     /** TMDB's entry for an actor known by name only (from the provider's list); null if none. */
     suspend fun findActor(name: String): Actor? =
         client()?.findPerson(name)?.let { Actor(it.id, it.name, null, it.photo) }

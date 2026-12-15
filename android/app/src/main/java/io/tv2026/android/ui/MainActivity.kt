@@ -235,8 +235,12 @@ private fun AppRoot(openRequest: MutableState<String?>) {
                     },
                 )
             } }
-            composable(Tab.MOVIES.route) { Page(Tab.MOVIES) { CatalogScreen(CatalogKind.VOD) { id -> openDetail(Tab.MOVIES, "movie/$id") } } }
-            composable(Tab.SERIES.route) { Page(Tab.SERIES) { CatalogScreen(CatalogKind.SERIES) { id -> openDetail(Tab.SERIES, "show/$id") } } }
+            composable(Tab.MOVIES.route) { Page(Tab.MOVIES) {
+                CatalogScreen(CatalogKind.VOD, onOpenActor = { a -> openDetail(Tab.MOVIES, a.route()) }) { id -> openDetail(Tab.MOVIES, "movie/$id") }
+            } }
+            composable(Tab.SERIES.route) { Page(Tab.SERIES) {
+                CatalogScreen(CatalogKind.SERIES, onOpenActor = { a -> openDetail(Tab.SERIES, a.copy(series = true).route()) }) { id -> openDetail(Tab.SERIES, "show/$id") }
+            } }
             composable(Tab.LIVE.route) { Page(Tab.LIVE) { LiveScreen() } }
             composable(Tab.DOWNLOADS.route) { Page(Tab.DOWNLOADS) { DownloadsScreen() } }
             composable(Tab.SETTINGS.route) { Page(Tab.SETTINGS) { SettingsScreen() } }
@@ -252,12 +256,13 @@ private fun AppRoot(openRequest: MutableState<String?>) {
                     navArgument("id") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("name") { type = NavType.StringType; defaultValue = "" },
                     navArgument("photo") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("series") { type = NavType.BoolType; defaultValue = false },
                 ),
             ) {
                 val args = it.arguments!!
                 val ref = io.tv2026.android.ui.catalog.ActorRef(
                     args.getLong("id").takeIf { id -> id > 0 }, args.getString("name").orEmpty(),
-                    args.getString("photo")?.takeIf { p -> p.isNotEmpty() },
+                    args.getString("photo")?.takeIf { p -> p.isNotEmpty() }, args.getBoolean("series"),
                 )
                 io.tv2026.android.ui.catalog.ActorScreen(
                     ref, onBack = { nav.popBackStack() },

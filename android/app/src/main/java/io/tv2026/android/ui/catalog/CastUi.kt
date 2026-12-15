@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -24,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,14 +57,20 @@ import io.tv2026.android.ui.common.TvKeepFocusedVisible
 import io.tv2026.android.ui.common.appContainer
 import io.tv2026.android.ui.common.tvFocus
 import io.tv2026.android.ui.common.tvInitialFocus
+import io.tv2026.android.ui.common.tvReturnFocus
 import io.tv2026.android.ui.common.userMessage
 
 /** What the actor page needs: TMDB id when known, else it is found by name. */
-data class ActorRef(val id: Long?, val name: String, val photo: String?) {
-    fun route(): String = "person?id=${id ?: 0}&name=${Uri.encode(name)}&photo=${Uri.encode(photo.orEmpty())}"
+data class ActorRef(
+    val id: Long?, val name: String, val photo: String?,
+    /** Opened from a series (page or search): the page starts on its "Séries" tab. */
+    val series: Boolean = false,
+) {
+    fun route(): String =
+        "person?id=${id ?: 0}&name=${Uri.encode(name)}&photo=${Uri.encode(photo.orEmpty())}&series=$series"
 
     companion object {
-        const val ROUTE = "person?id={id}&name={name}&photo={photo}"
+        const val ROUTE = "person?id={id}&name={name}&photo={photo}&series={series}"
     }
 }
 
@@ -110,8 +116,30 @@ fun CastRow(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: Stri
                 DisposableEffect(key) { placed += key; onDispose { placed -= key } }
                 ActorCard(a, Modifier.focusRequester(me).onFocusChanged { if (it.hasFocus) last = key }.tvInitialFocus(opened == key)) {
                     opened = key
-                    onOpenActor(ActorRef(a.id, a.name, a.photo))
+                    onOpenActor(ActorRef(a.id, a.name, a.photo, series = kind == CatalogKind.SERIES))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Films / Séries search: the actors whose name matches (TMDB), above the titles. Their titles
+ * can't be searched in the catalogue itself: the provider sends the cast only film by film.
+ */
+@Composable
+fun SearchActorsRow(actors: List<CastRepository.Actor>, onOpenActor: (ActorRef) -> Unit) {
+    if (actors.isEmpty()) return
+    val tv = LocalTvMode.current
+    Column(Modifier.padding(horizontal = if (tv) 24.dp else 16.dp)) {
+        Text("Acteurs", style = MaterialTheme.typography.titleSmall)
+        LazyRow(
+            contentPadding = if (tv) PaddingValues(horizontal = 4.dp, vertical = 10.dp) else PaddingValues(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp),
+        ) {
+            items(actors, key = ::keyOf) { a ->
+                // Back from the actor's page: the focus returns to this card.
+                ActorCard(a, Modifier.tvReturnFocus("actor:${keyOf(a)}"), small = true) { onOpenActor(ActorRef(a.id, a.name, a.photo)) }
             }
         }
     }
@@ -120,9 +148,9 @@ fun CastRow(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: Stri
 private fun keyOf(a: CastRepository.Actor) = a.id?.toString() ?: "n:${a.name}"
 
 @Composable
-private fun ActorCard(a: CastRepository.Actor, modifier: Modifier, onClick: () -> Unit) {
+private fun ActorCard(a: CastRepository.Actor, modifier: Modifier, small: Boolean = false, onClick: () -> Unit) {
     val tv = LocalTvMode.current
-    val size = if (tv) 96.dp else 72.dp
+    val size = when { small && tv -> 72.dp; small -> 56.dp; tv -> 96.dp; else -> 72.dp }
     Column(
         modifier.width(size + 16.dp).tvFocus(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -151,13 +179,18 @@ private fun ActorPhoto(url: String?, size: androidx.compose.ui.unit.Dp) {
 fun ActorScreen(ref: ActorRef, onBack: () -> Unit, onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit) {
     val cast = appContainer().cast
     val load = rememberLoadSaving(ref) {
-        val actor = ref.id?.let { ref } ?: cast.findActor(ref.name)?.let { ActorRef(it.id, it.name, it.photo ?: ref.photo) }
+        val actor = ref.id?.let { ref } ?: cast.findActor(ref.name)?.let { ActorRef(it.id, it.name, it.photo ?: ref.photo, ref.series) }
             ?: throw NoSuchElementException("« ${ref.name} » est introuvable sur TMDB.")
         actor to (cast.titlesWith(actor.id!!) ?: throw NoSuchElementException("Filmographie introuvable sur TMDB."))
     }
-    // Kept across a visit to a title's page: same scroll, focus back on that poster.
-    val grid = rememberLazyGridState()
+    // Kept across a visit to a title's page: same tab, same scroll, focus back on that poster.
+    val movieGrid = rememberLazyGridState()
+    val showGrid = rememberLazyGridState()
     var opened by rememberSaveable(ref) { mutableStateOf<String?>(null) }
+    /** null until chosen: films, unless the actor has none here. */
+    var seriesTab by rememberSaveable(ref) { mutableStateOf<Boolean?>(null) }
+    // Arriving: the focus goes to the first poster. Not after a tab change (it stays on the tab).
+    var autoFocus by remember(ref) { mutableStateOf(true) }
     val tv = LocalTvMode.current
     DetailScaffold(ref.name, onBack) { mod ->
         when (load) {
@@ -167,47 +200,59 @@ fun ActorScreen(ref: ActorRef, onBack: () -> Unit, onOpenMovie: (Long) -> Unit, 
                 val (actor, titles) = load.data
                 val movies = titles.movies.map { PosterItem(it.streamId, it.displayName.ifEmpty { it.name }, it.streamIcon, it.rating, it.year, it.versionCount) }
                 val shows = titles.shows.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount) }
-                val first = movies.firstOrNull()?.let { "m:${it.id}" } ?: shows.firstOrNull()?.let { "s:${it.id}" }
-                val focusOn = opened ?: first
-                TvKeepFocusedVisible {
-                    LazyVerticalGrid(
-                        state = grid,
-                        columns = GridCells.Adaptive(minSize = if (tv) 130.dp else 110.dp),
-                        contentPadding = if (tv) PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 48.dp) else PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = mod.fillMaxSize(),
+                val series = seriesTab ?: (movies.isEmpty() || (ref.series && shows.isNotEmpty()))
+                val (prefix, items) = if (series) "s" to shows else "m" to movies
+                val focusOn = opened ?: items.firstOrNull()?.let { "$prefix:${it.id}" }?.takeIf { autoFocus }
+                Column(mod.fillMaxSize()) {
+                    // Fixed above the grid: the tabs stay at hand however far the list goes.
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = if (tv) 24.dp else 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                ActorPhoto(actor.photo, if (tv) 120.dp else 88.dp)
-                                Column {
-                                    Text(actor.name, style = MaterialTheme.typography.titleLarge)
-                                    Meta(listOf(countLabel(movies.size, shows.size)))
+                        ActorPhoto(actor.photo, if (tv) 80.dp else 64.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(actor.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Meta(listOf(countLabel(movies.size, shows.size)))
+                        }
+                    }
+                    if (movies.isNotEmpty() && shows.isNotEmpty()) Row(
+                        Modifier.padding(horizontal = if (tv) 24.dp else 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        listOf(false to "Films (${movies.size})", true to "Séries (${shows.size})").forEach { (isSeries, label) ->
+                            FilterChip(
+                                selected = series == isSeries,
+                                onClick = { if (series != isSeries) { autoFocus = false; seriesTab = isSeries } },
+                                label = { Text(label) },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp), 1.05f),
+                            )
+                        }
+                    }
+                    androidx.compose.runtime.key(series) {
+                        TvKeepFocusedVisible {
+                            LazyVerticalGrid(
+                                state = if (series) showGrid else movieGrid,
+                                columns = GridCells.Adaptive(minSize = if (tv) 130.dp else 110.dp),
+                                contentPadding = if (tv) PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 48.dp) else PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(items, key = { "$prefix:${it.id}" }) { p ->
+                                    val key = "$prefix:${p.id}"
+                                    Box(Modifier.tvInitialFocus(focusOn == key)) {
+                                        PosterCard(p, focusKey = key) {
+                                            opened = key
+                                            if (series) onOpenSeries(p.id) else onOpenMovie(p.id)
+                                        }
+                                    }
                                 }
                             }
                         }
-                        section("Films", "m", movies, focusOn, { opened = it }, onOpenMovie)
-                        section("Séries", "s", shows, focusOn, { opened = it }, onOpenSeries)
                     }
                 }
             }
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.grid.LazyGridScope.section(
-    title: String, prefix: String, items: List<PosterItem>, focusOn: String?,
-    remember: (String) -> Unit, open: (Long) -> Unit,
-) {
-    if (items.isEmpty()) return
-    item(key = "title-$prefix", span = { GridItemSpan(maxLineSpan) }) {
-        Text("$title (${items.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-    }
-    items(items, key = { "$prefix:${it.id}" }) { p ->
-        val key = "$prefix:${p.id}"
-        Box(Modifier.tvInitialFocus(focusOn == key)) {
-            PosterCard(p, focusKey = key) { remember(key); open(p.id) }
         }
     }
 }

@@ -117,12 +117,23 @@ class TmdbClient(
     }
 
     /** The best match for an actor's name (the provider's cast list has names only). */
-    suspend fun findPerson(name: String): Person? = withContext(Dispatchers.IO) {
-        val root = get("search/person", mapOf("query" to name, "language" to LANGUAGE, "include_adult" to "false"))
-            ?: return@withContext null
-        val o = root["results"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@withContext null
-        val id = o["id"]?.jsonPrimitive?.longOrNull ?: return@withContext null
-        Person(id, o["name"]?.jsonPrimitive?.contentOrNull ?: name, null, photoUrl(o))
+    suspend fun findPerson(name: String): Person? = searchPeople(name, actorsOnly = false).firstOrNull()
+
+    /**
+     * People whose name matches [query], most popular first. [actorsOnly]: leaves out those
+     * known for other work (directors…), whose page would list nothing.
+     */
+    suspend fun searchPeople(query: String, actorsOnly: Boolean = true, max: Int = 12): List<Person> = withContext(Dispatchers.IO) {
+        val root = get("search/person", mapOf("query" to query, "language" to LANGUAGE, "include_adult" to "false"))
+            ?: return@withContext emptyList()
+        root["results"]?.jsonArray.orEmpty().mapNotNull { r ->
+            val o = r.jsonObject
+            val id = o["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val dept = o["known_for_department"]?.jsonPrimitive?.contentOrNull
+            if (actorsOnly && dept != null && dept != "Acting") return@mapNotNull null
+            Person(id, name, null, photoUrl(o))
+        }.take(max)
     }
 
     /** Films and series a person acted in; null when TMDB doesn't know this id. */
