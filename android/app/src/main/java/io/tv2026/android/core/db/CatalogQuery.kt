@@ -52,8 +52,9 @@ object CatalogQuery {
         if (genreWhere != null) { where += genreWhere; args.addAll(genreArgs) }
         val sql = buildString {
             // SQLite: with MAX(), the bare columns come from the row holding the maximum,
-            // i.e. the preferred copy of each group.
-            if (groupIdColumn != null) append("SELECT *, MAX(version_rank) AS best_rank FROM ").append(table)
+            // i.e. the best copy of each group; on a tie, the one the grids show (is_primary:
+            // the main provider's when several have it).
+            if (groupIdColumn != null) append("SELECT *, MAX(version_rank * 2 + is_primary) AS best_rank FROM ").append(table)
             else append("SELECT * FROM ").append(table)
             if (where.isNotEmpty()) append(" WHERE ").append(where.joinToString(" AND "))
             if (groupIdColumn != null) append(" GROUP BY CASE WHEN group_key = '' THEN 'id:' || $groupIdColumn ELSE group_key END")

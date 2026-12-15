@@ -155,6 +155,8 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
     val sort by vm.sort.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
     val items = vm.items.collectAsLazyPagingItems()
+    val providerList by container.catalog.providers.collectAsStateWithLifecycle()
+    val providerNames = providerList.takeIf { it.size > 1 }?.associate { it.id to it.name }
     val actors by vm.actors.collectAsStateWithLifecycle()
 
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -185,12 +187,12 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
             )
             if (tv) searchActions()
             FilterButton(
-                filter, genres, categories, hasTmdbKey, genreProgress[kind],
+                filter, genres, categories, hasTmdbKey, genreProgress[kind], providerNames,
                 kind = kind, onSelect = { vm.filter.value = it },
             )
             SortMenu(sort) { vm.sort.value = it }
         }
-        filterLabel(filter, genres, categories)?.let {
+        filterLabel(filter, genres, categories, providerNames)?.let {
             Text(
                 "Filtre : $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -269,10 +271,15 @@ private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
 }
 
 /** Name of the current filter, null for "everything". */
-private fun filterLabel(f: CatalogFilter, genres: List<GenreCount>, categories: List<CategoryEntity>): String? = when (f) {
+private fun filterLabel(
+    f: CatalogFilter, genres: List<GenreCount>, categories: List<CategoryEntity>,
+    /** Provider names when there are several (their categories often share names). */
+    providers: Map<Int, String>?,
+): String? = when (f) {
     CatalogFilter.All -> null
     is CatalogFilter.Genre -> genres.firstOrNull { it.genreId == f.id }?.name ?: "genre"
-    is CatalogFilter.Category -> categories.firstOrNull { it.categoryId == f.id }?.categoryName ?: "catégorie"
+    is CatalogFilter.Category -> (categories.firstOrNull { it.categoryId == f.id }?.categoryName ?: "catégorie") +
+        (providers?.get(io.tv2026.android.core.data.ProviderIds.categoryProvider(f.id))?.let { " — $it" } ?: "")
 }
 
 /** One line of the filter list. */
@@ -293,6 +300,7 @@ private fun FilterButton(
     categories: List<CategoryEntity>,
     hasTmdbKey: Boolean,
     progress: GenreIndexer.Progress?,
+    providers: Map<Int, String>?,
     kind: CatalogKind,
     onSelect: (CatalogFilter) -> Unit,
 ) {
@@ -318,8 +326,12 @@ private fun FilterButton(
         }
         genres.forEach { add(FilterLine.Choice(CatalogFilter.Genre(it.genreId), it.name, it.titles)) }
         if (categories.isNotEmpty()) {
-            add(FilterLine.Header("Catégories du fournisseur"))
-            categories.forEach { add(FilterLine.Choice(CatalogFilter.Category(it.categoryId), it.categoryName)) }
+            // Several providers: each one's categories under its name.
+            val byProvider = categories.groupBy { io.tv2026.android.core.data.ProviderIds.categoryProvider(it.categoryId) }
+            byProvider.forEach { (p, list) ->
+                add(FilterLine.Header(providers?.get(p)?.let { "Catégories — $it" } ?: "Catégories du fournisseur"))
+                list.forEach { add(FilterLine.Choice(CatalogFilter.Category(it.categoryId), it.categoryName)) }
+            }
         }
     }
     val selectedIndex = lines.indexOfFirst { it is FilterLine.Choice && it.filter == current }.coerceAtLeast(0)

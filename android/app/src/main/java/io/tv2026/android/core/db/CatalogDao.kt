@@ -118,8 +118,9 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM vod_streams WHERE stream_id = :id")
     abstract suspend fun vod(id: Long): VodStreamEntity?
 
-    @Query("SELECT * FROM vod_streams WHERE group_key = (SELECT group_key FROM vod_streams WHERE stream_id = :id) AND group_key != '' ORDER BY version_rank DESC, stream_id")
-    abstract fun vodVersions(id: Long): Flow<List<VodStreamEntity>>
+    /** All copies of a title: the preferred one, then best first (the [main] provider's on a tie). */
+    @Query("SELECT * FROM vod_streams WHERE group_key = (SELECT group_key FROM vod_streams WHERE stream_id = :id) AND group_key != '' ORDER BY is_primary DESC, version_rank DESC, (stream_id >> 40) = :main DESC, stream_id")
+    abstract fun vodVersions(id: Long, main: Int): Flow<List<VodStreamEntity>>
 
     @Query("SELECT stream_id AS id, name, year, category_id, tmdb_id FROM vod_streams")
     abstract suspend fun vodGroupingRows(): List<GroupingRow>
@@ -165,8 +166,8 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM series WHERE series_id = :id")
     abstract suspend fun series(id: Long): SeriesEntity?
 
-    @Query("SELECT * FROM series WHERE group_key = (SELECT group_key FROM series WHERE series_id = :id) AND group_key != '' ORDER BY version_rank DESC, series_id")
-    abstract fun seriesVersions(id: Long): Flow<List<SeriesEntity>>
+    @Query("SELECT * FROM series WHERE group_key = (SELECT group_key FROM series WHERE series_id = :id) AND group_key != '' ORDER BY is_primary DESC, version_rank DESC, (series_id >> 40) = :main DESC, series_id")
+    abstract fun seriesVersions(id: Long, main: Int): Flow<List<SeriesEntity>>
 
     @Query("SELECT series_id AS id, name, year, category_id, tmdb_id FROM series")
     abstract suspend fun seriesGroupingRows(): List<GroupingRow>

@@ -148,7 +148,7 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef
     DetailScaffold(title, onBack) { mod ->
         Column(mod.fillMaxSize()) {
             VersionPicker(
-                versions.map { VersionOption(it.streamId, it.versionLabel, it.containerExtension, it.name) },
+                versions.map { VersionOption(it.streamId, it.versionLabel, it.containerExtension, it.name, sourceOf(it.streamId)) },
                 selected,
             ) { selected = it }
             val body = Modifier.weight(1f)
@@ -161,8 +161,20 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef
     }
 }
 
-/** One copy of a title, for the picker. */
-data class VersionOption(val id: Long, val label: String, val ext: String?, val providerName: String)
+/**
+ * One copy of a title, for the picker. [providerName]: the provider's own title for it;
+ * [source]: which provider it comes from (null with a single provider).
+ */
+data class VersionOption(val id: Long, val label: String, val ext: String?, val providerName: String, val source: String? = null)
+
+/** Name of the provider a title comes from, when there are several providers. */
+@Composable
+internal fun sourceOf(id: Long): String? {
+    val providers by appContainer().catalog.providers.collectAsStateWithLifecycle()
+    if (providers.size < 2) return null
+    val p = io.tv2026.android.core.data.ProviderIds.provider(id)
+    return providers.firstOrNull { it.id == p }?.name
+}
 
 /**
  * "Version : FR · 4K ▾" — shown only when the provider lists several copies.
@@ -175,7 +187,7 @@ fun VersionPicker(options: List<VersionOption>, selected: Long, onSelect: (Long)
     fun text(i: Int, o: VersionOption) = listOfNotNull(
         o.label.ifEmpty { "Version ${i + 1}" },
         o.ext?.takeIf { it.isNotBlank() }?.uppercase(),
-    ).joinToString(" · ")
+    ).joinToString(" · ") + (o.source?.let { " — $it" } ?: "")
     val current = options.indexOfFirst { it.id == selected }.coerceAtLeast(0)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -294,7 +306,7 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
     DetailScaffold(title, onBack) { mod ->
         Column(mod.fillMaxSize()) {
             VersionPicker(
-                versions.map { VersionOption(it.seriesId, it.versionLabel, null, it.name) },
+                versions.map { VersionOption(it.seriesId, it.versionLabel, null, it.name, sourceOf(it.seriesId)) },
                 selected,
             ) { selected = it }
             val body = Modifier.weight(1f)

@@ -227,8 +227,11 @@ class CatalogRepository(
     }
 
     /** All copies of a film, preferred first (a single-element list when it has none). */
-    fun vodVersions(id: Long): Flow<List<VodStreamEntity>> = dao.vodVersions(id)
-    fun seriesVersions(id: Long): Flow<List<SeriesEntity>> = dao.seriesVersions(id)
+    fun vodVersions(id: Long): Flow<List<VodStreamEntity>> = dao.vodVersions(id, mainProvider())
+    fun seriesVersions(id: Long): Flow<List<SeriesEntity>> = dao.seriesVersions(id, mainProvider())
+
+    /** Provider names by id, when there are several (null: one provider, no need to say). */
+    fun providerNames(): Map<Int, String>? = _providers.value.takeIf { it.size > 1 }?.associate { it.id to it.name }
 
     suspend fun refreshLive(): RefreshResult = eachProvider { p, c -> refreshLiveOf(p, c) }
 

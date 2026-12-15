@@ -33,11 +33,17 @@ abstract class TrendingDao {
     @Query("DELETE FROM trending")
     abstract suspend fun clear()
 
-    /** Trending films the provider has: the preferred copy of each (French first), in trending order. */
+    /**
+     * Trending films the catalogue has: the preferred copy of each title (the one the grids
+     * show: best first, the main provider's on a tie — possibly a copy without the TMDB id),
+     * in trending order.
+     */
     @Query(
         """SELECT v.* FROM trending t
            JOIN vod_streams v ON v.stream_id =
-             (SELECT stream_id FROM vod_streams WHERE tmdb_id = t.tmdb_id ORDER BY version_rank DESC, stream_id LIMIT 1)
+             (SELECT stream_id FROM vod_streams WHERE group_key =
+               (SELECT group_key FROM vod_streams WHERE tmdb_id = t.tmdb_id AND group_key != '' LIMIT 1)
+             ORDER BY is_primary DESC, version_rank DESC, stream_id LIMIT 1)
            WHERE t.kind = 'VOD' ORDER BY t.rank LIMIT :limit""",
     )
     abstract fun movies(limit: Int): Flow<List<VodStreamEntity>>
@@ -45,7 +51,9 @@ abstract class TrendingDao {
     @Query(
         """SELECT s.* FROM trending t
            JOIN series s ON s.series_id =
-             (SELECT series_id FROM series WHERE tmdb_id = t.tmdb_id ORDER BY version_rank DESC, series_id LIMIT 1)
+             (SELECT series_id FROM series WHERE group_key =
+               (SELECT group_key FROM series WHERE tmdb_id = t.tmdb_id AND group_key != '' LIMIT 1)
+             ORDER BY is_primary DESC, version_rank DESC, series_id LIMIT 1)
            WHERE t.kind = 'SERIES' ORDER BY t.rank LIMIT :limit""",
     )
     abstract fun series(limit: Int): Flow<List<SeriesEntity>>

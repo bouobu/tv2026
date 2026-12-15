@@ -29,4 +29,11 @@ class ProviderIdsTest {
         assertFalse(ProviderIds.fits(1L shl 41))
         assertFalse(ProviderIds.fits(-1))
     }
+
+    @Test fun categoryProvider_fromItsId() {
+        assertEquals(0, ProviderIds.categoryProvider("17"))
+        assertEquals(1, ProviderIds.categoryProvider(ProviderIds.category(1, "17")))
+        assertEquals(12, ProviderIds.categoryProvider("p12:abc"))
+        assertEquals(0, ProviderIds.categoryProvider("pas un préfixe"))
+    }
 }

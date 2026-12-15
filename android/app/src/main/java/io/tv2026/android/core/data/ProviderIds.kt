@@ -27,6 +27,10 @@ object ProviderIds {
 
     fun category(provider: Int, raw: String): String = if (provider == 0) raw else "p$provider:$raw"
 
+    /** Provider of a category, from its id (no prefix: provider 0). */
+    fun categoryProvider(categoryId: String): Int =
+        if (categoryId.startsWith("p")) categoryId.substring(1).substringBefore(':', "").toIntOrNull() ?: 0 else 0
+
     /** GLOB pattern of a provider's category ids (providers 1 and up). */
     fun categoryGlob(provider: Int): String = "p$provider:*"
 }
