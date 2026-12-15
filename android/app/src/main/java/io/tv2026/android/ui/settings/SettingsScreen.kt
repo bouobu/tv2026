@@ -73,6 +73,9 @@ class SettingsViewModel(
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
+    // Subscription ends shown under each provider: refreshed each time Réglages opens.
+    init { viewModelScope.launch { repo.refreshExpiries() } }
+
     private fun run(label: String, block: suspend () -> Unit) {
         if (_state.value.busy != null) return
         _state.update { it.copy(busy = label, error = null, message = null) }
@@ -234,6 +237,7 @@ private fun ProvidersCard(vm: SettingsViewModel, busy: Boolean) {
                         "${p.baseUrl.removePrefix("http://").removePrefix("https://")} · ${p.username}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    p.expiresAt?.let { ExpiryLine(it) }
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton({ editing = p.id }, enabled = editing == null, modifier = Modifier.tvInitialFocus(refocus == p.id) { refocus = null }.tvFocus(pill, 1.05f)) { Text("Modifier") }
                         TextButton({ vm.test(p.id, p.name) }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Tester") }
@@ -486,6 +490,32 @@ private fun DownloadSettingsCard() {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** "Abonnement : jusqu'au 3 juillet 2027" — in red from two weeks before the end. */
+@Composable
+private fun ExpiryLine(expiresAt: Long) {
+    val text = expiryText(expiresAt, System.currentTimeMillis())
+    val soon = expiresAt != ProviderInfo.UNLIMITED && expiresAt * 1000 - System.currentTimeMillis() < EXPIRY_WARNING_MS
+    Text(
+        text, style = MaterialTheme.typography.bodySmall,
+        color = if (soon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+private const val EXPIRY_WARNING_MS = 14L * 24 * 3600 * 1000
+
+internal fun expiryText(expiresAt: Long, nowMs: Long): String {
+    if (expiresAt == ProviderInfo.UNLIMITED) return "Abonnement : sans date de fin"
+    val date = DateFormat.getDateInstance(DateFormat.LONG, java.util.Locale.FRENCH).format(Date(expiresAt * 1000))
+    val leftMs = expiresAt * 1000 - nowMs
+    val days = (leftMs / (24 * 3600 * 1000L)).toInt()
+    return when {
+        leftMs <= 0 -> "Abonnement expiré le $date"
+        days == 0 -> "Abonnement : expire aujourd'hui ($date)"
+        leftMs < EXPIRY_WARNING_MS -> "Abonnement : expire dans $days jour${if (days > 1) "s" else ""} ($date)"
+        else -> "Abonnement : jusqu'au $date"
     }
 }
 

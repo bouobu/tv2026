@@ -84,7 +84,9 @@ class CatalogRepository(
         val pass = password.ifEmpty { id?.let { providerStore.credentials(it)?.password }.orEmpty() }
         val creds = XtreamCredentials(baseUrl, username, pass)
         val info = clientFactory(creds).getAccountInfo()
-        providerStore.save(id ?: providerStore.newId(), name, creds)
+        val saved = id ?: providerStore.newId()
+        providerStore.save(saved, name, creds)
+        providerStore.setExpiry(saved, info.expiresAt)
         changed()
         return info
     }
@@ -106,7 +108,19 @@ class CatalogRepository(
         if (_providers.value.size > 1) withContext(Dispatchers.Default) { regroup(force = true) }
     }
 
-    suspend fun testConnection(provider: Int): AccountInfo = client(provider).getAccountInfo()
+    suspend fun testConnection(provider: Int): AccountInfo =
+        client(provider).getAccountInfo().also { providerStore.setExpiry(provider, it.expiresAt); changed() }
+
+    /**
+     * Asks each provider for its subscription end, so Réglages always shows it. Quiet: a
+     * provider that doesn't answer keeps the date it gave last time.
+     */
+    suspend fun refreshExpiries() {
+        for (p in _providers.value) {
+            runCatching { client(p.id).getAccountInfo() }.getOrNull()?.let { providerStore.setExpiry(p.id, it.expiresAt) }
+        }
+        changed()
+    }
 
     /**
      * Runs [block] for each provider; one that fails keeps its previous rows. Throws only when

@@ -12,7 +12,14 @@ data class ProviderInfo(
     val username: String,
     /** Preferred when two copies of a title are equally good. */
     val main: Boolean,
-)
+    /**
+     * Subscription end, as last reported by the provider (Unix seconds); [UNLIMITED] for
+     * none; null when not known yet.
+     */
+    val expiresAt: Long? = null,
+) {
+    companion object { const val UNLIMITED = 0L }
+}
 
 /**
  * The Xtream providers — Android counterpart of the desktop `secrets/credentials.ts`.
@@ -55,6 +62,7 @@ class ProviderStore(private val context: Context) {
             ProviderInfo(
                 id, meta.getString(name(id), null) ?: DEFAULT_NAME,
                 p.getString(K_BASE_URL, "").orEmpty(), p.getString(K_USERNAME, "").orEmpty(), id == main,
+                meta.getLong(expiry(id), -1).takeIf { it >= 0 },
             )
         }
     }
@@ -92,12 +100,18 @@ class ProviderStore(private val context: Context) {
 
     fun remove(id: Int) {
         prefs(id).edit().clear().apply()
-        meta.edit().putString(K_IDS, (ids() - id).joinToString(",")).remove(name(id)).apply()
+        meta.edit().putString(K_IDS, (ids() - id).joinToString(",")).remove(name(id)).remove(expiry(id)).apply()
+    }
+
+    /** Remembers the subscription end the provider reported ([epochSecs] null: unlimited). */
+    fun setExpiry(id: Int, epochSecs: Long?) {
+        if (id in ids()) meta.edit().putLong(expiry(id), epochSecs ?: ProviderInfo.UNLIMITED).apply()
     }
 
     fun setMain(id: Int) { meta.edit().putInt(K_MAIN, id).apply() }
 
     private fun name(id: Int) = "name_$id"
+    private fun expiry(id: Int) = "expires_$id"
 
     private companion object {
         const val META = "providers"
