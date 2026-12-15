@@ -1,6 +1,7 @@
 package io.tv2026.android.core.download
 
 import io.tv2026.android.core.connection.ConnectionLock
+import io.tv2026.android.core.connection.ConnectionLocks
 import io.tv2026.android.core.connection.LockHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,8 @@ class DownloadManagerTest {
     private lateinit var srv: RangeServer
     private lateinit var scope: CoroutineScope
     private val dao = MemDownloadDao()
-    private val lock = ConnectionLock()
+    private val locks = ConnectionLocks()
+    private val lock = locks.of(0)
     private val network = MutableStateFlow(true)
     private lateinit var mgr: DownloadManager
 
@@ -41,7 +43,7 @@ class DownloadManagerTest {
         srv = RangeServer(data)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         mgr = DownloadManager(
-            dao = dao, lock = lock, downloader = BlockDownloader(OkHttpClient(), blockBytes = 16_000),
+            dao = dao, locks = locks, downloader = BlockDownloader(OkHttpClient(), blockBytes = 16_000),
             urlFor = { srv.url() }, root = { tmp.root }, networkAllowed = network, scope = scope,
         )
         mgr.start()
@@ -137,7 +139,7 @@ class DownloadManagerTest {
     @Test fun `not enough space fails before downloading`() = runBlocking {
         scope.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        mgr = DownloadManager(dao, lock, BlockDownloader(OkHttpClient(), 16_000), { srv.url() }, { tmp.root }, network, scope, freeSpace = { 1_000 })
+        mgr = DownloadManager(dao, locks, BlockDownloader(OkHttpClient(), 16_000), { srv.url() }, { tmp.root }, network, scope, freeSpace = { 1_000 })
         mgr.start()
         val id = mgr.enqueue(movie())
         val row = awaitStatus(id, DownloadStatus.FAILED)

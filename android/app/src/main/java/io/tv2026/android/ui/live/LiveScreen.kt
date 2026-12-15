@@ -62,6 +62,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import coil.compose.AsyncImage
 import io.tv2026.android.core.data.CatalogRepository
+import io.tv2026.android.core.data.ProviderIds
 import io.tv2026.android.core.db.CatalogKind
 import io.tv2026.android.core.db.LiveStreamEntity
 import io.tv2026.android.core.model.EpgEntry
@@ -77,6 +78,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
@@ -88,12 +90,27 @@ import java.util.Date
 class LiveViewModel(private val repo: CatalogRepository) : ViewModel() {
     val category = MutableStateFlow<String?>(null)
     val search = MutableStateFlow("")
-    val categories = repo.categories(CatalogKind.LIVE).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Provider picked by the user (null: the main one). */
+    private val picked = MutableStateFlow<Int?>(null)
+    val providers = repo.providers
+    /** Provider whose channels are shown: each lists its own (no merging of channels). */
+    val provider: StateFlow<Int> = combine(picked, repo.providers) { p, list ->
+        p?.takeIf { id -> list.any { it.id == id } } ?: list.firstOrNull { it.main }?.id ?: list.firstOrNull()?.id ?: 0
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val categories = combine(repo.categories(CatalogKind.LIVE), provider) { cats, p ->
+        cats.filter { ProviderIds.categoryProvider(it.categoryId) == p }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val count = repo.liveCount()
     val channels: Flow<PagingData<LiveStreamEntity>> =
-        combine(category, search.debounce(250)) { c, s -> c to s }
-            .flatMapLatest { (c, s) -> repo.livePager(c, s) }
+        combine(category, search.debounce(250), provider) { c, s, p -> Triple(c, s, p) }
+            .flatMapLatest { (c, s, p) -> repo.livePager(c, s, p) }
             .cachedIn(viewModelScope)
+
+    fun pickProvider(id: Int) {
+        if (id == provider.value) return
+        category.value = null // its categories are not the other's
+        picked.value = id
+    }
 
     suspend fun epg(streamId: Long): List<EpgEntry> = repo.shortEpg(streamId)
 }
@@ -117,7 +134,11 @@ fun LiveScreen() {
         val searchField = rememberTvField()
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val searchFocus = remember { FocusRequester() }
-    val chips = io.tv2026.android.ui.common.rememberTvChipRow()
+        val chips = io.tv2026.android.ui.common.rememberTvChipRow()
+        val providerChips = io.tv2026.android.ui.common.rememberTvChipRow()
+        val providers by vm.providers.collectAsStateWithLifecycle()
+        val provider by vm.provider.collectAsStateWithLifecycle()
+        val several = providers.size > 1
         val tv = io.tv2026.android.ui.common.LocalTvMode.current
         val searchActions: @androidx.compose.runtime.Composable () -> Unit = {
             if (search.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { vm.search.value = "" }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
@@ -131,13 +152,25 @@ fun LiveScreen() {
         ) {
             OutlinedTextField(
                 search, { vm.search.value = it },
-                Modifier.weight(1f).focusRequester(searchFocus).tvAboveChips(chips).tvTextField(searchField), readOnly = searchField.readOnly,
+                Modifier.weight(1f).focusRequester(searchFocus).tvAboveChips(if (several) providerChips else chips).tvTextField(searchField), readOnly = searchField.readOnly,
                 singleLine = true, keyboardOptions = tvKeyboard(), placeholder = { Text("Rechercher une chaîne") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 // On TV the buttons sit next to the field, where the remote can reach them.
                 trailingIcon = if (tv) null else ({ androidx.compose.foundation.layout.Row { searchActions() } }),
             )
             if (tv) searchActions()
+        }
+        if (several) {
+            // Several providers: Direct shows one at a time (channels are not merged).
+            LazyRow(Modifier.tvChipRow(providerChips), contentPadding = if (tv) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                item { Text("Fournisseur :", style = MaterialTheme.typography.bodyMedium) }
+                items(providers, key = { it.id }) { p ->
+                    val on = p.id == provider
+                    FilterChip(on, { vm.pickProvider(p.id) }, { Text(p.name) },
+                        modifier = Modifier.tvSelectedChip(providerChips, on).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f))
+                }
+            }
         }
         LazyRow(Modifier.tvChipRow(chips), contentPadding = if (io.tv2026.android.ui.common.LocalTvMode.current) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterChip(selected == null, { vm.category.value = null }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, selected == null).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f)) }

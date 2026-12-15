@@ -3,6 +3,7 @@ package io.tv2026.android.core.player
 import android.view.View
 import android.view.ViewGroup
 import io.tv2026.android.core.connection.ConnectionLock
+import io.tv2026.android.core.connection.ConnectionLocks
 import io.tv2026.android.core.connection.LockHolder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,11 +58,12 @@ class PlaybackControllerTest {
     private val movie = PlayRequest(PlayKind.MOVIE, 42, "mkv", "Film")
     private val live = PlayRequest(PlayKind.LIVE, 7, "ts", "TF")
     private val engine = FakeEngine()
-    private val lock = ConnectionLock()
+    private val locks = ConnectionLocks()
+    private val lock = locks.of(0)
     private val progress = MemProgress()
 
     private fun TestScope.controller() = PlaybackController(
-        engine, lock, progress,
+        engine, locks, progress,
         resolveUrl = { "http://p/${it.kind}/u/p/${it.id}" },
         scope = backgroundScope,
     )
@@ -186,7 +188,7 @@ class PlaybackControllerTest {
 
     @Test
     fun urlFailure_failsWithoutTakingLock() = runTest {
-        val c = PlaybackController(engine, lock, progress, resolveUrl = { error("no creds") }, scope = backgroundScope)
+        val c = PlaybackController(engine, locks, progress, resolveUrl = { error("no creds") }, scope = backgroundScope)
         c.open(movie); runCurrent()
         assertEquals(Phase.FAILED, c.state.value.phase)
         assertFalse(lock.isBusy())
@@ -196,7 +198,7 @@ class PlaybackControllerTest {
     fun switchingEngine_reopensSameStreamAtPosition_keepingTheConnection() = runTest {
         val vlc = FakeEngine(); val exo = FakeEngine()
         val sw = SwitchableEngine(PlayerKind.VLC, backgroundScope) { if (it == PlayerKind.VLC) vlc else exo }
-        val c = PlaybackController(sw, lock, progress, resolveUrl = { "http://p/m/${it.id}" }, scope = backgroundScope)
+        val c = PlaybackController(sw, locks, progress, resolveUrl = { "http://p/m/${it.id}" }, scope = backgroundScope)
         c.open(movie); runCurrent()
         sw.setScale(VideoScale.RATIO_4_3)
         vlc.emit { it.copy(state = EngineState.PLAYING, positionMs = 754_000, durationMs = 6_000_000, seekable = true) }; runCurrent()

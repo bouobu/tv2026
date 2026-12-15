@@ -1,6 +1,7 @@
 package io.tv2026.android.core.download
 
 import io.tv2026.android.core.connection.ConnectionLock
+import io.tv2026.android.core.connection.ConnectionLocks
 import io.tv2026.android.core.connection.LockHolder
 import io.tv2026.android.core.connection.LockToken
 import io.tv2026.android.core.security.LogScrub
@@ -57,7 +58,8 @@ data class DownloadRequest(
  */
 class DownloadManager(
     private val dao: DownloadDao,
-    private val lock: ConnectionLock,
+    /** One lock per provider: a transfer takes its provider's. */
+    private val locks: ConnectionLocks,
     private val downloader: BlockDownloader,
     /** Builds the provider URL for an item (throws when no credentials). */
     private val urlFor: (DownloadEntity) -> String,
@@ -88,7 +90,7 @@ class DownloadManager(
     /** Starts the worker. Items left DOWNLOADING by a killed process are re-queued. */
     fun start() {
         if (loop != null) return
-        lock.onPreemptRequested { holder -> if (holder == LockHolder.DOWNLOAD) stopCurrent(StopReason.PREEMPTED) }
+        locks.onPreemptRequested { holder -> if (holder == LockHolder.DOWNLOAD) stopCurrent(StopReason.PREEMPTED) }
         scope.launch { networkAllowed.collect { ok -> if (!ok) stopCurrent(StopReason.NETWORK) else kick() } }
         loop = scope.launch {
             dao.resetInterrupted()
@@ -204,7 +206,8 @@ class DownloadManager(
             _status.update { it.copy(waiting = Waiting.NONE) }
             return
         }
-        // 3. The single provider connection (waits while something plays).
+        // 3. The provider's single connection (waits while something plays from it).
+        val lock: ConnectionLock = locks.forMedia(next.streamId)
         if (lock.current() == LockHolder.PLAYBACK) _status.update { it.copy(waiting = Waiting.PLAYBACK) }
         val token = lock.acquire(LockHolder.DOWNLOAD)
         _status.update { it.copy(waiting = Waiting.NONE) }
@@ -220,9 +223,11 @@ class DownloadManager(
 
     private suspend fun pickNext(): DownloadEntity? {
         val now = clock()
-        return dao.runnable().firstOrNull { row ->
+        val ready = dao.runnable().filter { row ->
             row.status == DownloadStatus.QUEUED || (retries[row.id]?.retryAt ?: 0) <= now
         }
+        // Several providers: skip past the ones playing right now (their turn comes after).
+        return ready.firstOrNull { locks.forMedia(it.streamId).current() != LockHolder.PLAYBACK } ?: ready.firstOrNull()
     }
 
     private suspend fun nextRetryDelay(): Long? {

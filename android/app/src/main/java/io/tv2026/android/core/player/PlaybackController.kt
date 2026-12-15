@@ -1,6 +1,7 @@
 package io.tv2026.android.core.player
 
 import io.tv2026.android.core.connection.ConnectionLock
+import io.tv2026.android.core.connection.ConnectionLocks
 import io.tv2026.android.core.connection.LockHolder
 import io.tv2026.android.core.connection.LockToken
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,8 @@ data class PlaybackUi(
  */
 class PlaybackController(
     private val engine: PlayerEngine,
-    private val lock: ConnectionLock,
+    /** One lock per provider: a stream takes its provider's. */
+    private val locks: ConnectionLocks,
     private val progress: ProgressStore,
     private val resolveUrl: suspend (PlayRequest) -> String,
     private val scope: CoroutineScope,
@@ -79,6 +81,8 @@ class PlaybackController(
             .stateIn(scope, SharingStarted.Eagerly, PlaybackUi())
 
     private var token: LockToken? = null
+    /** The lock [token] belongs to. */
+    private var lock: ConnectionLock? = null
     private var source: MediaSource? = null
     private var openJob: Job? = null
     private var watchJob: Job? = null
@@ -102,7 +106,7 @@ class PlaybackController(
                 val url = resolveUrl(req)
                 // A downloaded file plays from disk: it needs no provider connection.
                 val network = url.startsWith("http://", true) || url.startsWith("https://", true)
-                if (network) token = lock.acquire(LockHolder.PLAYBACK)
+                if (network) token = locks.forMedia(req.id).also { lock = it }.acquire(LockHolder.PLAYBACK)
                 internal.update { it.copy(phase = Phase.STARTING) }
                 val resumeMs = if (req.isLive) 0L else progress.get(req) ?: 0L
                 lastPositionMs = resumeMs
@@ -249,8 +253,9 @@ class PlaybackController(
     }
 
     private fun releaseLock() {
-        token?.let(lock::release)
+        token?.let { t -> lock?.release(t) }
         token = null
+        lock = null
     }
 
     private suspend fun saveOrClear(req: PlayRequest, positionMs: Long, durationMs: Long, watchedRatio: Double = WATCHED_RATIO) {

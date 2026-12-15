@@ -230,8 +230,6 @@ class CatalogRepository(
     fun vodVersions(id: Long): Flow<List<VodStreamEntity>> = dao.vodVersions(id, mainProvider())
     fun seriesVersions(id: Long): Flow<List<SeriesEntity>> = dao.seriesVersions(id, mainProvider())
 
-    /** Provider names by id, when there are several (null: one provider, no need to say). */
-    fun providerNames(): Map<Int, String>? = _providers.value.takeIf { it.size > 1 }?.associate { it.id to it.name }
 
     suspend fun refreshLive(): RefreshResult = eachProvider { p, c -> refreshLiveOf(p, c) }
 
@@ -278,9 +276,11 @@ class CatalogRepository(
                 genre = genreId?.let { CatalogKind.SERIES to it }))
         }.flow
 
-    fun livePager(categoryId: String?, search: String): Flow<PagingData<LiveStreamEntity>> =
+    /** Channels of [provider] (null: all providers). */
+    fun livePager(categoryId: String?, search: String, provider: Int? = null): Flow<PagingData<LiveStreamEntity>> =
         Pager(PAGING) {
-            dao.livePaging(CatalogQuery.build("live_streams", categoryId, search, SortOrder.PROVIDER, "position"))
+            dao.livePaging(CatalogQuery.build("live_streams", categoryId, search, SortOrder.PROVIDER, "position",
+                idRange = provider?.let { Triple("stream_id", ProviderIds.first(it), ProviderIds.last(it)) }))
         }.flow
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)

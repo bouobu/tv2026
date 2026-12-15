@@ -10,7 +10,7 @@ import io.tv2026.android.core.settings.AppSettings
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
-import io.tv2026.android.core.connection.ConnectionLock
+import io.tv2026.android.core.connection.ConnectionLocks
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.data.CatalogUpdater
 import io.tv2026.android.core.data.CastRepository
@@ -37,7 +37,8 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.build(context)
     val providerStore = ProviderStore(context)
     /** THE single-connection lock: shared by the player and (phase 4) the download engine. */
-    val connectionLock = ConnectionLock()
+    /** One per provider: each limits its own connections. */
+    val connectionLocks = ConnectionLocks()
     val catalog = CatalogRepository(database.catalogDao(), providerStore)
     val progress = RoomProgressStore(database.progressDao()) { req ->
         req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
@@ -73,7 +74,7 @@ class AppContainer(context: Context) {
 
     val downloads = DownloadManager(
         dao = database.downloadDao(),
-        lock = connectionLock,
+        locks = connectionLocks,
         downloader = BlockDownloader(downloadHttp()),
         urlFor = catalog::downloadUrl,
         root = { downloadRoot },

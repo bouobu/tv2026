@@ -21,6 +21,8 @@ object CatalogQuery {
         groupIdColumn: String? = null,
         /** Films/series: only titles with this TMDB genre (see Genres.kt). */
         genre: Pair<CatalogKind, Int>? = null,
+        /** Only ids in this range (one provider's, see ProviderIds): column, first, last. */
+        idRange: Triple<String, Long, Long>? = null,
     ): SimpleSQLiteQuery {
         val where = mutableListOf<String>()
         val args = mutableListOf<Any>()
@@ -30,6 +32,10 @@ object CatalogQuery {
         if (!categoryId.isNullOrEmpty()) {
             where += "category_id = ?"
             args += categoryId
+        }
+        idRange?.let { (column, first, last) ->
+            where += "$column BETWEEN ? AND ?"
+            args += first; args += last
         }
         for (p in SearchText.likePatterns(search)) {
             where += "search_name LIKE ?"

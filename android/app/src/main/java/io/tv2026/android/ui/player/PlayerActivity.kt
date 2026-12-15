@@ -53,7 +53,7 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
     }
     val controller = PlaybackController(
         engine = engine,
-        lock = container.connectionLock,
+        locks = container.connectionLocks,
         progress = container.progress,
         // A finished download plays from disk (offline, no provider connection).
         resolveUrl = { req ->
