@@ -58,6 +58,16 @@ class AppSettings(context: Context) {
         prefs.edit().putLong(if (bluetooth) K_AV_BT else K_AV_OTHER, value).apply()
     }
 
+    private val _frenchOnly = MutableStateFlow(prefs.getBoolean(K_FRENCH_ONLY, false))
+
+    /** Films and Séries: only titles with a French copy (switch in the filter). */
+    val frenchOnly: StateFlow<Boolean> = _frenchOnly.asStateFlow()
+
+    fun setFrenchOnly(value: Boolean) {
+        prefs.edit().putBoolean(K_FRENCH_ONLY, value).apply()
+        _frenchOnly.value = value
+    }
+
     private val _autoUpdateHours = MutableStateFlow(prefs.getInt(K_AUTO_UPDATE, 12))
     /** Catalogue updated on its own when older than this (0: by hand only). */
     val autoUpdateHours: StateFlow<Int> = _autoUpdateHours.asStateFlow()
@@ -69,6 +79,7 @@ class AppSettings(context: Context) {
 
     private companion object {
         const val K_AUTO_UPDATE = "catalog.autoUpdateHours"
+        const val K_FRENCH_ONLY = "catalog.frenchOnly"
         const val K_AV_BT = "player.avOffset.bluetooth"
         const val K_AV_OTHER = "player.avOffset.other"
         const val K_WIFI_ONLY = "downloads.wifiOnly"

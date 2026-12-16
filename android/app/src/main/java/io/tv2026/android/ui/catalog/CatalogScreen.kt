@@ -101,7 +101,7 @@ sealed interface CatalogFilter {
     data class Category(val id: String) : CatalogFilter
 }
 
-private data class Query(val filter: CatalogFilter, val search: String, val sort: SortOrder)
+private data class Query(val filter: CatalogFilter, val search: String, val sort: SortOrder, val frenchOnly: Boolean)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class CatalogViewModel(
@@ -109,7 +109,10 @@ class CatalogViewModel(
     genreDao: GenreDao,
     val kind: CatalogKind,
     cast: io.tv2026.android.core.data.CastRepository,
+    private val settings: io.tv2026.android.core.settings.AppSettings,
 ) : ViewModel() {
+    val frenchOnly = settings.frenchOnly
+    fun setFrenchOnly(value: Boolean) = settings.setFrenchOnly(value)
     val filter = MutableStateFlow<CatalogFilter>(CatalogFilter.All)
     val search = MutableStateFlow("")
     val sort = MutableStateFlow(SortOrder.RECENT)
@@ -125,16 +128,16 @@ class CatalogViewModel(
     val count: Flow<Int> = if (kind == CatalogKind.VOD) repo.vodCount() else repo.seriesCount()
 
     val items: Flow<PagingData<PosterItem>> =
-        combine(filter, search.debounce(250), sort) { f, s, o -> Query(f, s, o) }
+        combine(filter, search.debounce(250), sort, settings.frenchOnly) { f, s, o, fr -> Query(f, s, o, fr) }
             .flatMapLatest { q ->
                 val category = (q.filter as? CatalogFilter.Category)?.id
                 val genre = (q.filter as? CatalogFilter.Genre)?.id
                 if (kind == CatalogKind.VOD) {
-                    repo.vodPager(category, q.search, q.sort, genre).map { pd ->
+                    repo.vodPager(category, q.search, q.sort, genre, q.frenchOnly).map { pd ->
                         pd.map { PosterItem(it.streamId, it.displayName.ifEmpty { it.name }, it.streamIcon, it.rating, it.year, it.versionCount) }
                     }
                 } else {
-                    repo.seriesPager(category, q.search, q.sort, genre).map { pd ->
+                    repo.seriesPager(category, q.search, q.sort, genre, q.frenchOnly).map { pd ->
                         pd.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount) }
                     }
                 }
@@ -145,7 +148,7 @@ class CatalogViewModel(
 @Composable
 fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (Long) -> Unit) {
     val container = appContainer()
-    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind, container.cast) })
+    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind, container.cast, container.settings) })
     val categories by vm.categories.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val genres by vm.genres.collectAsStateWithLifecycle()
@@ -153,6 +156,7 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
     val genreProgress by container.genres.progress.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
+    val frenchOnly by vm.frenchOnly.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
     val items = vm.items.collectAsLazyPagingItems()
     val providerList by container.catalog.providers.collectAsStateWithLifecycle()
@@ -188,11 +192,13 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
             if (tv) searchActions()
             FilterButton(
                 filter, genres, categories, hasTmdbKey, genreProgress[kind], providerNames,
+                frenchOnly = frenchOnly, onFrenchOnly = vm::setFrenchOnly,
                 kind = kind, onSelect = { vm.filter.value = it },
             )
             SortMenu(sort) { vm.sort.value = it }
         }
-        filterLabel(filter, genres, categories, providerNames)?.let {
+        listOfNotNull(filterLabel(filter, genres, categories, providerNames), "en français".takeIf { frenchOnly })
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")?.let {
             Text(
                 "Filtre : $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -301,11 +307,13 @@ private fun FilterButton(
     hasTmdbKey: Boolean,
     progress: GenreIndexer.Progress?,
     providers: Map<Int, String>?,
+    frenchOnly: Boolean,
+    onFrenchOnly: (Boolean) -> Unit,
     kind: CatalogKind,
     onSelect: (CatalogFilter) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val active = current != CatalogFilter.All
+    val active = current != CatalogFilter.All || frenchOnly
     val pill = androidx.compose.foundation.shape.RoundedCornerShape(50)
     // An icon like "Trier" (a name in the button made the top bar jump as it changed width).
     // A filter on: the icon turns to the accent colour with a dot; its name is shown under the bar.
@@ -343,7 +351,24 @@ private fun FilterButton(
             // Opens scrolled to, and focused on, the current choice.
             // Only on opening: scrolled away and back, the current line must not take the focus again.
             var arriving by remember { mutableStateOf(true) }
-            androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState((selectedIndex - 1).coerceAtLeast(0))) {
+            // +1: the French switch comes first.
+            androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex.coerceAtLeast(0))) {
+                item {
+                    // A switch, not a choice: it stays on whatever else is picked, and the list stays open.
+                    Row(
+                        Modifier.fillMaxWidth().tvFocus(zoom = 1f).clickable { onFrenchOnly(!frenchOnly) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Seulement en français", style = MaterialTheme.typography.bodyLarge)
+                            Text("Les titres qui ont une version FR", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        // The row takes the click (and the remote's focus): the switch only shows the state.
+                        androidx.compose.material3.Switch(frenchOnly, onCheckedChange = null)
+                    }
+                }
                 items(lines.size) { i ->
                     when (val line = lines[i]) {
                         is FilterLine.Header -> Text(

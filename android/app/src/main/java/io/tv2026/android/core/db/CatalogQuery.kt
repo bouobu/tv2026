@@ -23,7 +23,10 @@ object CatalogQuery {
         genre: Pair<CatalogKind, Int>? = null,
         /** Only ids in this range (one provider's, see ProviderIds): column, first, last. */
         idRange: Triple<String, Long, Long>? = null,
+        /** Films/series: only titles with a French copy (see Versions.FRENCH_RANK). */
+        frenchOnly: Boolean = false,
     ): SimpleSQLiteQuery {
+        val fr = io.tv2026.android.core.data.Versions.FRENCH_RANK
         val where = mutableListOf<String>()
         val args = mutableListOf<Any>()
         // Genres belong to a whole group of copies: filtering on them keeps whole groups.
@@ -52,10 +55,14 @@ object CatalogQuery {
         // Unfiltered films/series: read the precomputed preferred copies. GROUP BY over the
         // whole table (200k rows) per page made opening a tab take seconds on a TV box.
         if (groupIdColumn != null && where.isEmpty()) {
-            val g = genreWhere?.let { " AND $it" }.orEmpty()
+            val g = genreWhere?.let { " AND $it" }.orEmpty() + if (frenchOnly) " AND version_rank >= $fr" else ""
             return SimpleSQLiteQuery("SELECT * FROM $table WHERE is_primary = 1$g ORDER BY $order", genreArgs.toTypedArray())
         }
         if (genreWhere != null) { where += genreWhere; args.addAll(genreArgs) }
+        // The whole group counts: a search may match only its English copy ("Arrival").
+        if (frenchOnly && groupIdColumn != null) {
+            where += "group_key IN (SELECT group_key FROM $table WHERE is_primary = 1 AND version_rank >= $fr)"
+        }
         val sql = buildString {
             // SQLite: with MAX(), the bare columns come from the row holding the maximum,
             // i.e. the best copy of each group; on a tie, the one the grids show (is_primary:

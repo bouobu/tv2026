@@ -53,4 +53,22 @@ class CatalogQueryTest {
         assert(q.sql.contains("GROUP BY")) { q.sql }
         assertEquals(3, q.argCount)
     }
+
+    @Test
+    fun frenchOnly_unfilteredReadsFrenchPrimaries() {
+        val q = CatalogQuery.build("vod_streams", null, "", SortOrder.RECENT, "added_at", groupIdColumn = "stream_id", frenchOnly = true)
+        assertEquals("SELECT * FROM vod_streams WHERE is_primary = 1 AND version_rank >= 30 ORDER BY added_at DESC, name COLLATE NOCASE", q.sql)
+    }
+
+    @Test
+    fun frenchOnly_searchKeepsWholeGroupsWithAFrenchCopy() {
+        val q = CatalogQuery.build("series", null, "arrival", SortOrder.NAME, "last_modified", groupIdColumn = "series_id", frenchOnly = true)
+        assertEquals(
+            "SELECT *, MAX(version_rank * 2 + is_primary) AS best_rank FROM series WHERE search_name LIKE ? AND " +
+                "group_key IN (SELECT group_key FROM series WHERE is_primary = 1 AND version_rank >= 30) " +
+                "GROUP BY CASE WHEN group_key = '' THEN 'id:' || series_id ELSE group_key END " +
+                "ORDER BY display_name COLLATE NOCASE, name COLLATE NOCASE",
+            q.sql,
+        )
+    }
 }

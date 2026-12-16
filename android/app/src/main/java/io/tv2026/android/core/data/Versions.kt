@@ -232,6 +232,12 @@ object Versions {
     private val QUALITY_SCORE = mapOf("4K" to 4, "FHD" to 3, "HD" to 2, "SD" to 0)
     private val LANG_SCORE = mapOf("FR" to 3, "MULTI" to 2, "VOSTFR" to 1)
 
+    /**
+     * Lowest [rank] of a copy in French (FR audio; MULTI and VOSTFR don't count). A group's
+     * preferred copy is its best ranked: the group has a French copy if that one is at least this.
+     */
+    const val FRENCH_RANK = 30
+
     /** "French first", then quality: FR > MULTI > VOSTFR > others; 4K > FHD > HD > unknown > SD. */
     fun rank(p: Parsed): Int {
         val lang = p.langs.maxOfOrNull { LANG_SCORE[it] ?: 0 } ?: 0
