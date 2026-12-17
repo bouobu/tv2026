@@ -33,11 +33,13 @@ class Tv2026App : Application() {
             private var started = 0
             private var leave: kotlinx.coroutines.Job? = null
             override fun onActivityStarted(a: android.app.Activity) {
+                if (a is io.tv2026.android.ui.player.PlayerActivity) container.sync.playing = true
                 started++
                 leave?.cancel()
                 container.sync.foreground(true)
             }
             override fun onActivityStopped(a: android.app.Activity) {
+                if (a is io.tv2026.android.ui.player.PlayerActivity) container.sync.playing = false
                 started--
                 // Not on a screen change (main screen → player): only when the app is left.
                 if (started == 0) leave = container.appScope.launch {

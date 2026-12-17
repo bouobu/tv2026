@@ -127,8 +127,12 @@ class CastRepository(
         val client = client()
         val fromTmdb = try {
             client?.let { c -> tmdbIdOf(c, kind, id, providerTmdb)?.let { relatedFromTmdb(c, kind, it, exclude) } }
-        } catch (e: TmdbException) {
-            return localRelated(kind, self?.second, exclude) // not cached: TMDB may answer next time
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // TMDB slow, refusing or unreachable: the catalogue's own, not cached (TMDB may answer next time).
+            android.util.Log.i("tv2026.related", "TMDB failed: ${e::class.simpleName}")
+            return localRelated(kind, self?.second, exclude)
         }
         val result = fromTmdb?.takeIf { it.movies.isNotEmpty() || it.shows.isNotEmpty() } ?: localRelated(kind, self?.second, exclude)
         synchronized(relatedCache) { relatedCache[cacheKey] = result }

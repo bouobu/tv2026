@@ -12,6 +12,8 @@ import io.tv2026.android.core.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -91,13 +94,14 @@ class SyncManager(
 
     val node = SyncNode(
         prefs, engine,
-        onMerged = { scope.launch { delay(2_000); syncAll() } },
+        onMerged = { scope.launch { delay(DEBOUNCE_MS); syncAll() } },
         onPaired = { dev ->
             _pairing.value = null
             _messages.tryEmit("${dev.name} ajouté")
             announce()
         },
-        onCommand = { from, body -> onCommand?.invoke(from, body) ?: "Non pris en charge" },
+        // null from the handler: done (not "no handler").
+        onCommand = { from, body -> onCommand.let { h -> if (h == null) "Non pris en charge" else h(from, body) } },
     )
 
     /** Set by the UI layer: plays what another device sends (Sur la TV). */
@@ -149,11 +153,22 @@ class SyncManager(
         else -> true
     }
 
-    /** A local change: sent a few seconds later; positions ([slow]) at most once a minute. */
+    /** A video plays on this device: its position, saved every few seconds, is sent once a minute. */
+    @Volatile var playing = false
+        set(value) {
+            field = value
+            // Stopped: the last position goes now.
+            if (!value) requestScan(slow = false)
+        }
+
+    /**
+     * A local change: sent half a second later (several changes at once go together);
+     * during playback ([slow]: progress table), at most once a minute.
+     */
     private fun requestScan(slow: Boolean) {
         if (prefs.household() == null) return
         val now = System.currentTimeMillis()
-        val at = maxOf(now + DEBOUNCE_MS, if (slow) lastScanAt + SLOW_MS else 0)
+        val at = maxOf(now + DEBOUNCE_MS, if (slow && playing) lastScanAt + SLOW_MS else 0)
         if (at < dueAt) { dueAt = at; wake.trySend(Unit) }
     }
 
@@ -219,22 +234,21 @@ class SyncManager(
     /** Both ways with every known device; true if at least one answered. */
     suspend fun syncAll(): Boolean = syncLock.withLock {
         if (prefs.household() == null) return false
-        var any = false
-        for (p in prefs.peers.value) {
-            if (p.host.isEmpty() || p.port <= 0) continue
-            if (syncWithPeerLocked(p.host, p.port)) any = true
-        }
-        any
+        // All at once: a device that's off (connection timing out) doesn't hold up the others.
+        val peers = prefs.peers.value.filter { it.host.isNotEmpty() && it.port > 0 }
+        kotlinx.coroutines.coroutineScope {
+            peers.map { p -> async { syncWithPeerLocked(p.host, p.port) } }.awaitAll()
+        }.any { it }
     }
 
     private suspend fun syncWithPeer(host: String, port: Int) = syncLock.withLock { syncWithPeerLocked(host, port) }
 
     private suspend fun syncWithPeerLocked(host: String, port: Int): Boolean =
         runCatching { node.syncWith(host, port) }
-            .onSuccess { dev -> _online.value = _online.value + dev.id; _lastSync.value = System.currentTimeMillis() }
+            .onSuccess { dev -> _online.update { it + dev.id }; _lastSync.value = System.currentTimeMillis() }
             .onFailure { e ->
                 Log.i(TAG, "sync with a device failed: ${e::class.simpleName}")
-                prefs.peers.value.firstOrNull { it.host == host && it.port == port }?.let { _online.value = _online.value - it.id }
+                prefs.peers.value.firstOrNull { it.host == host && it.port == port }?.let { p -> _online.update { it - p.id } }
             }
             .isSuccess
 
@@ -334,7 +348,7 @@ class SyncManager(
 
     private companion object {
         const val TAG = "tv2026.sync"
-        const val DEBOUNCE_MS = 3_000L
+        const val DEBOUNCE_MS = 500L
         const val SLOW_MS = 60_000L
         const val CHECK_MS = 5 * 60_000L
         const val PAIRING_MS = 5 * 60_000L

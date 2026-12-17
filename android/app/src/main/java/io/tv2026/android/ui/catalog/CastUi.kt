@@ -289,12 +289,7 @@ private fun <T> rememberLoadSaving(key: Any, fetch: suspend () -> T): Load<T> {
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun RelatedRow(kind: CatalogKind, id: Long, providerTmdb: Long?, onOpen: (CatalogKind, Long) -> Unit) {
-    val c = appContainer()
-    // Back from a title opened here: already known, so the row is there on the first frame and
-    // the page's list can restore its position down to it.
-    var titles by remember(kind, id) { mutableStateOf(c.cast.relatedCached(kind, id)) }
-    LaunchedEffect(kind, id) { if (titles == null) titles = runCatching { c.cast.related(kind, id, providerTmdb) }.getOrNull() }
+fun RelatedRow(kind: CatalogKind, id: Long, titles: io.tv2026.android.core.data.CastRepository.Titles?, onOpen: (CatalogKind, Long) -> Unit) {
     val t = titles ?: return
     val items = if (kind == CatalogKind.VOD) t.movies.map { PosterItem(it.streamId, it.displayName.ifEmpty { it.name }, it.streamIcon, it.rating, it.year, it.versionCount) }
         else t.shows.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount, it.groupKey) }
@@ -331,4 +326,18 @@ fun RelatedRow(kind: CatalogKind, id: Long, providerTmdb: Long?, onOpen: (Catalo
             }
         }
     }
+}
+
+/**
+ * "Dans le même esprit" of a page, asked for as soon as the page opens (not when its row is
+ * scrolled to: on a slow box, TMDB's answer would come after the user got there). Known
+ * already (back from a title opened from it): there on the first frame, so the page's list
+ * can restore its position down to it.
+ */
+@Composable
+fun rememberRelated(kind: CatalogKind, id: Long, providerTmdb: Long?): io.tv2026.android.core.data.CastRepository.Titles? {
+    val c = appContainer()
+    var titles by remember(kind, id) { mutableStateOf(c.cast.relatedCached(kind, id)) }
+    LaunchedEffect(kind, id) { if (titles == null) titles = runCatching { c.cast.related(kind, id, providerTmdb) }.getOrNull() }
+    return titles
 }

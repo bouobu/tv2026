@@ -264,6 +264,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     // "Lire" takes the focus once per visit of the page (kept across a title opened from here).
     val arrival = rememberSaveable(info.streamId) { mutableStateOf(false) }
+    val related = rememberRelated(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.tmdbId)
     // TV: scrolls only enough to show the focused element whole (the default puts it at a third
     // of the height: the posters of the last row were cut at the bottom).
     io.tv2026.android.ui.common.TvKeepFocusedVisible {
@@ -314,7 +315,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
             }
         }
         // Last: the page is about this film first.
-        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.tmdbId, onOpenTitle) }
+        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, related, onOpenTitle) }
     }
     }
 }
@@ -399,6 +400,7 @@ private fun SeriesBody(
         if (seasonChosen) seasonRow.scrollToItem((seasonIndex - 1).coerceAtLeast(0))
     }
     val arrival = rememberSaveable(info.seriesId) { mutableStateOf(false) }
+    val related = rememberRelated(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, null)
     val resumeRow: @Composable () -> Unit = {
         target?.let { ep ->
             val left = ordered.size - ordered.indexOf(ep)
@@ -530,7 +532,7 @@ private fun SeriesBody(
             }
         }
         // After the episodes: the page is about this series first.
-        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, null, onOpenTitle) }
+        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, related, onOpenTitle) }
     }
     }
 }
