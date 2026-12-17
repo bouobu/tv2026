@@ -1,0 +1,150 @@
+package io.tv2026.android.core.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import io.tv2026.android.core.db.MediaKind
+import io.tv2026.android.core.db.ProgressDao
+import io.tv2026.android.core.db.ProgressEntity
+import io.tv2026.android.core.db.SeriesEntity
+import io.tv2026.android.core.model.Episode
+import io.tv2026.android.core.model.SeriesInfo
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+/**
+ * What is known of a followed series (one title: all its copies), to tell new episodes.
+ * [entries]: the new episodes not watched yet when last checked, "id|id…:position" (its id
+ * in each copy, the one to play first) separated by commas, in viewing order
+ * (position = season × 10 000 + episode).
+ */
+@Entity(tableName = "new_episodes")
+data class NewEpisodesEntity(
+    @PrimaryKey @ColumnInfo(name = "group_key") val groupKey: String,
+    /** Latest "last modified" of the copies when checked: unchanged → nothing to ask. */
+    val signature: Long,
+    /** Position of the latest episode known. */
+    val latest: Int,
+    val entries: String,
+    @ColumnInfo(name = "checked_at") val checkedAt: Long,
+)
+
+@Dao
+abstract class NewEpisodesDao {
+    @Query("SELECT * FROM new_episodes WHERE group_key = :group")
+    abstract suspend fun get(group: String): NewEpisodesEntity?
+
+    @Upsert
+    abstract suspend fun upsert(row: NewEpisodesEntity)
+
+    @Query("SELECT * FROM new_episodes WHERE entries != ''")
+    abstract fun withNew(): Flow<List<NewEpisodesEntity>>
+
+    /** Series with an episode watched or in "en cours": the ones followed. */
+    @Query(
+        """SELECT DISTINCT s.group_key FROM series s WHERE s.group_key != '' AND s.series_id IN (
+             SELECT parent_id FROM watched WHERE kind = 'EPISODE' AND parent_id IS NOT NULL
+             UNION SELECT parent_id FROM progress WHERE kind = 'EPISODE' AND parent_id IS NOT NULL)""",
+    )
+    abstract suspend fun followedGroups(): List<String>
+
+    @Query("SELECT * FROM series WHERE group_key = :group")
+    abstract suspend fun copies(group: String): List<SeriesEntity>
+
+    @Query("SELECT media_id FROM watched WHERE kind = 'EPISODE' AND parent_id IN (:series)")
+    abstract suspend fun watchedIn(series: List<Long>): List<Long>
+
+    @Query("SELECT media_id FROM watched WHERE kind = 'EPISODE'")
+    abstract fun watchedEpisodes(): Flow<List<Long>>
+
+    @Query("SELECT * FROM progress WHERE kind = 'EPISODE' AND parent_id IN (:series)")
+    abstract suspend fun progressIn(series: List<Long>): List<ProgressEntity>
+}
+
+/**
+ * A new episode: its ids (one per copy of the series that has it, the one to play first)
+ * and its place in the series. Watched in any copy, it is no longer new.
+ */
+data class NewEpisode(val ids: List<Long>, val position: Int) {
+    val id: Long get() = ids.first()
+}
+
+/**
+ * New episodes of the series being followed. After each catalogue update, the followed
+ * series whose copies changed are asked for their episodes (information requests: they
+ * don't take the provider's connection). The first check only records where a series
+ * stands; later ones flag what came after it and after the last episode watched.
+ */
+class NewEpisodes(
+    private val dao: NewEpisodesDao,
+    private val progressDao: ProgressDao,
+    private val seriesInfo: suspend (Long) -> SeriesInfo,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    /** Unwatched new episodes, by title (group key). Watching one removes it. */
+    val unseen: Flow<Map<String, List<NewEpisode>>> = combine(dao.withNew(), dao.watchedEpisodes()) { rows, watched ->
+        val seen = watched.toHashSet()
+        rows.mapNotNull { r -> decode(r.entries).filter { e -> e.ids.none { it in seen } }.takeIf { it.isNotEmpty() }?.let { r.groupKey to it } }.toMap()
+    }
+
+    suspend fun check() {
+        for (g in dao.followedGroups()) runCatching { checkGroup(g) }
+    }
+
+    internal suspend fun checkGroup(group: String) {
+        val copies = dao.copies(group).takeIf { it.isNotEmpty() } ?: return
+        val signature = copies.maxOf { it.lastModified ?: 0L }
+        val row = dao.get(group)
+        if (row != null && row.signature == signature) return
+        val infos = copies.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
+        if (infos.isEmpty()) return
+        val ids = copies.map { it.seriesId }
+        val progress = dao.progressIn(ids)
+        val seen = (dao.watchedIn(ids) + progress.map { it.mediaId }).toHashSet()
+        val all = infos.flatMap { info -> info.episodesInOrder().map { info to it } }
+        val lastSeen = all.filter { it.second.episodeId in seen }.maxOfOrNull { position(it.second) } ?: 0
+        val latest = all.maxOfOrNull { position(it.second) } ?: 0
+        if (row == null) {
+            dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
+            return
+        }
+        // Each new episode once, in the copy last watched when it has it.
+        val preferred = progress.maxByOrNull { it.updatedAt }?.parentId
+        val freshGroups = all.filter { position(it.second) > maxOf(row.latest, lastSeen) }
+            .groupBy { position(it.second) }.toSortedMap().values
+            .map { same -> same.sortedByDescending { it.first.seriesId == preferred } }
+        val fresh = freshGroups.map { it.first() }
+        val kept = decode(row.entries).filter { e -> e.ids.none { it in seen } }
+        val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
+            .distinctBy { it.position }.sortedBy { it.position }
+        dao.upsert(NewEpisodesEntity(group, signature, maxOf(latest, row.latest), encode(entries), now()))
+        if (fresh.isEmpty()) return
+        // The series card ("Séries en cours") shows the first new episode, ready to play,
+        // when it was finished or removed (one in progress stays as it is).
+        val current = progress.maxByOrNull { it.updatedAt }
+        if (current != null && !current.finished) return
+        val (info, ep) = fresh.first()
+        if (current != null) progressDao.delete(MediaKind.EPISODE, current.mediaId)
+        progressDao.upsert(
+            ProgressEntity(
+                MediaKind.EPISODE, ep.episodeId, 0, 0, info.name, now(),
+                ext = ep.containerExtension, subtitle = ep.label(), parentId = info.seriesId, image = info.cover,
+            ),
+        )
+    }
+
+    companion object {
+        fun position(e: Episode): Int = e.season * 10_000 + e.episodeNum
+
+        internal fun encode(list: List<NewEpisode>) = list.joinToString(",") { e -> e.ids.joinToString("|") + ":" + e.position }
+
+        internal fun decode(s: String): List<NewEpisode> = s.split(',').mapNotNull { part ->
+            val (ids, pos) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val list = ids.split('|').mapNotNull { it.toLongOrNull() }.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            NewEpisode(list, pos.toIntOrNull() ?: return@mapNotNull null)
+        }
+    }
+}

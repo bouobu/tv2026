@@ -1,0 +1,119 @@
+package io.tv2026.android.core.data
+
+import io.tv2026.android.core.db.MediaKind
+import io.tv2026.android.core.db.ProgressDao
+import io.tv2026.android.core.db.ProgressEntity
+import io.tv2026.android.core.db.SeriesEntity
+import io.tv2026.android.core.db.WatchedEntity
+import io.tv2026.android.core.model.Episode
+import io.tv2026.android.core.model.Season
+import io.tv2026.android.core.model.SeriesInfo
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NewEpisodesTest {
+    private val progress = MutableStateFlow<Map<Pair<MediaKind, Long>, ProgressEntity>>(emptyMap())
+    private val watched = MutableStateFlow<List<WatchedEntity>>(emptyList())
+    private var lastModified = 1L
+    private var episodes = 3
+
+    private var twoCopies = false
+    /** Episode ids: 70n in the first copy, 80n in the other. */
+    private fun ep(series: Long, n: Int) = Episode((if (series == SERIES) 700L else 800L) + n, "Épisode $n", 1, n, "mp4", null, null, null, null)
+    private fun info(series: Long) = SeriesInfo(series, "Série", null, null, null, null, null, null, null, emptyList(), null,
+        listOf(Season(1, null, (1..episodes).map { ep(series, it) })))
+
+    private val progressDao = object : ProgressDao() {
+        override suspend fun get(kind: MediaKind, id: Long) = progress.value[kind to id]
+        override fun observe(kind: MediaKind, id: Long): Flow<ProgressEntity?> = progress.map { it[kind to id] }
+        override fun observeAll(kind: MediaKind): Flow<List<ProgressEntity>> = progress.map { m -> m.values.filter { it.kind == kind } }
+        override fun observeRecent(limit: Int): Flow<List<ProgressEntity>> = progress.map { it.values.toList() }
+        override suspend fun upsert(row: ProgressEntity) { progress.value = progress.value + ((row.kind to row.mediaId) to row) }
+        override suspend fun delete(kind: MediaKind, id: Long) { progress.value = progress.value - (kind to id) }
+        override suspend fun upsertWatched(row: WatchedEntity) { watched.value = watched.value + row }
+        override fun observeWatchedEpisodes(seriesId: Long): Flow<List<WatchedEntity>> = watched
+        override suspend fun deleteSeriesEpisodes(seriesId: Long) { progress.value = progress.value.filterValues { it.parentId != seriesId } }
+        override suspend fun deleteOlderEpisodes(seriesId: Long, before: Long) = Unit
+    }
+
+    private val rows = MutableStateFlow<Map<String, NewEpisodesEntity>>(emptyMap())
+    private val dao = object : NewEpisodesDao() {
+        override suspend fun get(group: String) = rows.value[group]
+        override suspend fun upsert(row: NewEpisodesEntity) { rows.value = rows.value + (row.groupKey to row) }
+        override fun withNew(): Flow<List<NewEpisodesEntity>> = rows.map { m -> m.values.filter { it.entries.isNotEmpty() } }
+        override suspend fun followedGroups() = listOf(GROUP)
+        override suspend fun copies(group: String) = listOfNotNull(
+            SeriesEntity(SERIES, "Série", "serie", null, null, "5", null, lastModified, null, null, groupKey = GROUP),
+            SeriesEntity(OTHER, "Série", "serie", null, null, "p1:5", null, lastModified, null, null, groupKey = GROUP).takeIf { twoCopies },
+        )
+        override suspend fun watchedIn(series: List<Long>) = watched.value.map { it.mediaId }
+        override fun watchedEpisodes(): Flow<List<Long>> = watched.map { l -> l.map { it.mediaId } }
+        override suspend fun progressIn(series: List<Long>) = progress.value.values.filter { it.parentId in series }
+    }
+
+    private val newEpisodes = NewEpisodes(dao, progressDao, { info(it) }, now = { 1_000L })
+
+    @Test fun firstCheckOnlyRecords_thenFlagsWhatComesAfter() = runBlocking {
+        // All 3 episodes watched, the card shows the last one, finished.
+        (1..3).forEach { watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+
+        // Nothing changed at the provider: not even asked.
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+
+        // Two episodes added.
+        episodes = 5; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L, 705L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+        // The card moved on to the first new one, ready to play.
+        val card = progress.value.values.single()
+        assertEquals(704L, card.mediaId)
+        assertTrue(!card.finished && card.positionMs == 0L)
+
+        // Watching one removes it from the count.
+        watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 704, SERIES, 2)
+        assertEquals(listOf(705L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun episodeInProgress_cardKept() = runBlocking {
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 702, 100, 1000, "Série", 5, "mp4", "S1 É2", SERIES, null))
+        newEpisodes.check()
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+        assertEquals(702L, progress.value.values.single().mediaId)
+    }
+
+    @Test fun watchedInTheOtherCopy_noLongerNew() = runBlocking {
+        twoCopies = true
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 702, 100, 1000, "Série", 5, "mp4", "S1 É2", SERIES, null))
+        newEpisodes.check()
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        val e = newEpisodes.unseen.first()[GROUP]!!.single()
+        assertEquals(listOf(704L, 804L), e.ids) // the copy being watched first
+        watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 804, OTHER, 2)
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+    }
+
+    @Test fun encodeDecode() {
+        val l = listOf(NewEpisode(listOf(1L shl 40 or 5, 5), 20003), NewEpisode(listOf(9), 10001))
+        assertEquals(l, NewEpisodes.decode(NewEpisodes.encode(l)))
+        assertTrue(NewEpisodes.decode("").isEmpty())
+    }
+
+    private companion object {
+        const val SERIES = 999L
+        val OTHER = ProviderIds.global(1, 999)
+        const val GROUP = "serie|2025"
+    }
+}

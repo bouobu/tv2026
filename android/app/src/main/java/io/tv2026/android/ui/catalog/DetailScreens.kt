@@ -313,14 +313,21 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
                 is Load.Error -> CenteredMessage(load.message, body)
-                is Load.Ready -> SeriesBody(load.data, body, onOpenActor)
+                is Load.Ready -> {
+                    // New episodes of this title: by place in the series, so in whichever copy is shown.
+                    val unseen by appContainer().newEpisodes.unseen.collectAsStateWithLifecycle(emptyMap())
+                    val group = versions.firstOrNull()?.groupKey
+                    val fresh = remember(unseen, group) { group?.let { unseen[it] }.orEmpty().mapTo(HashSet()) { it.position } }
+                    SeriesBody(load.data, body, onOpenActor, fresh)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit) {
+private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit, newPositions: Set<Int> = emptySet()) {
+    fun isNew(ep: io.tv2026.android.core.model.Episode) = io.tv2026.android.core.data.NewEpisodes.position(ep) in newPositions
     val context = LocalContext.current
     val progressDao = appContainer().database.progressDao()
     // null until read: the season shown on arrival must not be picked from empty data.
@@ -420,7 +427,8 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(info.seasons.size) { i ->
-                        FilterChip(i == seasonIndex, { seasonIndex = i }, { Text("Saison ${info.seasons[i].seasonNumber}") }, modifier = Modifier.tvSelectedChip(seasonChips, i == seasonIndex).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f))
+                        val hasNew = info.seasons[i].episodes.any(::isNew)
+                        FilterChip(i == seasonIndex, { seasonIndex = i }, { Text("Saison ${info.seasons[i].seasonNumber}" + if (hasNew) " · nouveau" else "") }, modifier = Modifier.tvSelectedChip(seasonChips, i == seasonIndex).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f))
                     }
                 }
             }
@@ -451,7 +459,16 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
                         // ✓ = watched to the end; ▶ otherwise.
                         if (seen) Icon(Icons.Default.CheckCircle, "Vu", tint = MaterialTheme.colorScheme.primary)
                         else Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
-                        Text("${ep.episodeNum}. ${ep.title}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        // Title (and "Nouveau" right after it) take the width: the download button stays in line.
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${ep.episodeNum}. ${ep.title}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                            if (isNew(ep)) Text(
+                                "Nouveau",
+                                Modifier.padding(start = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.primary).padding(horizontal = 5.dp, vertical = 1.dp),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                         DownloadIconButton(
                             rememberDownload(DownloadKind.EPISODE, ep.episodeId),
                             Modifier.focusRequester(downloadFocus).focusProperties { left = rowFocus },

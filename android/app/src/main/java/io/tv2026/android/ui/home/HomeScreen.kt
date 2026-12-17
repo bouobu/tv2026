@@ -75,12 +75,13 @@ import kotlinx.coroutines.flow.stateIn
 /** Accueil: "Continuer à regarder", then (with a TMDB key) this week's trending titles. */
 @Composable
 fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpenSettings: () -> Unit) {
-    val home = appContainer().home
+    val container = appContainer()
+    val home = container.home
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Kept by the view model while a detail page is open: coming back, the rows are there on
     // the first frame, so the lists restore their scroll and the opened card gets the focus.
-    val vm: HomeViewModel = viewModel(factory = factory { HomeViewModel(home) })
+    val vm: HomeViewModel = viewModel(factory = factory { HomeViewModel(home, container.newEpisodes) })
     val resumeOrNull by vm.resume.collectAsStateWithLifecycle()
     val hasKey by home.hasTmdbKey.collectAsStateWithLifecycle()
     val moviesOrNull by vm.movies.collectAsStateWithLifecycle()
@@ -246,6 +247,7 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(3.dp).size(18.dp),
                 )
             }
+            if (item.newEpisodes > 0) io.tv2026.android.ui.catalog.NewEpisodesBadge(item.newEpisodes, Modifier.align(Alignment.TopStart).padding(4.dp))
             if (item.progress > 0f) LinearProgressIndicator(
                 progress = { item.progress },
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
@@ -283,8 +285,13 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
 private fun posterWidth() = if (LocalTvMode.current) 150.dp else 120.dp
 
 /** Null until loaded: the page is drawn once, complete (see [HomeScreen]). */
-class HomeViewModel(home: HomeRepository) : ViewModel() {
-    val resume: StateFlow<List<ContinueItem>?> = home.continueWatching.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+class HomeViewModel(home: HomeRepository, newEpisodes: io.tv2026.android.core.data.NewEpisodes) : ViewModel() {
+    /** Series with new episodes come first in their row, with a badge. */
+    val resume: StateFlow<List<ContinueItem>?> =
+        kotlinx.coroutines.flow.combine(home.continueWatching, newEpisodes.unseen) { list, unseen ->
+            list.map { c -> c.groupKey?.let { unseen[it] }?.let { c.copy(newEpisodes = it.size) } ?: c }
+                .sortedByDescending { it.newEpisodes > 0 }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val movies: StateFlow<List<io.tv2026.android.core.db.VodStreamEntity>?> = home.trendingMovies.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val shows: StateFlow<List<io.tv2026.android.core.db.SeriesEntity>?> = home.trendingSeries.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }

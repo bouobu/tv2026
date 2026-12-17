@@ -77,6 +77,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -90,6 +91,8 @@ data class PosterItem(
     val id: Long, val name: String, val image: String?, val rating: Double?, val year: Int?,
     /** Copies of this title in the catalogue (languages, qualities). */
     val versions: Int = 1,
+    /** Series: its title group, to show its new episodes. */
+    val groupKey: String = "",
 )
 
 /** What the filter button narrows the grid to. */
@@ -110,8 +113,13 @@ class CatalogViewModel(
     val kind: CatalogKind,
     cast: io.tv2026.android.core.data.CastRepository,
     private val settings: io.tv2026.android.core.settings.AppSettings,
+    newEpisodesSource: io.tv2026.android.core.data.NewEpisodes,
 ) : ViewModel() {
     val frenchOnly = settings.frenchOnly
+    /** Series: new episodes by title group (empty for films). */
+    val newEpisodes: StateFlow<Map<String, List<io.tv2026.android.core.data.NewEpisode>>> =
+        (if (kind == CatalogKind.SERIES) newEpisodesSource.unseen else kotlinx.coroutines.flow.flowOf(emptyMap()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     fun setFrenchOnly(value: Boolean) = settings.setFrenchOnly(value)
     val filter = MutableStateFlow<CatalogFilter>(CatalogFilter.All)
     val search = MutableStateFlow("")
@@ -138,7 +146,7 @@ class CatalogViewModel(
                     }
                 } else {
                     repo.seriesPager(category, q.search, q.sort, genre, q.frenchOnly).map { pd ->
-                        pd.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount) }
+                        pd.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount, it.groupKey) }
                     }
                 }
             }
@@ -148,7 +156,7 @@ class CatalogViewModel(
 @Composable
 fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (Long) -> Unit) {
     val container = appContainer()
-    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind, container.cast, container.settings) })
+    val vm: CatalogViewModel = viewModel(key = kind.name, factory = factory { CatalogViewModel(container.catalog, container.database.genreDao(), kind, container.cast, container.settings, container.newEpisodes) })
     val categories by vm.categories.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val genres by vm.genres.collectAsStateWithLifecycle()
@@ -157,6 +165,7 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
     val search by vm.search.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
     val frenchOnly by vm.frenchOnly.collectAsStateWithLifecycle()
+    val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
     val items = vm.items.collectAsLazyPagingItems()
     val providerList by container.catalog.providers.collectAsStateWithLifecycle()
@@ -250,7 +259,7 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
                 val first = if (actorRow) 1 else 0
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     Box(Modifier.tvGridItem(i, gridState, gridFocus, first)) {
-                        items[i]?.let { PosterCard(it) { reopen = intArrayOf(i, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset); onOpen(it.id) } }
+                        items[i]?.let { PosterCard(it, newCount = newEpisodes[it.groupKey]?.size ?: 0) { reopen = intArrayOf(i, gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset); onOpen(it.id) } }
                     }
                 }
             } }
@@ -408,8 +417,19 @@ private fun FilterButton(
     )
 }
 
+/** "Nouvel épisode" / "3 nouveaux", on a series' poster or "en cours" card. */
 @Composable
-fun PosterCard(item: PosterItem, focusKey: Any = item.id, onClick: () -> Unit) {
+fun NewEpisodesBadge(count: Int, modifier: Modifier = Modifier) {
+    Text(
+        if (count == 1) "Nouvel épisode" else "$count nouveaux",
+        modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1,
+    )
+}
+
+@Composable
+fun PosterCard(item: PosterItem, focusKey: Any = item.id, newCount: Int = 0, onClick: () -> Unit) {
     Column(Modifier.tvReturnFocus(focusKey).tvFocus().clickable(onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))
@@ -428,6 +448,7 @@ fun PosterCard(item: PosterItem, focusKey: Any = item.id, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFFFACC15),
                 )
             }
+            if (newCount > 0) NewEpisodesBadge(newCount, Modifier.align(Alignment.TopStart).padding(4.dp))
             if (item.versions > 1) {
                 Text(
                     "${item.versions} versions",

@@ -169,6 +169,10 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM series WHERE group_key = (SELECT group_key FROM series WHERE series_id = :id) AND group_key != '' ORDER BY is_primary DESC, version_rank DESC, (series_id >> 40) = :main DESC, series_id")
     abstract fun seriesVersions(id: Long, main: Int): Flow<List<SeriesEntity>>
 
+    /** Ids of all copies of the series [id] (itself included, even ungrouped). */
+    @Query("SELECT series_id FROM series WHERE series_id = :id OR (group_key != '' AND group_key = (SELECT group_key FROM series WHERE series_id = :id))")
+    abstract suspend fun seriesCopyIds(id: Long): List<Long>
+
     @Query("SELECT series_id AS id, name, year, category_id, tmdb_id FROM series")
     abstract suspend fun seriesGroupingRows(): List<GroupingRow>
 

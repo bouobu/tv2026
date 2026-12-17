@@ -52,3 +52,13 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         db.execSQL("ALTER TABLE `progress` ADD COLUMN `finished` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/** v10: what is known of the followed series, to tell their new episodes. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `new_episodes` (`group_key` TEXT NOT NULL, `signature` INTEGER NOT NULL, " +
+                "`latest` INTEGER NOT NULL, `entries` TEXT NOT NULL, `checked_at` INTEGER NOT NULL, PRIMARY KEY(`group_key`))",
+        )
+    }
+}

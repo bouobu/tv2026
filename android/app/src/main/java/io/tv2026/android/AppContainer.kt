@@ -26,6 +26,7 @@ import io.tv2026.android.core.security.ProviderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency container (kept deliberately small; can move to Hilt once
@@ -62,9 +63,14 @@ class AppContainer(context: Context) {
     val genres = GenreIndexer(database.genreDao(), tmdbKey, appScope, clientFactory = tmdbClient)
     /** Actors of a title and the titles of an actor (TMDB). */
     val cast = CastRepository(database.castDao(), database.catalogDao(), tmdbKey, tmdbClient)
+    /** New episodes of the series being followed: checked after each update. */
+    val newEpisodes = io.tv2026.android.core.data.NewEpisodes(database.newEpisodesDao(), database.progressDao(), catalog::seriesInfo)
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
-        afterUpdate = genres::start,
+        afterUpdate = {
+            genres.start()
+            appScope.launch { runCatching { newEpisodes.check() } }
+        },
     )
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
 
