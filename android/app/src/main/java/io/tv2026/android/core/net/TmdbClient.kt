@@ -152,6 +152,16 @@ class TmdbClient(
         Filmography(movies.toList(), shows.toList())
     }
 
+    /**
+     * Titles "in the same spirit" as [id], as TMDB ids in TMDB's order: its recommendations
+     * ([similar] false) or the titles similar to it (true). Empty when TMDB doesn't know it.
+     */
+    suspend fun related(media: Media, id: Long, similar: Boolean = false, page: Int = 1): List<Long> = withContext(Dispatchers.IO) {
+        val path = (if (media == Media.MOVIE) "movie" else "tv") + "/$id/" + (if (similar) "similar" else "recommendations")
+        val root = get(path, mapOf("language" to LANGUAGE, "page" to page.toString())) ?: return@withContext emptyList()
+        root["results"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.longOrNull }
+    }
+
     /** Episode summaries of one season: episode number → summary (French; empty ones left out). */
     suspend fun seasonOverviews(tvId: Long, season: Int): Map<Int, String> = withContext(Dispatchers.IO) {
         val root = get("tv/$tvId/season/$season", mapOf("language" to LANGUAGE)) ?: return@withContext emptyMap()

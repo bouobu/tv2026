@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 
 /**
  * Manual dependency container (kept deliberately small; can move to Hilt once
@@ -57,6 +58,7 @@ class AppContainer(context: Context) {
     val home = HomeRepository(
         database.progressDao(), database.catalogDao(), database.trendingDao(), tmdbKey,
         context.getSharedPreferences("tmdb_cache", Context.MODE_PRIVATE), clientFactory = tmdbClient,
+        providers = catalog.providers.map { list -> list.mapTo(HashSet()) { it.id } },
     )
     val settings = AppSettings(context)
     /** TMDB genres of the catalogue's titles: with a key, after each update and at start-up. */

@@ -68,10 +68,14 @@ class HomeRepository(
     private val keyStore: TmdbKeyStore,
     private val cache: SharedPreferences,
     private val clientFactory: (String) -> TmdbClient = { TmdbClient(it) },
+    /** Providers set up: cards of a removed one are not shown (they could not play). */
+    private val providers: Flow<Set<Int>> = kotlinx.coroutines.flow.flowOf(setOf(0)),
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     val continueWatching: Flow<List<ContinueItem>> =
-        progressDao.observeRecent(RECENT_SCAN).map { rows ->
+        kotlinx.coroutines.flow.combine(progressDao.observeRecent(RECENT_SCAN), providers) { all, known ->
+            all.filter { ProviderIds.provider(it.mediaId) in known }
+        }.map { rows ->
             val seenSeries = HashSet<String>()
             rows.mapNotNull { r ->
                 when (r.kind) {

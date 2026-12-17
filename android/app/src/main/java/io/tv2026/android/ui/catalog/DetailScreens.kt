@@ -123,11 +123,13 @@ internal fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composa
 }
 
 @Composable
-private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = false, download: @Composable () -> Unit) {
+private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = false, arrival: androidx.compose.runtime.MutableState<Boolean>, download: @Composable () -> Unit) {
     // On TV the remote starts on "Lire": OK right away plays the film.
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+    // Once per visit ([arrival] is the page's): scrolled out of sight (long page) and back, it
+    // must not take the focus again from where the user is.
+    if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { if (!arrival.value) { arrival.value = true; runCatching { playFocus.requestFocus() } } }
     Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 8.dp)) {
         Button(onClick = onPlay, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f).focusRequester(playFocus)) {
             Icon(Icons.Default.PlayArrow, null)
@@ -138,7 +140,7 @@ private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = fal
 }
 
 @Composable
-fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit) {
+fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit, onOpenTitle: (io.tv2026.android.core.db.CatalogKind, Long) -> Unit = { _, _ -> }) {
     val repo = appContainer().catalog
     val versions by remember(streamId) { repo.vodVersions(streamId) }.collectAsStateWithLifecycle(emptyList())
     // Starts on the copy that was tapped (the preferred one of the grid's filter).
@@ -155,7 +157,7 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
                 is Load.Error -> CenteredMessage(load.message, body)
-                is Load.Ready -> MovieBody(load.data, body, onOpenActor)
+                is Load.Ready -> MovieBody(load.data, body, onOpenActor, onOpenTitle)
             }
         }
     }
@@ -244,11 +246,13 @@ fun VersionPicker(options: List<VersionOption>, selected: Long, onSelect: (Long)
 }
 
 @Composable
-private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit) {
+private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit, onOpenTitle: (io.tv2026.android.core.db.CatalogKind, Long) -> Unit) {
     val context = LocalContext.current
     val progressDao = appContainer().database.progressDao()
     val resume by remember(info.streamId) { progressDao.observe(MediaKind.MOVIE, info.streamId) }.collectAsStateWithLifecycle(null)
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
+    // "Lire" takes the focus once per visit of the page (kept across a title opened from here).
+    val arrival = rememberSaveable(info.streamId) { mutableStateOf(false) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // TV: the buttons sit beside the poster. Below it, focusing "Lire" made the list
@@ -259,6 +263,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
                 resume?.takeIf { it.resumable }?.positionMs,
                 onPlay = { PlayerActivity.start(context, PlayRequest(PlayKind.MOVIE, info.streamId, info.containerExtension, info.name, image = info.posterUrl)) },
                 seen = resume?.finished == true,
+                arrival = arrival,
             ) {
                 DownloadButton(dl) {
                     DownloadRequest(DownloadKind.MOVIE, info.streamId, info.name, info.containerExtension, image = info.posterUrl)
@@ -293,11 +298,13 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
                 }
             }
         }
+        // Last: the page is about this film first.
+        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.tmdbId, onOpenTitle) }
     }
 }
 
 @Composable
-fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit) {
+fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit, onOpenTitle: (io.tv2026.android.core.db.CatalogKind, Long) -> Unit = { _, _ -> }) {
     val repo = appContainer().catalog
     val versions by remember(seriesId) { repo.seriesVersions(seriesId) }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable(seriesId) { mutableLongStateOf(seriesId) }
@@ -318,7 +325,7 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
                     val unseen by appContainer().newEpisodes.unseen.collectAsStateWithLifecycle(emptyMap())
                     val group = versions.firstOrNull()?.groupKey
                     val fresh = remember(unseen, group) { group?.let { unseen[it] }.orEmpty().mapTo(HashSet()) { it.position } }
-                    SeriesBody(load.data, body, onOpenActor, fresh)
+                    SeriesBody(load.data, body, onOpenActor, fresh, onOpenTitle)
                 }
             }
         }
@@ -326,7 +333,10 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
 }
 
 @Composable
-private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit, newPositions: Set<Int> = emptySet()) {
+private fun SeriesBody(
+    info: SeriesInfo, modifier: Modifier, onOpenActor: (ActorRef) -> Unit, newPositions: Set<Int> = emptySet(),
+    onOpenTitle: (io.tv2026.android.core.db.CatalogKind, Long) -> Unit = { _, _ -> },
+) {
     fun isNew(ep: io.tv2026.android.core.model.Episode) = io.tv2026.android.core.data.NewEpisodes.position(ep) in newPositions
     val context = LocalContext.current
     val progressDao = appContainer().database.progressDao()
@@ -372,13 +382,15 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
     androidx.compose.runtime.LaunchedEffect(seasonChosen) {
         if (seasonChosen) seasonRow.scrollToItem((seasonIndex - 1).coerceAtLeast(0))
     }
+    val arrival = rememberSaveable(info.seriesId) { mutableStateOf(false) }
     val resumeRow: @Composable () -> Unit = {
         target?.let { ep ->
             val left = ordered.size - ordered.indexOf(ep)
             val pos = resumeById[ep.episodeId]?.positionMs
             val label = "S${ep.season} É${ep.episodeNum}"
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-            if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            // Once per visit (see PlayButtons).
+            if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { if (!arrival.value) { arrival.value = true; runCatching { focus.requestFocus() } } }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(
                     onClick = { PlayerActivity.start(context, info.playRequest(ep)) },
@@ -497,6 +509,8 @@ private fun SeriesBody(info: SeriesInfo, modifier: Modifier, onOpenActor: (Actor
                 }
             }
         }
+        // After the episodes: the page is about this series first.
+        item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, null, onOpenTitle) }
     }
 }
 

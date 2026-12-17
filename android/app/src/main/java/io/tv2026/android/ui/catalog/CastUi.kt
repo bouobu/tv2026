@@ -88,8 +88,8 @@ fun CastRow(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: Stri
         providerCast?.takeIf { it.isNotBlank() }?.let { Meta(listOf("Avec : $it")) }
         return
     }
-    var actors by remember(kind, id) { mutableStateOf<List<CastRepository.Actor>?>(null) }
-    LaunchedEffect(kind, id) { actors = c.cast.cast(kind, id, providerTmdb, providerCast) }
+    var actors by remember(kind, id) { mutableStateOf(c.cast.castCached(kind, id)) }
+    LaunchedEffect(kind, id) { if (actors == null) actors = c.cast.cast(kind, id, providerTmdb, providerCast) }
     val list = actors?.takeIf { it.isNotEmpty() } ?: return
     // Back from an actor's page: the focus returns to that actor, not to "Lire".
     var opened by rememberSaveable(kind, id) { mutableStateOf<String?>(null) }
@@ -280,4 +280,55 @@ private fun <T> rememberLoadSaving(key: Any, fetch: suspend () -> T): Load<T> {
         state = try { Load.Ready(fetch()) } catch (e: Exception) { Load.Error(e.message?.takeIf { e is NoSuchElementException } ?: e.userMessage()) }
     }
     return state
+}
+
+/**
+ * "Dans le même esprit": titles of the catalogue like this one (TMDB recommendations, else
+ * its provider category), under Distribution. Loaded after the page, like the cast; hidden
+ * when there is none.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun RelatedRow(kind: CatalogKind, id: Long, providerTmdb: Long?, onOpen: (CatalogKind, Long) -> Unit) {
+    val c = appContainer()
+    // Back from a title opened here: already known, so the row is there on the first frame and
+    // the page's list can restore its position down to it.
+    var titles by remember(kind, id) { mutableStateOf(c.cast.relatedCached(kind, id)) }
+    LaunchedEffect(kind, id) { if (titles == null) titles = runCatching { c.cast.related(kind, id, providerTmdb) }.getOrNull() }
+    val t = titles ?: return
+    val items = if (kind == CatalogKind.VOD) t.movies.map { PosterItem(it.streamId, it.displayName.ifEmpty { it.name }, it.streamIcon, it.rating, it.year, it.versionCount) }
+        else t.shows.map { PosterItem(it.seriesId, it.displayName.ifEmpty { it.name }, it.cover, it.rating, it.year, it.versionCount, it.groupKey) }
+    if (items.isEmpty()) return
+    // Back from a title opened here: the focus returns to it.
+    var opened by rememberSaveable(kind, id) { mutableStateOf<Long?>(null) }
+    val tv = LocalTvMode.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Dans le même esprit", style = MaterialTheme.typography.titleMedium)
+        // TV: coming into the row lands on the title last focused in it, or the first.
+        val requesters = remember(items) { HashMap<Long, FocusRequester>() }
+        val placed = remember(items) { HashSet<Long>() }
+        var last by remember(items) { mutableStateOf<Long?>(null) }
+        LazyRow(
+            modifier = Modifier.focusProperties {
+                enter = {
+                    val k = last?.takeIf { it in placed } ?: items.map { it.id }.firstOrNull { it in placed }
+                    k?.let(requesters::get) ?: FocusRequester.Default
+                }
+            }.focusGroup(),
+            contentPadding = if (tv) PaddingValues(horizontal = 8.dp, vertical = 10.dp) else PaddingValues(0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 12.dp),
+        ) {
+            items(items, key = { it.id }) { p ->
+                val me = requesters.getOrPut(p.id) { FocusRequester() }
+                DisposableEffect(p.id) { placed += p.id; onDispose { placed -= p.id } }
+                Box(
+                    Modifier.width(if (tv) 150.dp else 110.dp).focusRequester(me)
+                        .onFocusChanged { if (it.hasFocus) last = p.id }
+                        .tvInitialFocus(opened == p.id) { opened = null },
+                ) {
+                    PosterCard(p, focusKey = "rel:${p.id}") { opened = p.id; onOpen(kind, p.id) }
+                }
+            }
+        }
+    }
 }

@@ -245,10 +245,16 @@ private fun AppRoot(openRequest: MutableState<String?>) {
             composable(Tab.DOWNLOADS.route) { Page(Tab.DOWNLOADS) { DownloadsScreen() } }
             composable(Tab.SETTINGS.route) { Page(Tab.SETTINGS) { SettingsScreen() } }
             composable("movie/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
-                MovieDetailScreen(it.arguments!!.getLong("id"), { nav.popBackStack() }) { a -> nav.navigate(a.route()) }
+                MovieDetailScreen(
+                    it.arguments!!.getLong("id"), { nav.popBackStack() }, { a -> nav.navigate(a.route()) },
+                    onOpenTitle = { kind, id -> nav.navigate(if (kind == CatalogKind.VOD) "movie/$id" else "show/$id") },
+                )
             }
             composable("show/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
-                SeriesDetailScreen(it.arguments!!.getLong("id"), { nav.popBackStack() }) { a -> nav.navigate(a.route()) }
+                SeriesDetailScreen(
+                    it.arguments!!.getLong("id"), { nav.popBackStack() }, { a -> nav.navigate(a.route()) },
+                    onOpenTitle = { kind, id -> nav.navigate(if (kind == CatalogKind.VOD) "movie/$id" else "show/$id") },
+                )
             }
             composable(
                 io.tv2026.android.ui.catalog.ActorRef.ROUTE,

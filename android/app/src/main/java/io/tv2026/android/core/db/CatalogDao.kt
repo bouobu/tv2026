@@ -249,7 +249,13 @@ abstract class CatalogDao(private val db: RoomDatabase) {
         deleteVodRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteSeriesRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteLiveRange(ProviderIds.first(provider), ProviderIds.last(provider))
+        // Its "en cours" cards could no longer play ("Vu" marks are kept: harmless, and back
+        // in use if the same provider is added again under this number — it never is).
+        deleteProgressRange(ProviderIds.first(provider), ProviderIds.last(provider))
     }
+
+    @Query("DELETE FROM progress WHERE media_id BETWEEN :first AND :last")
+    protected abstract suspend fun deleteProgressRange(first: Long, last: Long)
 
     @Transaction
     open suspend fun setVodVersions(rows: List<Versions.Output>) {

@@ -158,6 +158,18 @@ class TmdbClientTest {
         assertEquals("/3/person/9/combined_credits", server.takeRequest().requestUrl!!.encodedPath)
     }
 
+    @Test fun related_recommendationsThenSimilar_inOrder() = runTest {
+        server.enqueue(MockResponse().setBody("""{"results":[{"id":5},{"id":3},{"title":"sans id"}]}"""))
+        server.enqueue(MockResponse().setResponseCode(404))
+        val c = TmdbClient("k", base)
+        assertEquals(listOf(5L, 3L), c.related(TmdbClient.Media.MOVIE, 10, page = 2))
+        val r = server.takeRequest()
+        assertEquals("/3/movie/10/recommendations", r.requestUrl!!.encodedPath)
+        assertEquals("2", r.requestUrl!!.queryParameter("page"))
+        assertEquals(emptyList<Long>(), c.related(TmdbClient.Media.TV, 7, similar = true))
+        assertEquals("/3/tv/7/similar", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
     @Test fun seasonOverviews_byEpisodeNumber_skipsEmpty() = runTest {
         server.enqueue(MockResponse().setBody(
             """{"episodes":[{"episode_number":1,"overview":" Le début. "},{"episode_number":2,"overview":""},{"episode_number":3}]}""",

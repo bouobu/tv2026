@@ -35,6 +35,9 @@ class CastRepository(
      * Cast of a film ([CatalogKind.VOD]) or series. [providerTmdb]: the TMDB id the provider
      * gave on the detail page, if any; [providerCast]: its cast text ("A, B, C").
      */
+    /** [cast] if already fetched (memory only): the row is drawn on the page's first frame. */
+    fun castCached(kind: CatalogKind, id: Long): List<Actor>? = synchronized(castCache) { castCache["$kind:$id"] }
+
     suspend fun cast(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: String?): List<Actor> {
         val cacheKey = "$kind:$id"
         synchronized(castCache) { castCache[cacheKey] }?.let { return it }
@@ -108,6 +111,76 @@ class CastRepository(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Titles>) = size > 10
     }
 
+    /**
+     * Titles of the catalogue "in the same spirit" as [id] (same kind), best match first:
+     * TMDB's recommendations, then similar titles when few of them are here; without TMDB
+     * (no key, unknown title), the best rated of its provider category.
+     */
+    suspend fun related(kind: CatalogKind, id: Long, providerTmdb: Long?): Titles {
+        val cacheKey = "$kind:$id"
+        synchronized(relatedCache) { relatedCache[cacheKey] }?.let { return it }
+        val self = when (kind) {
+            CatalogKind.VOD -> catalogDao.vod(id)?.let { it.groupKey to it.categoryId }
+            else -> catalogDao.series(id)?.let { it.groupKey to it.categoryId }
+        }
+        val exclude = self?.first?.ifEmpty { null } ?: "id:$id"
+        val client = client()
+        val fromTmdb = try {
+            client?.let { c -> tmdbIdOf(c, kind, id, providerTmdb)?.let { relatedFromTmdb(c, kind, it, exclude) } }
+        } catch (e: TmdbException) {
+            return localRelated(kind, self?.second, exclude) // not cached: TMDB may answer next time
+        }
+        val result = fromTmdb?.takeIf { it.movies.isNotEmpty() || it.shows.isNotEmpty() } ?: localRelated(kind, self?.second, exclude)
+        synchronized(relatedCache) { relatedCache[cacheKey] = result }
+        return result
+    }
+
+    /** [related] if already fetched (memory only): the row is drawn on the page's first frame. */
+    fun relatedCached(kind: CatalogKind, id: Long): Titles? = synchronized(relatedCache) { relatedCache["$kind:$id"] }
+
+    private suspend fun relatedFromTmdb(c: TmdbClient, kind: CatalogKind, tmdb: Long, exclude: String): Titles {
+        val media = media(kind)
+        val ids = LinkedHashSet<Long>()
+        var found = Titles(emptyList(), emptyList())
+        // Recommendations (2 pages), then similar titles while fewer than MIN_RELATED are here.
+        var lastSize = 0
+        for ((similar, page) in listOf(false to 1, false to 2, true to 1)) {
+            if (ids.isNotEmpty() && count(found) >= MIN_RELATED) break
+            if (page == 2 && lastSize < TMDB_PAGE) continue // page 1 wasn't full: there is no page 2
+            val got = c.related(media, tmdb, similar, page)
+            lastSize = got.size
+            if (got.isEmpty()) continue
+            ids += got
+            found = match(kind, ids.toList(), exclude)
+        }
+        return found
+    }
+
+    private fun count(t: Titles) = t.movies.size + t.shows.size
+
+    /** The catalogue's titles among [ids] (TMDB ids), in that order, at most [MAX_RELATED]. */
+    private suspend fun match(kind: CatalogKind, ids: List<Long>, exclude: String): Titles {
+        val order = ids.withIndex().associate { (i, v) -> v to i }
+        fun rank(tmdb: Long?, group: String) = (tmdb ?: group.removePrefix("tmdb:").toLongOrNull())?.let { order[it] } ?: Int.MAX_VALUE
+        return if (kind == CatalogKind.VOD) {
+            Titles(ids.chunked(CastDao.MAX_IDS).flatMap { dao.vodWith(it) }.distinctBy { it.groupKey.ifEmpty { "id:${it.streamId}" } }
+                .filter { it.groupKey != exclude }.sortedBy { rank(it.tmdbId, it.groupKey) }.take(MAX_RELATED), emptyList())
+        } else {
+            Titles(emptyList(), ids.chunked(CastDao.MAX_IDS).flatMap { dao.seriesWith(it) }.distinctBy { it.groupKey.ifEmpty { "id:${it.seriesId}" } }
+                .filter { it.groupKey != exclude }.sortedBy { rank(it.tmdbId, it.groupKey) }.take(MAX_RELATED))
+        }
+    }
+
+    private suspend fun localRelated(kind: CatalogKind, category: String?, exclude: String): Titles {
+        category ?: return Titles(emptyList(), emptyList())
+        return if (kind == CatalogKind.VOD) Titles(dao.vodInCategory(category, exclude, MAX_RELATED), emptyList())
+        else Titles(emptyList(), dao.seriesInCategory(category, exclude, MAX_RELATED))
+    }
+
+    private val relatedCache = object : LinkedHashMap<String, Titles>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Titles>) = size > 20
+    }
+
     private fun client(): TmdbClient? = keyStore.get()?.let(clientFactory)
 
     /**
@@ -132,6 +205,10 @@ class CastRepository(
     private data class Row(val tmdb: Long?, val groupKey: String, val title: String, val year: Int?)
 
     companion object {
+        /** Fewer of TMDB's recommendations in the catalogue: similar titles are added. */
+        const val MIN_RELATED = 4
+        const val MAX_RELATED = 20
+        private const val TMDB_PAGE = 20
         private fun media(kind: CatalogKind) = if (kind == CatalogKind.VOD) TmdbClient.Media.MOVIE else TmdbClient.Media.TV
 
         /** "A, B , C" → actors without TMDB id; at most [TmdbClient] cast size. */

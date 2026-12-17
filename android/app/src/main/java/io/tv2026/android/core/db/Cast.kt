@@ -28,6 +28,13 @@ abstract class CastDao {
     )
     abstract suspend fun seriesWith(ids: List<Long>): List<SeriesEntity>
 
+    /** Without TMDB: the best rated titles of the same provider category, other titles only. */
+    @Query("SELECT * FROM vod_streams WHERE is_primary = 1 AND category_id = :category AND group_key != :exclude ORDER BY rating DESC LIMIT :limit")
+    abstract suspend fun vodInCategory(category: String, exclude: String, limit: Int): List<VodStreamEntity>
+
+    @Query("SELECT * FROM series WHERE is_primary = 1 AND category_id = :category AND group_key != :exclude ORDER BY rating DESC LIMIT :limit")
+    abstract suspend fun seriesInCategory(category: String, exclude: String, limit: Int): List<SeriesEntity>
+
     companion object {
         /** Each id list is bound 3 times: stays under SQLite's 999 variables. */
         const val MAX_IDS = 300
