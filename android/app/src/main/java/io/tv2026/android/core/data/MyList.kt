@@ -11,6 +11,7 @@ import io.tv2026.android.core.player.PlayKind
 import io.tv2026.android.core.player.PlayRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.map
 
 /**
  * A film or series put aside to watch later ("Ma liste"). [groupKey]: its copies (versions)
@@ -48,12 +49,24 @@ abstract class MyListDao {
     abstract suspend fun delete(kind: CatalogKind, id: Long)
 }
 
+data class MyListItem(val entry: MyListEntity, val versions: Int)
+
 /**
  * "Ma liste": added from a title's page, shown first in Accueil, left when the title is
  * started (it then shows in "en cours").
  */
 class MyList(private val dao: MyListDao, private val catalog: CatalogDao, private val now: () -> Long = System::currentTimeMillis) {
-    val items: Flow<List<MyListEntity>> = dao.observe()
+    /** With how many versions each has in the catalogue (shown under it, as in the grids). */
+    val items: Flow<List<MyListItem>> = dao.observe().map { list ->
+        list.map { e ->
+            val versions = when (e.kind) {
+                CatalogKind.VOD -> catalog.vod(e.id)?.versionCount
+                CatalogKind.SERIES -> catalog.series(e.id)?.versionCount
+                CatalogKind.LIVE -> null
+            } ?: 1
+            MyListItem(e, versions)
+        }
+    }
 
     private suspend fun group(kind: CatalogKind, id: Long): String = when (kind) {
         CatalogKind.VOD -> catalog.vod(id)?.groupKey

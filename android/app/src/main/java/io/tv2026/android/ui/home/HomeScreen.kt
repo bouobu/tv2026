@@ -105,17 +105,22 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
 
         if (myList.isNotEmpty()) item(key = "my-list") {
             Row("Ma liste") {
-                items(myList, key = { "l:${it.kind}:${it.id}" }) { e ->
+                items(myList, key = { "l:${it.entry.kind}:${it.entry.id}" }) { item ->
+                    val e = item.entry
                     val key = "l:${e.kind}:${e.id}"
                     ListCard(
-                        e.title, e.image, if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) "Film" else "Série",
+                        e.title, e.image,
+                        listOfNotNull(
+                            if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) "Film" else "Série",
+                            if (item.versions > 1) "${item.versions} versions" else null,
+                        ).joinToString(" · "),
                         progress = 0f, newEpisodes = 0, playIcon = false,
                         onPlay = { if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) onOpenMovie(e.id) else onOpenSeries(e.id) },
                         onRemove = {
                             // As in "en cours": the focus moves to the neighbouring card first.
-                            val i = myList.indexOf(e)
+                            val i = myList.indexOf(item)
                             val next = myList.getOrNull(i + 1) ?: myList.getOrNull(i - 1)
-                            next?.let { removeFocus["l:${it.kind}:${it.id}"] }?.let { runCatching { it.requestFocus() } }
+                            next?.let { removeFocus["l:${it.entry.kind}:${it.entry.id}"] }?.let { runCatching { it.requestFocus() } }
                             scope.launch { container.myList.remove(e.kind, e.id) }
                         },
                         removeFocus = removeFocus.getOrPut(key) { FocusRequester() },
@@ -322,7 +327,7 @@ private fun posterWidth() = if (LocalTvMode.current) 150.dp else 120.dp
 
 /** Null until loaded: the page is drawn once, complete (see [HomeScreen]). */
 class HomeViewModel(home: HomeRepository, newEpisodes: io.tv2026.android.core.data.NewEpisodes, myList: io.tv2026.android.core.data.MyList) : ViewModel() {
-    val myList: StateFlow<List<io.tv2026.android.core.data.MyListEntity>?> = myList.items.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val myList: StateFlow<List<io.tv2026.android.core.data.MyListItem>?> = myList.items.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     /** Series with new episodes come first in their row, with a badge. */
     val resume: StateFlow<List<ContinueItem>?> =
         kotlinx.coroutines.flow.combine(home.continueWatching, newEpisodes.unseen) { list, unseen ->

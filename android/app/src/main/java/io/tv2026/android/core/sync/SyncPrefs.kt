@@ -33,6 +33,15 @@ class SyncPrefs(private val context: Context) : NodeStore {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK),
     )
 
+    init {
+        // A version that syncs something new: what the others sent before was partly skipped
+        // here (unknown then) — ask them for everything again (merging it twice changes nothing).
+        if (prefs.getInt(K_FORMAT, 0) != FORMAT) {
+            prefs.edit().apply { prefs.all.keys.filter { it.startsWith("cursor_") }.forEach { remove(it) } }
+                .putInt(K_FORMAT, FORMAT).apply()
+        }
+    }
+
     @Volatile private var household: Household? = loadHousehold()
     private val _joined = MutableStateFlow(household != null)
     val joined: StateFlow<Boolean> = _joined.asStateFlow()
@@ -124,5 +133,8 @@ class SyncPrefs(private val context: Context) : NodeStore {
         const val K_PEERS = "peers"
         const val K_EPOCH = "epoch"
         const val K_BOX = "boxKeyEnc"
+        const val K_FORMAT = "format"
+        /** Raise when a new kind of record is synced (2: "Ma liste"). */
+        const val FORMAT = 2
     }
 }
