@@ -110,10 +110,8 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
                     val key = "l:${e.kind}:${e.id}"
                     ListCard(
                         e.title, e.image,
-                        listOfNotNull(
-                            if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) "Film" else "Série",
-                            if (item.versions > 1) "${item.versions} versions" else null,
-                        ).joinToString(" · "),
+                        if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) "Film" else "Série",
+                        versions = item.versions,
                         progress = 0f, newEpisodes = 0, playIcon = false,
                         onPlay = { if (e.kind == io.tv2026.android.core.db.CatalogKind.VOD) onOpenMovie(e.id) else onOpenSeries(e.id) },
                         onRemove = {
@@ -248,6 +246,7 @@ private fun ContinueCard(item: ContinueItem, onPlay: () -> Unit, onRemove: () ->
 private fun ListCard(
     title: String, image: String?, line: String, progress: Float, newEpisodes: Int, playIcon: Boolean,
     onPlay: () -> Unit, onRemove: () -> Unit, removeFocus: FocusRequester, focusKey: String,
+    versions: Int = 1,
 ) {
     var menu by remember { mutableStateOf(false) }
     val tv = LocalTvMode.current
@@ -294,6 +293,13 @@ private fun ListCard(
                 )
             }
             if (newEpisodes > 0) io.tv2026.android.ui.catalog.NewEpisodesBadge(newEpisodes, Modifier.align(Alignment.TopStart).padding(4.dp))
+            // Same badge as the posters in "Tendance" and the catalogue.
+            if (versions > 1) Text(
+                "$versions versions",
+                Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xCC000000)).padding(horizontal = 4.dp, vertical = 1.dp),
+                style = MaterialTheme.typography.labelSmall, color = Color.White,
+            )
             if (progress > 0f) LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
