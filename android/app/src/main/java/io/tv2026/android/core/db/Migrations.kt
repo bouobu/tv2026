@@ -74,3 +74,13 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_records_seq` ON `sync_records` (`seq`)")
     }
 }
+
+/** "Ma liste". */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `my_list` (`kind` TEXT NOT NULL, `id` INTEGER NOT NULL, `title` TEXT NOT NULL, " +
+                "`image` TEXT, `group_key` TEXT NOT NULL, `added_at` INTEGER NOT NULL, PRIMARY KEY(`kind`, `id`))",
+        )
+    }
+}

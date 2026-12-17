@@ -12,6 +12,8 @@ class RoomProgressStore(
     private val dao: ProgressDao,
     /** The episode after this one, or null (last one, or the provider can't be reached). */
     private val nextEpisode: suspend (PlayRequest) -> PlayRequest? = { null },
+    /** Playback of [PlayRequest] began (its position saved): "Ma liste" lets it go. */
+    private val onStarted: suspend (PlayRequest) -> Unit = {},
 ) : ProgressStore {
     override suspend fun get(req: PlayRequest): Long? =
         req.mediaKind()?.let { dao.get(it, req.id)?.takeIf { p -> p.resumable }?.positionMs }
@@ -24,10 +26,12 @@ class RoomProgressStore(
                 ext = req.ext, subtitle = req.subtitle, parentId = req.parentId, image = req.image,
             ),
         )
+        runCatching { onStarted(req) }
     }
 
     override suspend fun clear(req: PlayRequest) {
         val kind = req.mediaKind() ?: return
+        runCatching { onStarted(req) }
         val last = dao.get(kind, req.id)
         val now = System.currentTimeMillis()
         dao.upsertWatched(WatchedEntity(kind, req.id, req.parentId, now))

@@ -42,9 +42,15 @@ class AppContainer(context: Context) {
     /** One per provider: each limits its own connections. */
     val connectionLocks = ConnectionLocks()
     val catalog = CatalogRepository(database.catalogDao(), providerStore)
-    val progress = RoomProgressStore(database.progressDao()) { req ->
-        req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
-    }
+    /** "Ma liste": films and series put aside, first in Accueil. */
+    val myList = io.tv2026.android.core.data.MyList(database.myListDao(), database.catalogDao())
+    val progress = RoomProgressStore(
+        database.progressDao(),
+        nextEpisode = { req ->
+            req.parentId?.let { id -> catalog.seriesInfoCached(id).let { info -> info.episodeAfter(req.id)?.let(info::playRequest) } }
+        },
+        onStarted = myList::started,
+    )
     val tmdbKey = TmdbKeyStore(context)
     /**
      * Debuggable builds only: a local fake TMDB for emulator tests (shared pref "dev" →
@@ -78,7 +84,7 @@ class AppContainer(context: Context) {
     /** The household's devices kept in step (Réglages › Appareils de la maison). */
     val sync = io.tv2026.android.core.sync.SyncManager(
         context, appScope, database, io.tv2026.android.core.sync.SyncPrefs(context),
-        catalog, providerStore, settings, tmdbKey, updater = { updater },
+        catalog, providerStore, settings, tmdbKey, updater = { updater }, myList = { myList },
     )
 
     /** Downloads land in app-specific storage (no permission; removed with the app). */

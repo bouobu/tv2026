@@ -65,6 +65,8 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
         val media = Media(libVlc, Uri.parse(source.uri)).apply {
             setHWDecoderEnabled(true, false)
             addOption(":network-caching=${if (source.isLive) LIVE_CACHE_MS else VOD_CACHE_MS}")
+            // As with ExoPlayer: the French sound when there are several.
+            addOption(":audio-language=fr,fre,fra,french")
             if (startMs > 0) addOption(":start-time=${startMs / 1000.0}")
         }
         _snapshot.update { EngineSnapshot(state = EngineState.OPENING, scale = it.scale) }
@@ -141,12 +143,32 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
     }
 
     private fun refreshTracks() {
-        fun list(a: Array<MediaPlayer.TrackDescription>?) = a?.map { Track(it.id, it.name ?: "Piste ${it.id}") } ?: emptyList()
+        // Named like ExoPlayer's ("Français · 5.1 · AC3") from what the stream declares; VLC's own
+        // names ("Piste 1 - [Français]") when it declares nothing. VLC's "Disable" entry (id -1)
+        // is left out: the menu has its own "off".
+        val details = runCatching {
+            val media = player.media ?: return@runCatching emptyMap()
+            try { (0 until media.trackCount).mapNotNull { media.getTrack(it) }.associateBy { it.id to it.type } } finally { media.release() }
+        }.getOrDefault(emptyMap())
+        fun list(a: Array<MediaPlayer.TrackDescription>?, type: Int, audio: Boolean) = a.orEmpty().filter { it.id >= 0 }
+            .mapIndexed { n, d ->
+                val t = details[d.id to type]
+                val name = if (t == null || (t.language.isNullOrBlank() && t.description.isNullOrBlank())) {
+                    d.name?.let(::cleanVlcName) ?: "Piste ${n + 1}"
+                } else {
+                    TrackNames.name(
+                        n, t.description, t.language, audio,
+                        channels = (t as? org.videolan.libvlc.interfaces.IMedia.AudioTrack)?.channels ?: 0,
+                        codec = TrackNames.codecFromFourcc(t.codec),
+                    )
+                }
+                Track(d.id, name)
+            }
         _snapshot.update {
             it.copy(
-                audioTracks = list(player.audioTracks),
+                audioTracks = list(player.audioTracks, org.videolan.libvlc.interfaces.IMedia.Track.Type.Audio, audio = true),
                 audioTrack = player.audioTrack,
-                subtitleTracks = list(player.spuTracks),
+                subtitleTracks = list(player.spuTracks, org.videolan.libvlc.interfaces.IMedia.Track.Type.Text, audio = false),
                 subtitleTrack = player.spuTrack,
             )
         }
@@ -178,12 +200,24 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
             }
             MediaPlayer.Event.EndReached -> _snapshot.update { it.copy(state = EngineState.ENDED) }
             MediaPlayer.Event.EncounteredError -> _snapshot.update { it.copy(state = EngineState.ERROR) }
-            MediaPlayer.Event.TimeChanged -> _snapshot.update { it.copy(positionMs = e.timeChanged) }
+            // Length and seekability asked for here too: some streams never send their events,
+            // which left the progress bar hidden.
+            MediaPlayer.Event.TimeChanged -> _snapshot.update {
+                it.copy(
+                    positionMs = e.timeChanged,
+                    durationMs = if (it.durationMs > 0) it.durationMs else player.length.coerceAtLeast(0),
+                    seekable = it.seekable || player.isSeekable,
+                )
+            }
             MediaPlayer.Event.LengthChanged -> _snapshot.update { it.copy(durationMs = e.lengthChanged) }
             MediaPlayer.Event.SeekableChanged -> _snapshot.update { it.copy(seekable = e.seekable) }
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> refreshTracks()
         }
     }
+
+    /** "Piste 1 - [Français]" → "Français"; "Track 2" stays. */
+    private fun cleanVlcName(name: String): String =
+        Regex("\\[([^\\]]+)]").find(name)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
     private companion object {
         const val LIVE_CACHE_MS = 3000
@@ -195,6 +229,13 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
             "--deinterlace-mode=yadif",
             "--avcodec-skiploopfilter=0",
             "--subsdec-encoding=Windows-1252", // legacy French .srt files
+            // Subtitles like ExoPlayer's: white, black outline, no shadow, no box.
+            "--freetype-color=16777215",
+            "--freetype-outline-color=0",
+            "--freetype-outline-thickness=4",
+            "--freetype-shadow-opacity=0",
+            "--freetype-background-opacity=0",
+            "--freetype-rel-fontsize=16",
             "--quiet",
         )
     }

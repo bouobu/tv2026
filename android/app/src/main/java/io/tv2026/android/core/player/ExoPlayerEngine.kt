@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.Locale
 
 /**
  * ExoPlayer (Media3) implementation of [PlayerEngine], the alternative to VLC.
@@ -291,37 +290,10 @@ class ExoPlayerEngine(context: Context) : PlayerEngine {
         }
     }
 
-    /** "Français · 5.1 · E-AC3", from what the stream declares. */
-    private fun describe(f: Format, n: Int, audio: Boolean): String {
-        val lang = f.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }?.let { code ->
-            Locale.forLanguageTag(code).getDisplayLanguage(Locale.FRENCH)
-                .takeIf { it.isNotBlank() && it != code }
-                ?.replaceFirstChar { it.titlecase(Locale.FRENCH) } ?: code
-        }
-        val parts = buildList {
-            add(f.label ?: lang ?: "Piste ${n + 1}")
-            if (f.label != null && lang != null && lang != f.label) add(lang)
-            if (audio) {
-                when (f.channelCount) {
-                    1 -> add("Mono"); 2 -> add("Stéréo"); 6 -> add("5.1"); 8 -> add("7.1")
-                }
-                codecName(f.sampleMimeType)?.let(::add)
-            }
-            if (!audio && f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) add("forcés")
-        }
-        return parts.joinToString(" · ")
-    }
-
-    private fun codecName(mime: String?): String? = when (mime) {
-        "audio/ac3" -> "AC3"
-        "audio/eac3", "audio/eac3-joc" -> "E-AC3"
-        "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS"
-        "audio/true-hd" -> "TrueHD"
-        "audio/mp4a-latm" -> "AAC"
-        "audio/mpeg" -> "MP3"
-        "audio/opus" -> "Opus"
-        else -> null
-    }
+    private fun describe(f: Format, n: Int, audio: Boolean) = TrackNames.name(
+        n, f.label, f.language, audio, f.channelCount, TrackNames.codecFromMime(f.sampleMimeType),
+        forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+    )
 
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT

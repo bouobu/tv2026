@@ -119,7 +119,7 @@ class SyncEngine(
     companion object {
         const val PAGE = 500
         val SENSITIVE = setOf(SyncTypes.PROVIDER, SyncTypes.SETTING)
-        val ORDER = listOf(SyncTypes.PROVIDER, SyncTypes.SETTING, SyncTypes.PROGRESS, SyncTypes.WATCHED)
+        val ORDER = listOf(SyncTypes.PROVIDER, SyncTypes.SETTING, SyncTypes.PROGRESS, SyncTypes.WATCHED, SyncTypes.MY_LIST)
     }
 }
 
@@ -128,4 +128,5 @@ object SyncTypes {
     const val SETTING = "setting"
     const val PROGRESS = "progress"
     const val WATCHED = "watched"
+    const val MY_LIST = "mylist"
 }

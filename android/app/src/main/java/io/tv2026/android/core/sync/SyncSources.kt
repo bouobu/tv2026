@@ -137,3 +137,36 @@ class SettingSource(
     override suspend fun snapshot() = read().mapValues { SyncSource.Local(it.value) }
     override suspend fun apply(key: String, value: String?) = write(key, value)
 }
+
+/** "Ma liste": "V|<provider identity>|<provider's id>" for a film, "S|…" for a series. */
+class MyListSource(
+    private val all: suspend () -> List<io.tv2026.android.core.data.MyListEntity>,
+    private val put: suspend (io.tv2026.android.core.db.CatalogKind, Long, String, String?, Long) -> Unit,
+    private val delete: suspend (io.tv2026.android.core.db.CatalogKind, Long) -> Unit,
+    private val ids: Identities,
+) : SyncSource {
+    override val type = SyncTypes.MY_LIST
+
+    @Serializable
+    internal data class Value(val title: String, val image: String? = null, val at: Long)
+
+    override suspend fun snapshot(): Map<String, SyncSource.Local> = buildMap {
+        for (e in all()) {
+            val letter = when (e.kind) { io.tv2026.android.core.db.CatalogKind.VOD -> "V"; io.tv2026.android.core.db.CatalogKind.SERIES -> "S"; else -> continue }
+            val identity = ids.identity(ProviderIds.provider(e.id)) ?: continue
+            put("$letter|$identity|${ProviderIds.remote(e.id)}", SyncSource.Local(SyncJson.encodeToString(Value.serializer(), Value(e.title, e.image, e.addedAt)), e.addedAt))
+        }
+    }
+
+    override suspend fun apply(key: String, value: String?): Boolean {
+        val parts = key.split('|')
+        if (parts.size != 3) return false
+        val kind = when (parts[0]) { "V" -> io.tv2026.android.core.db.CatalogKind.VOD; "S" -> io.tv2026.android.core.db.CatalogKind.SERIES; else -> return false }
+        val remote = parts[2].toLongOrNull()?.takeIf { ProviderIds.fits(it) } ?: return false
+        val id = ids.idOf(parts[1])?.let { ProviderIds.global(it, remote) } ?: return false
+        if (value == null) { delete(kind, id); return true }
+        val v = SyncJson.decodeFromString(Value.serializer(), value)
+        put(kind, id, v.title, v.image, v.at)
+        return true
+    }
+}

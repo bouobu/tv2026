@@ -56,6 +56,7 @@ class SyncManager(
     private val settings: AppSettings,
     private val tmdbKey: TmdbKeyStore,
     private val updater: () -> CatalogUpdater,
+    private val myList: () -> io.tv2026.android.core.data.MyList,
 ) {
     private val dao = database.syncDao()
     private val ids = object : Identities {
@@ -87,6 +88,12 @@ class SyncManager(
             SettingSource(read = ::readSettings, write = ::writeSetting),
             ProgressSource(dao, database.progressDao(), ids),
             WatchedSource(dao, database.progressDao(), ids),
+            MyListSource(
+                all = { database.myListDao().all() },
+                put = { kind, id, title, image, at -> myList().put(kind, id, title, image, at) },
+                delete = { kind, id -> database.myListDao().delete(kind, id) },
+                ids = ids,
+            ),
         ),
         deviceId = { prefs.device.id },
         box = prefs.valueBox(),
@@ -132,7 +139,7 @@ class SyncManager(
 
     init {
         // Local changes: positions and "Vu" (Room), providers and settings (their flows).
-        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("progress", "watched")) {
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("progress", "watched", "my_list")) {
             override fun onInvalidated(tables: Set<String>) = requestScan(slow = true)
         })
         scope.launch {

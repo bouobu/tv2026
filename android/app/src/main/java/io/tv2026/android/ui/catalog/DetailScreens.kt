@@ -283,6 +283,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
                 DownloadButton(dl) {
                     DownloadRequest(DownloadKind.MOVIE, info.streamId, info.name, info.containerExtension, image = info.posterUrl)
                 }
+                MyListButton(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.name, info.posterUrl)
                 io.tv2026.android.ui.common.OnTvButton { PlayRequest(PlayKind.MOVIE, info.streamId, info.containerExtension, info.name, image = info.posterUrl) }
             }
             if (dl?.status == DownloadStatus.COMPLETED) Meta(listOf("Lecture depuis le fichier téléchargé, sans connexion."))
@@ -442,6 +443,7 @@ private fun SeriesBody(
                     info.rating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it)) }
                     // TV: beside the poster (as for films), so focusing it doesn't scroll the page.
                     if (tv) { androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp)); resumeRow() }
+                    MyListButton(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, info.name, info.cover)
                 }
             }
         }
