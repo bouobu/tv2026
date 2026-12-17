@@ -306,6 +306,32 @@ class SyncManager(
 
     fun forget(peerId: String) = prefs.forget(peerId)
 
+    // ---------------------------------------------------------------- Sur la TV
+
+    /** The household's TVs (Sur la TV). */
+    fun tvs(): List<Peer> = prefs.peers.value.filter { it.tv && it.host.isNotEmpty() && it.port > 0 }
+
+    /**
+     * Plays [req] on [tv]: this device's changes first (the TV resumes where this one is), then
+     * the request. Throws with a message for the user.
+     */
+    suspend fun playOn(tv: Peer, req: io.tv2026.android.core.player.PlayRequest) {
+        val body = RemotePlay.of(req, ids)?.let(RemotePlay::encode) ?: throw SyncException("Fournisseur introuvable")
+        lastScanAt = System.currentTimeMillis()
+        runCatching { engine.scan() }
+        try {
+            syncWithPeer(tv.host, tv.port).let { ok -> if (!ok) throw java.io.IOException() }
+            node.send(tv.host, tv.port, body)
+        } catch (e: SyncException) {
+            throw e
+        } catch (e: Exception) {
+            throw SyncException("« ${tv.name} » ne répond pas. Ouvrez TV2026 sur la TV (même Wi-Fi).")
+        }
+    }
+
+    /** A request from another device, to play here; null when it can't. */
+    fun requestFrom(body: String) = RemotePlay.request(body, ids)
+
     private companion object {
         const val TAG = "tv2026.sync"
         const val DEBOUNCE_MS = 3_000L

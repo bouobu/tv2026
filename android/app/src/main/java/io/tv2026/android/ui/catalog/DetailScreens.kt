@@ -137,7 +137,11 @@ private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = fal
     // Once per visit ([arrival] is the page's): scrolled out of sight (long page) and back, it
     // must not take the focus again from where the user is.
     if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { if (!arrival.value) { arrival.value = true; runCatching { playFocus.requestFocus() } } }
-    Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 8.dp)) {
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Button(onClick = onPlay, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f).focusRequester(playFocus)) {
             Icon(Icons.Default.PlayArrow, null)
             Text(if (resumeMs != null) "Reprendre à ${formatTime(resumeMs)}" else if (seen) "Revoir" else "Lire")
@@ -278,6 +282,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
                 DownloadButton(dl) {
                     DownloadRequest(DownloadKind.MOVIE, info.streamId, info.name, info.containerExtension, image = info.posterUrl)
                 }
+                io.tv2026.android.ui.common.OnTvButton { PlayRequest(PlayKind.MOVIE, info.streamId, info.containerExtension, info.name, image = info.posterUrl) }
             }
             if (dl?.status == DownloadStatus.COMPLETED) Meta(listOf("Lecture depuis le fichier téléchargé, sans connexion."))
         }
@@ -417,6 +422,7 @@ private fun SeriesBody(
                     )
                 }
                 Meta(listOf(ep.title, if (left > 1) "$left épisodes restants" else "Dernier épisode"))
+                io.tv2026.android.ui.common.OnTvButton { info.playRequest(ep) }
             }
         }
     }

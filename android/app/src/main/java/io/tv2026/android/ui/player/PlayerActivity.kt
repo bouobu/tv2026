@@ -255,7 +255,9 @@ class PlayerActivity : ComponentActivity() {
                     .putExtra(X_TITLE, req.title)
                     .putExtra(X_SUBTITLE, req.subtitle)
                     .putExtra(X_PARENT, req.parentId ?: -1L)
-                    .putExtra(X_IMAGE, req.image),
+                    .putExtra(X_IMAGE, req.image)
+                    // From another device (Sur la TV): started by the app, not a screen.
+                    .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
             )
         }
 

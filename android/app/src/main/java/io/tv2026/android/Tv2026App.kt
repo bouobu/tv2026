@@ -15,6 +15,19 @@ class Tv2026App : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.downloads.start()
+        // Sur la TV: another device of the household asks this one to play something.
+        container.sync.onCommand = { from, body ->
+            val req = container.sync.requestFrom(body)
+            if (req == null) {
+                "Ce titre n'est pas disponible sur cet appareil (fournisseur absent)."
+            } else {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    io.tv2026.android.ui.player.PlayerActivity.start(this@Tv2026App, req)
+                    android.widget.Toast.makeText(this@Tv2026App, "Envoyé par ${from.name}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                null
+            }
+        }
         // Sync with the household's devices while one of the app's screens is visible.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0

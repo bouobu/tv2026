@@ -1,0 +1,42 @@
+package io.tv2026.android.core.sync
+
+import io.tv2026.android.core.data.ProviderIds
+import io.tv2026.android.core.player.PlayKind
+import io.tv2026.android.core.player.PlayRequest
+import kotlinx.serialization.Serializable
+
+/**
+ * "Sur la TV": what to play, as the other device can find it (provider identity + the
+ * provider's id, see MediaKeys), with what the player shows.
+ */
+@Serializable
+data class RemotePlay(
+    val kind: String,
+    val provider: String,
+    val remote: Long,
+    val ext: String,
+    val title: String,
+    val sub: String? = null,
+    val parent: String? = null,
+    val image: String? = null,
+) {
+    companion object {
+        fun of(req: PlayRequest, ids: Identities): RemotePlay? {
+            val provider = ids.identity(ProviderIds.provider(req.id)) ?: return null
+            val parent = req.parentId?.let { MediaKeys.ofParent(it, ids) ?: return null }
+            return RemotePlay(req.kind.name, provider, ProviderIds.remote(req.id), req.ext, req.title, req.subtitle, parent, req.image)
+        }
+
+        fun encode(p: RemotePlay) = SyncJson.encodeToString(serializer(), p)
+
+        /** null: unreadable, or its provider isn't set up on this device. */
+        fun request(body: String, ids: Identities): PlayRequest? {
+            val p = runCatching { SyncJson.decodeFromString(serializer(), body) }.getOrNull() ?: return null
+            val kind = runCatching { PlayKind.valueOf(p.kind) }.getOrNull() ?: return null
+            if (!ProviderIds.fits(p.remote)) return null
+            val provider = ids.idOf(p.provider) ?: return null
+            val parent = p.parent?.let { MediaKeys.parseParent(it, ids) ?: return null }
+            return PlayRequest(kind, ProviderIds.global(provider, p.remote), p.ext, p.title, p.sub, parent, p.image)
+        }
+    }
+}
