@@ -1,0 +1,131 @@
+package io.tv2026.android.core.sync
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * What one kind of synced fact looks like on this device. [snapshot]: everything there is,
+ * by key, its value in a stable form (the same value gives the same text) and, when known,
+ * when it last changed. [apply]: makes the device match a record from elsewhere (null value:
+ * remove); false when it can't yet (its provider isn't set up).
+ */
+interface SyncSource {
+    val type: String
+    suspend fun snapshot(): Map<String, Local>
+    suspend fun apply(key: String, value: String?): Boolean
+
+    data class Local(val value: String, val updatedAt: Long? = null)
+}
+
+/**
+ * Turns local changes into records ([scan]) and records from other devices into local
+ * changes ([merge]). The device's tables stay the truth: a scan compares them with the
+ * records held, so no write anywhere in the app has to know about sync.
+ */
+class SyncEngine(
+    private val dao: SyncDao,
+    private val sources: List<SyncSource>,
+    private val deviceId: () -> String,
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Encrypts the values kept of [SENSITIVE] types (passwords, TMDB key) in the database. */
+    private val box: ValueBox = ValueBox.NONE,
+) {
+    private val lock = Mutex()
+
+    /** How values are kept in sync_records. */
+    interface ValueBox {
+        fun seal(plain: String): String
+        fun open(sealed: String): String?
+
+        companion object {
+            val NONE = object : ValueBox {
+                override fun seal(plain: String) = plain
+                override fun open(sealed: String) = sealed
+            }
+        }
+    }
+
+    private fun stored(r: SyncRecord) = if (r.type in SENSITIVE && r.value != null) r.copy(value = box.seal(r.value)) else r
+
+    private fun SyncRecordEntity.plain(): SyncRecord {
+        val r = record()
+        return if (type in SENSITIVE && value != null) r.copy(value = box.open(value)) else r
+    }
+
+    private suspend fun put(r: SyncRecord, pending: Boolean = false) = dao.put(stored(r), pending)
+
+    /** Records for what changed here since the last scan. True if there were any. */
+    suspend fun scan(): Boolean = lock.withLock {
+        var changed = false
+        for (s in sources) {
+            val local = s.snapshot()
+            val held = dao.all(s.type).associate { it.key to it.plain().let { r -> HeldRow(r.value, r.updatedAt, it.pending) } }
+            for ((key, l) in local) {
+                val h = held[key]
+                if (h != null && h.value == l.value) continue
+                // After what is held, even if the clock says otherwise: this change is newer.
+                val at = maxOf(l.updatedAt ?: now(), (h?.updatedAt ?: 0) + 1)
+                put(SyncRecord(s.type, key, l.value, at, deviceId()))
+                changed = true
+            }
+            for ((key, h) in held) {
+                if (h.value == null || h.pending || key in local) continue
+                put(SyncRecord(s.type, key, null, maxOf(now(), h.updatedAt + 1), deviceId()))
+                changed = true
+            }
+        }
+        changed
+    }
+
+    /** Takes records from another device: the newer ones are applied here. */
+    suspend fun merge(records: List<SyncRecord>): Boolean = lock.withLock {
+        val byType = sources.associateBy { it.type }
+        var changed = false
+        var providers = false
+        // Providers first: progress refers to them.
+        for (r in records.sortedBy { ORDER.indexOf(it.type).let { i -> if (i < 0) ORDER.size else i } }) {
+            val source = byType[r.type] ?: continue
+            val held = dao.get(r.type, r.key)
+            if (held != null && !r.newerThan(held.record())) continue
+            val ok = runCatching { source.apply(r.key, r.value) }.getOrDefault(false)
+            put(r, pending = !ok)
+            changed = true
+            if (r.type == SyncTypes.PROVIDER) providers = true
+        }
+        // A provider set up: what was waiting for it can go in now.
+        if (providers) retry()
+        changed
+    }
+
+    /** Tries again the records that couldn't be applied (a provider was added since). */
+    suspend fun retryPending() = lock.withLock { retry() }
+
+    private suspend fun retry() {
+        val byType = sources.associateBy { it.type }
+        for (row in dao.pending()) {
+            val p = row.plain()
+            val source = byType[p.type] ?: continue
+            if (runCatching { source.apply(p.key, p.value) }.getOrDefault(false)) dao.applied(p.type, p.key)
+        }
+    }
+
+    suspend fun since(seq: Long, limit: Int = PAGE): Pair<List<SyncRecord>, Long> {
+        val rows = dao.since(seq, limit)
+        return rows.map { it.plain() } to (rows.lastOrNull()?.seq ?: seq)
+    }
+
+    private class HeldRow(val value: String?, val updatedAt: Long, val pending: Boolean)
+
+    companion object {
+        const val PAGE = 500
+        val SENSITIVE = setOf(SyncTypes.PROVIDER, SyncTypes.SETTING)
+        val ORDER = listOf(SyncTypes.PROVIDER, SyncTypes.SETTING, SyncTypes.PROGRESS, SyncTypes.WATCHED)
+    }
+}
+
+object SyncTypes {
+    const val PROVIDER = "provider"
+    const val SETTING = "setting"
+    const val PROGRESS = "progress"
+    const val WATCHED = "watched"
+}

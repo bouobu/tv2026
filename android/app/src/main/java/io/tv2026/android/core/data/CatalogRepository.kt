@@ -108,6 +108,37 @@ class CatalogRepository(
         if (_providers.value.size > 1) withContext(Dispatchers.Default) { regroup(force = true) }
     }
 
+    // ---- providers received from another device of the household (see core/sync)
+
+    /**
+     * Sets up or updates the provider with this [identity] as another device has it (no login
+     * check: done there). True when it is new here: its catalogue is to be fetched.
+     */
+    suspend fun applySyncedProvider(identity: String, name: String, baseUrl: String, username: String, password: String): Boolean {
+        val existing = providerStore.idOf(identity)
+        val id = existing ?: providerStore.newId()
+        providerStore.save(id, name, XtreamCredentials(baseUrl, username, password))
+        providerStore.setIdentity(id, identity)
+        changed()
+        if (existing == null && _providers.value.size > 1) withContext(Dispatchers.Default) { regroup(force = true) }
+        return existing == null
+    }
+
+    suspend fun removeSyncedProvider(identity: String) {
+        providerStore.idOf(identity)?.let { removeProvider(it) }
+    }
+
+    /** [identity] null: none chosen. False when that provider isn't set up here. */
+    suspend fun applySyncedMain(identity: String?): Boolean {
+        if (identity == null) {
+            if (providerStore.chosenMain() != null) { providerStore.clearMain(); changed() }
+            return true
+        }
+        val id = providerStore.idOf(identity) ?: return false
+        if (providerStore.chosenMain() != id) setMainProvider(id)
+        return true
+    }
+
     suspend fun testConnection(provider: Int): AccountInfo =
         client(provider).getAccountInfo().also { providerStore.setExpiry(provider, it.expiresAt); changed() }
 

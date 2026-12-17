@@ -147,6 +147,7 @@ fun SettingsScreen() {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
 
         ProvidersCard(vm, busy)
+        HouseholdCard()
 
         if (state.busy != null || state.message != null || state.error != null) {
             Card(Modifier.fillMaxWidth()) {
@@ -413,7 +414,7 @@ private fun DisplaySettingsCard() {
 }
 
 /** "il y a 3 h", "il y a 2 j"… */
-private fun sinceLabel(at: Long): String {
+internal fun sinceLabel(at: Long): String {
     val min = ((System.currentTimeMillis() - at) / 60_000).coerceAtLeast(0)
     return when {
         min < 1 -> "à l'instant"

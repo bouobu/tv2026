@@ -100,7 +100,7 @@ class ProviderStore(private val context: Context) {
 
     fun remove(id: Int) {
         prefs(id).edit().clear().apply()
-        meta.edit().putString(K_IDS, (ids() - id).joinToString(",")).remove(name(id)).remove(expiry(id)).apply()
+        meta.edit().putString(K_IDS, (ids() - id).joinToString(",")).remove(name(id)).remove(expiry(id)).remove(ident(id)).apply()
     }
 
     /** Remembers the subscription end the provider reported ([epochSecs] null: unlimited). */
@@ -110,19 +110,57 @@ class ProviderStore(private val context: Context) {
 
     fun setMain(id: Int) { meta.edit().putInt(K_MAIN, id).apply() }
 
+    /** The provider chosen as main by the user (null: none chosen, the first one is). */
+    fun chosenMain(): Int? = meta.getInt(K_MAIN, -1).takeIf { it >= 0 && it in ids() && credentials(it) != null }
+
+    fun clearMain() { meta.edit().remove(K_MAIN).apply() }
+
+    /**
+     * Same on every device of the household for the same account (see [identityOf]), kept when
+     * the provider is edited: synced progress and "Vu" refer to it, the local [id] differs from
+     * device to device.
+     */
+    fun identity(id: Int): String? {
+        meta.getString(ident(id), null)?.let { return it }
+        val p = prefs(id)
+        val base = p.getString(K_BASE_URL, null) ?: return null
+        val user = p.getString(K_USERNAME, null) ?: return null
+        return identityOf(base, user).also { meta.edit().putString(ident(id), it).apply() }
+    }
+
+    fun setIdentity(id: Int, identity: String) { meta.edit().putString(ident(id), identity).apply() }
+
+    /** The local provider with this [identity], if set up here. */
+    fun idOf(identity: String): Int? = ids().firstOrNull { credentials(it) != null && identity(it) == identity }
+
     private fun name(id: Int) = "name_$id"
     private fun expiry(id: Int) = "expires_$id"
+    private fun ident(id: Int) = "ident_$id"
 
-    private companion object {
-        const val META = "providers"
-        const val LEGACY = "credentials"
-        const val K_IDS = "ids"
-        const val K_NEXT = "next"
-        const val K_MAIN = "main"
-        const val K_BASE_URL = "baseUrl"
-        const val K_USERNAME = "username"
-        const val K_PASSWORD = "passwordEnc"
-        const val KEY_ALIAS = "tv2026.credentials"
-        const val DEFAULT_NAME = "Fournisseur"
+    companion object {
+        /**
+         * An account's identity: its server and user name, so the same account set up by hand
+         * on two devices is recognised as one. Not reversible (a hash).
+         */
+        fun identityOf(baseUrl: String, username: String): String {
+            val uri = runCatching { java.net.URI(baseUrl.trim()) }.getOrNull()
+            val scheme = uri?.scheme?.lowercase() ?: "http"
+            val host = uri?.host?.lowercase() ?: baseUrl.trim().lowercase()
+            val port = uri?.port?.takeIf { it > 0 && !(scheme == "http" && it == 80) && !(scheme == "https" && it == 443) }
+            val key = "$scheme://$host${port?.let { ":$it" }.orEmpty()}|${username.trim()}"
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            return digest.take(12).joinToString("") { "%02x".format(it) }
+        }
+
+        private const val META = "providers"
+        private const val LEGACY = "credentials"
+        private const val K_IDS = "ids"
+        private const val K_NEXT = "next"
+        private const val K_MAIN = "main"
+        private const val K_BASE_URL = "baseUrl"
+        private const val K_USERNAME = "username"
+        private const val K_PASSWORD = "passwordEnc"
+        private const val KEY_ALIAS = "tv2026.credentials"
+        private const val DEFAULT_NAME = "Fournisseur"
     }
 }

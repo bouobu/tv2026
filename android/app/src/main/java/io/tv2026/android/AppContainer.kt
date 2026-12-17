@@ -75,6 +75,11 @@ class AppContainer(context: Context) {
         },
     )
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
+    /** The household's devices kept in step (Réglages › Appareils de la maison). */
+    val sync = io.tv2026.android.core.sync.SyncManager(
+        context, appScope, database, io.tv2026.android.core.sync.SyncPrefs(context),
+        catalog, providerStore, settings, tmdbKey, updater = { updater },
+    )
 
     /** Downloads land in app-specific storage (no permission; removed with the app). */
     val downloadRoot: File =

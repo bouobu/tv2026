@@ -62,3 +62,15 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         )
     }
 }
+
+/** Devices of the household: what is synced (core/sync). */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sync_records` (`type` TEXT NOT NULL, `key` TEXT NOT NULL, `value` TEXT, " +
+                "`updated_at` INTEGER NOT NULL, `origin` TEXT NOT NULL, `seq` INTEGER NOT NULL, " +
+                "`pending` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`type`, `key`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_records_seq` ON `sync_records` (`seq`)")
+    }
+}

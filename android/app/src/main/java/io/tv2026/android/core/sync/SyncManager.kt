@@ -1,0 +1,316 @@
+package io.tv2026.android.core.sync
+
+import android.content.Context
+import android.util.Log
+import androidx.room.InvalidationTracker
+import io.tv2026.android.core.data.CatalogRepository
+import io.tv2026.android.core.data.CatalogUpdater
+import io.tv2026.android.core.db.AppDatabase
+import io.tv2026.android.core.security.ProviderStore
+import io.tv2026.android.core.security.TmdbKeyStore
+import io.tv2026.android.core.settings.AppSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.SecureRandom
+
+/** The code this device shows, until [expiresAt]. */
+data class PairingUi(val code: String, val expiresAt: Long)
+
+/**
+ * The household's devices kept in step over the home Wi-Fi, while the app is open
+ * ([foreground]): providers, progress, "Vu", settings (see the sources). No server outside the
+ * home, no account.
+ *
+ * Light by design: nothing is polled. A change here (a position saved, a "Vu", a provider…) is
+ * sent a few seconds later — at most once a minute for positions, saved often during playback;
+ * a device that appears is synced with at once; and every [CHECK_MS] a check with each device
+ * catches what a missed message left behind. Only what changed goes over the network; work is
+ * off the main thread.
+ */
+class SyncManager(
+    context: Context,
+    private val scope: CoroutineScope,
+    database: AppDatabase,
+    val prefs: SyncPrefs,
+    private val catalog: CatalogRepository,
+    private val providerStore: ProviderStore,
+    private val settings: AppSettings,
+    private val tmdbKey: TmdbKeyStore,
+    private val updater: () -> CatalogUpdater,
+) {
+    private val dao = database.syncDao()
+    private val ids = object : Identities {
+        override fun identity(provider: Int) = providerStore.identity(provider)
+        override fun idOf(identity: String) = providerStore.idOf(identity)
+    }
+    private var newProvider: Job? = null
+
+    val engine = SyncEngine(
+        dao,
+        listOf(
+            ProviderSource(
+                list = {
+                    providerStore.list().mapNotNull { p ->
+                        val c = providerStore.credentials(p.id) ?: return@mapNotNull null
+                        val identity = providerStore.identity(p.id) ?: return@mapNotNull null
+                        ProviderSource.Account(p.name, c.baseUrl, c.username, c.password, identity)
+                    }
+                },
+                save = { identity, a ->
+                    if (catalog.applySyncedProvider(identity, a.name, a.baseUrl, a.username, a.password)) {
+                        // Its catalogue: once, after all the records of this exchange.
+                        newProvider?.cancel()
+                        newProvider = scope.launch { delay(2_000); runCatching { updater().updateAll() } }
+                    }
+                },
+                remove = { catalog.removeSyncedProvider(it) },
+            ),
+            SettingSource(read = ::readSettings, write = ::writeSetting),
+            ProgressSource(dao, database.progressDao(), ids),
+            WatchedSource(dao, database.progressDao(), ids),
+        ),
+        deviceId = { prefs.device.id },
+        box = prefs.valueBox(),
+    )
+
+    val node = SyncNode(
+        prefs, engine,
+        onMerged = { scope.launch { delay(2_000); syncAll() } },
+        onPaired = { dev ->
+            _pairing.value = null
+            _messages.tryEmit("${dev.name} ajouté")
+            announce()
+        },
+        onCommand = { from, body -> onCommand?.invoke(from, body) ?: "Non pris en charge" },
+    )
+
+    /** Set by the UI layer: plays what another device sends (Sur la TV). */
+    @Volatile var onCommand: (suspend (DeviceInfo, String) -> String?)? = null
+
+    private val discovery = Discovery(context, scope, ::found)
+    private val random = SecureRandom()
+
+    private val _pairing = MutableStateFlow<PairingUi?>(null)
+    val pairing: StateFlow<PairingUi?> = _pairing.asStateFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _lastSync = MutableStateFlow<Long?>(null)
+    val lastSync: StateFlow<Long?> = _lastSync.asStateFlow()
+    /** Devices showing a code, to join with. */
+    private val pairingHosts = MutableStateFlow<Map<String, Found>>(emptyMap())
+    /** Devices of the household seen on the network since the app opened. */
+    private val _online = MutableStateFlow<Set<String>>(emptySet())
+    val online: StateFlow<Set<String>> = _online.asStateFlow()
+
+    private val syncLock = Mutex()
+    @Volatile private var foreground = false
+    @Volatile private var serving = false
+    private var loop: Job? = null
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var dueAt = Long.MAX_VALUE
+    @Volatile private var lastScanAt = 0L
+
+    init {
+        // Local changes: positions and "Vu" (Room), providers and settings (their flows).
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("progress", "watched")) {
+            override fun onInvalidated(tables: Set<String>) = requestScan(slow = true)
+        })
+        scope.launch {
+            merge(catalog.providers.drop(1), settings.frenchOnly.drop(1), tmdbKey.changes.drop(1)).collect { requestScan(slow = false) }
+        }
+    }
+
+    private fun readSettings(): Map<String, String> = buildMap {
+        if (settings.frenchOnly.value) put("frenchOnly", "1")
+        tmdbKey.get()?.let { put("tmdbKey", it) }
+        providerStore.chosenMain()?.let { providerStore.identity(it) }?.let { put("main", it) }
+    }
+
+    private suspend fun writeSetting(key: String, value: String?): Boolean = when (key) {
+        "frenchOnly" -> { settings.setFrenchOnly(value == "1"); true }
+        "tmdbKey" -> { if (value == null) tmdbKey.clear() else if (tmdbKey.get() != value) tmdbKey.set(value); true }
+        "main" -> catalog.applySyncedMain(value)
+        else -> true
+    }
+
+    /** A local change: sent a few seconds later; positions ([slow]) at most once a minute. */
+    private fun requestScan(slow: Boolean) {
+        if (prefs.household() == null) return
+        val now = System.currentTimeMillis()
+        val at = maxOf(now + DEBOUNCE_MS, if (slow) lastScanAt + SLOW_MS else 0)
+        if (at < dueAt) { dueAt = at; wake.trySend(Unit) }
+    }
+
+    /** The app is on screen (true) or left (false): sync runs only meanwhile. */
+    fun foreground(on: Boolean) {
+        if (on == foreground) return
+        foreground = on
+        if (on) {
+            scope.launch(Dispatchers.IO) {
+                announce()
+                if (prefs.household() != null) { scanAndSend(); syncAll() }
+            }
+            loop = scope.launch(Dispatchers.IO) {
+                var nextCheck = System.currentTimeMillis() + CHECK_MS
+                while (isActive) {
+                    val now = System.currentTimeMillis()
+                    withTimeoutOrNull(minOf(dueAt, nextCheck) - now) { wake.receive() }
+                    val t = System.currentTimeMillis()
+                    if (t >= dueAt) { dueAt = Long.MAX_VALUE; scanAndSend() }
+                    if (t >= nextCheck) { nextCheck = t + CHECK_MS; syncAll() }
+                }
+            }
+        } else {
+            loop?.cancel()
+            scope.launch(Dispatchers.IO) {
+                // What is not sent yet goes now.
+                if (prefs.household() != null) scanAndSend()
+                if (!foreground) quiet()
+            }
+        }
+    }
+
+    /** Server and announcement while the app is open and there's a household (or a code shown). */
+    private fun announce() {
+        val h = prefs.household()
+        val pairing = _pairing.value != null
+        if (!foreground || (h == null && !pairing)) { quiet(); return }
+        if (!serving) { node.serve(scope, SyncNode.DEFAULT_PORT); serving = true }
+        discovery.advertise(prefs.device.id, node.port, h?.tag.orEmpty(), pairing)
+        if (h != null) discovery.startSearch()
+    }
+
+    private fun quiet() {
+        discovery.unadvertise()
+        discovery.stopSearch()
+        if (serving) { node.stop(); serving = false }
+        _online.value = emptySet()
+    }
+
+    private fun found(f: Found) {
+        if (f.deviceId == prefs.device.id) return
+        if (f.pairing) pairingHosts.value = pairingHosts.value + (f.deviceId to f)
+        val h = prefs.household() ?: return
+        if (f.tag == h.tag) scope.launch(Dispatchers.IO) { syncWithPeer(f.host, f.port) }
+    }
+
+    private suspend fun scanAndSend() {
+        lastScanAt = System.currentTimeMillis()
+        val changed = runCatching { engine.scan() }.onFailure { Log.w(TAG, "scan: ${it::class.simpleName}") }.getOrDefault(false)
+        if (changed) syncAll()
+    }
+
+    /** Both ways with every known device; true if at least one answered. */
+    suspend fun syncAll(): Boolean = syncLock.withLock {
+        if (prefs.household() == null) return false
+        var any = false
+        for (p in prefs.peers.value) {
+            if (p.host.isEmpty() || p.port <= 0) continue
+            if (syncWithPeerLocked(p.host, p.port)) any = true
+        }
+        any
+    }
+
+    private suspend fun syncWithPeer(host: String, port: Int) = syncLock.withLock { syncWithPeerLocked(host, port) }
+
+    private suspend fun syncWithPeerLocked(host: String, port: Int): Boolean =
+        runCatching { node.syncWith(host, port) }
+            .onSuccess { dev -> _online.value = _online.value + dev.id; _lastSync.value = System.currentTimeMillis() }
+            .onFailure { e ->
+                Log.i(TAG, "sync with a device failed: ${e::class.simpleName}")
+                prefs.peers.value.firstOrNull { it.host == host && it.port == port }?.let { _online.value = _online.value - it.id }
+            }
+            .isSuccess
+
+    /** "Synchroniser maintenant": changes here first, then every device. */
+    suspend fun syncNow(): Boolean {
+        lastScanAt = System.currentTimeMillis()
+        runCatching { engine.scan() }
+        return syncAll()
+    }
+
+    /** Shows a code for 5 minutes: a device typing it joins this one's household. */
+    fun startPairing(): PairingUi {
+        val code = "%06d".format(random.nextInt(1_000_000))
+        val host = node.startPairing(code, PAIRING_MS)
+        return PairingUi(code, host.expiresAt).also {
+            _pairing.value = it
+            scope.launch(Dispatchers.IO) {
+                announce()
+                delay(PAIRING_MS)
+                if (_pairing.value == it) cancelPairing()
+            }
+        }
+    }
+
+    fun cancelPairing() {
+        node.pairing = null
+        _pairing.value = null
+        scope.launch(Dispatchers.IO) { announce() }
+    }
+
+    /**
+     * Joins the household of the device showing [code]. Returns its name; throws with a
+     * message for the user.
+     */
+    suspend fun join(code: String): String {
+        if (!foreground) throw SyncException("Ouvrez l'application pour associer un appareil")
+        discovery.startSearch()
+        var hosts = pairingHosts.value.values.filter { it.pairing }.map { it.host to it.port }
+        if (hosts.isEmpty()) {
+            withTimeoutOrNull(6_000) { while (pairingHosts.value.isEmpty()) delay(250) }
+            hosts = pairingHosts.value.values.map { it.host to it.port }
+        }
+        hosts = hosts + listOfNotNull(prefs.debugPeer())
+        if (hosts.isEmpty()) throw SyncException("Aucun appareil trouvé. Sur l'autre appareil : Réglages › Appareils de la maison › Ajouter un appareil (même Wi-Fi).")
+        var error: Exception? = null
+        for ((host, port) in hosts) {
+            try {
+                // Its own server first: the other device tells it where to reach it back.
+                if (!serving) { node.serve(scope, SyncNode.DEFAULT_PORT); serving = true }
+                val dev = node.pair(host, port, code.trim())
+                pairingHosts.value = emptyMap()
+                announce()
+                scope.launch(Dispatchers.IO) { scanAndSend(); syncAll() }
+                return dev.name
+            } catch (e: Exception) {
+                error = e
+            }
+        }
+        throw (error as? SyncException) ?: SyncException("Appareil injoignable")
+    }
+
+    /** Leaves the household; this device keeps its data, the others forget nothing either. */
+    suspend fun leave() {
+        prefs.leave()
+        runCatching { dao.clear() }
+        quiet()
+        announce()
+    }
+
+    fun forget(peerId: String) = prefs.forget(peerId)
+
+    private companion object {
+        const val TAG = "tv2026.sync"
+        const val DEBOUNCE_MS = 3_000L
+        const val SLOW_MS = 60_000L
+        const val CHECK_MS = 5 * 60_000L
+        const val PAIRING_MS = 5 * 60_000L
+    }
+}

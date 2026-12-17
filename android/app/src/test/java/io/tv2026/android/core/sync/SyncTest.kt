@@ -1,0 +1,208 @@
+package io.tv2026.android.core.sync
+
+import io.tv2026.android.core.db.MediaKind
+import io.tv2026.android.core.db.ProgressEntity
+import io.tv2026.android.core.db.WatchedEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** In-memory sync_records. */
+private class FakeSyncDao : SyncDao() {
+    val rows = linkedMapOf<Pair<String, String>, SyncRecordEntity>()
+    val progress = linkedMapOf<Pair<MediaKind, Long>, ProgressEntity>()
+    val watched = linkedMapOf<Pair<MediaKind, Long>, WatchedEntity>()
+    override suspend fun all(type: String) = rows.values.filter { it.type == type }
+    override suspend fun get(type: String, key: String) = rows[type to key]
+    override suspend fun since(since: Long, limit: Int) = rows.values.filter { it.seq > since }.sortedBy { it.seq }.take(limit)
+    override suspend fun pending() = rows.values.filter { it.pending }
+    override suspend fun maxSeq() = rows.values.maxOfOrNull { it.seq } ?: 0
+    override suspend fun upsert(row: SyncRecordEntity) { rows[row.type to row.key] = row }
+    override suspend fun put(r: SyncRecord, pending: Boolean) {
+        upsert(SyncRecordEntity(r.type, r.key, r.value, r.updatedAt, r.origin, maxSeq() + 1, pending))
+    }
+    override suspend fun applied(type: String, key: String) { rows[type to key]?.let { rows[type to key] = it.copy(pending = false) } }
+    override suspend fun clear() = rows.clear()
+    override suspend fun allProgress() = progress.values.toList()
+    override suspend fun allWatched() = watched.values.toList()
+    override suspend fun deleteWatched(kind: MediaKind, id: Long) { watched.remove(kind to id) }
+}
+
+/** A key/value store standing for one kind of local data. */
+private class MapSource(override val type: String) : SyncSource {
+    val data = linkedMapOf<String, String>()
+    /** Keys that can't be applied yet (their provider is missing). */
+    val blocked = mutableSetOf<String>()
+    override suspend fun snapshot() = data.mapValues { SyncSource.Local(it.value) }
+    override suspend fun apply(key: String, value: String?): Boolean {
+        if (key in blocked) return false
+        if (value == null) data.remove(key) else data[key] = value
+        return true
+    }
+}
+
+private class Device(val name: String, var clock: Long = 1000) {
+    val dao = FakeSyncDao()
+    val providers = MapSource(SyncTypes.PROVIDER)
+    val progress = MapSource(SyncTypes.PROGRESS)
+    val box = object : SyncEngine.ValueBox {
+        override fun seal(plain: String) = "sealed:" + plain.reversed()
+        override fun open(sealed: String) = sealed.removePrefix("sealed:").reversed()
+    }
+    val engine = SyncEngine(dao, listOf(providers, progress), { name }, { clock++ }, box)
+    val store = MemStore(DeviceInfo(name, name))
+}
+
+private class MemStore(override val device: DeviceInfo) : NodeStore {
+    var h: Household? = null
+    val cursors = mutableMapOf<String, Long>()
+    val seenPeers = mutableMapOf<String, Pair<String, Int>>()
+    override fun household() = h
+    override fun join(h: Household) { this.h = h }
+    override fun epoch() = "e-" + device.id
+    override fun cursor(peer: String, epoch: String) = cursors["$peer/$epoch"] ?: 0
+    override fun setCursor(peer: String, epoch: String, seq: Long) { cursors["$peer/$epoch"] = seq }
+    override fun seen(peer: DeviceInfo, host: String, port: Int) { seenPeers[peer.id] = host to port }
+}
+
+class SyncTest {
+    private suspend fun exchange(a: Device, b: Device) {
+        // What a node does on the wire, without it: b pulls a's records.
+        b.engine.merge(a.engine.since(0).first)
+    }
+
+    @Test fun scan_thenMerge_copiesAndRemoves() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["M|p|1"] = "10"
+        assertTrue(a.engine.scan())
+        assertFalse("nothing new", a.engine.scan())
+        exchange(a, b)
+        assertEquals("10", b.progress.data["M|p|1"])
+        assertFalse("applied values aren't sent back as changes", b.engine.scan())
+
+        a.progress.data.remove("M|p|1")
+        assertTrue(a.engine.scan())
+        exchange(a, b)
+        assertNull(b.progress.data["M|p|1"])
+    }
+
+    @Test fun latestChangeWins_bothWays() = runBlocking {
+        val a = Device("a", clock = 1000); val b = Device("b", clock = 5000)
+        a.progress.data["k"] = "from a"
+        a.engine.scan()
+        b.progress.data["k"] = "from b"
+        b.engine.scan()
+        exchange(a, b); exchange(b, a)
+        assertEquals("from b", a.progress.data["k"])
+        assertEquals("from b", b.progress.data["k"])
+    }
+
+    @Test fun missingProvider_waits_thenApplied_andNotRemovedMeanwhile() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["M|p|1"] = "10"
+        a.engine.scan()
+        b.progress.blocked += "M|p|1"
+        exchange(a, b)
+        assertNull(b.progress.data["M|p|1"])
+        assertFalse("a waiting record isn't taken as removed here", b.engine.scan())
+        b.progress.blocked.clear()
+        b.engine.retryPending()
+        assertEquals("10", b.progress.data["M|p|1"])
+    }
+
+    @Test fun passwordsAreStoredSealed() = runBlocking {
+        val a = Device("a")
+        a.providers.data["id1"] = "secret"
+        a.engine.scan()
+        assertEquals("sealed:terces", a.dao.rows[SyncTypes.PROVIDER to "id1"]!!.value)
+        assertEquals("secret", a.engine.since(0).first.single().value)
+        assertFalse(a.engine.scan())
+    }
+
+    @Test fun progressSource_roundTrip_isStable() = runBlocking {
+        val ids = object : Identities {
+            override fun identity(provider: Int) = if (provider == 0) "acc0" else null
+            override fun idOf(identity: String) = if (identity == "acc0") 0 else null
+        }
+        val dao = FakeSyncDao()
+        val written = mutableListOf<ProgressEntity>()
+        val row = ProgressEntity(MediaKind.EPISODE, 42, 1000, 2000, "Série", 77, "mkv", "S1 É2", 7, "img", false)
+        dao.progress[row.kind to row.mediaId] = row
+        val source = ProgressSource(dao, FakeProgressDao(written), ids)
+        val snap = source.snapshot()
+        assertEquals(setOf("E|acc0|42"), snap.keys)
+        assertTrue(source.apply("E|acc0|42", snap.values.single().value))
+        assertEquals(row, written.single())
+        assertFalse("unknown provider", source.apply("E|other|42", snap.values.single().value))
+    }
+
+    @Test fun pake_sameCode_agrees_otherCode_doesNot() {
+        val s = Pake.Session("123456", client = false)
+        val c = Pake.Session("123456", client = true)
+        val ks = s.keys(c.message)!!; val kc = c.keys(s.message)!!
+        assertTrue(ks.clientConfirm().contentEquals(kc.clientConfirm()))
+        assertTrue(ks.enc.contentEquals(kc.enc))
+        val wrong = Pake.Session("654321", client = true)
+        assertFalse(s.keys(wrong.message)!!.clientConfirm().contentEquals(wrong.keys(s.message)!!.clientConfirm()))
+        assertNull("not a group element", s.keys(ByteArray(256)))
+    }
+
+    @Test fun nodes_pairThenSyncBothWays_overSockets() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val a = Device("box"); val b = Device("phone")
+        var paired: DeviceInfo? = null
+        val nodeA = SyncNode(a.store, a.engine, onPaired = { paired = it })
+        val nodeB = SyncNode(b.store, b.engine)
+        try {
+            val port = nodeA.serve(scope, 0)
+            nodeA.startPairing("111111", 60_000)
+            try { nodeB.pair("127.0.0.1", port, "222222"); fail() } catch (e: SyncException) { assertEquals("Code incorrect", e.message) }
+            assertNull(b.store.h)
+            assertEquals("box", nodeB.pair("127.0.0.1", port, "111111").id)
+            assertEquals("phone", paired?.id)
+            assertNotNull(a.store.h)
+            assertTrue(a.store.h!!.key.contentEquals(b.store.h!!.key))
+
+            a.providers.data["acc"] = "password"
+            a.progress.data["M|acc|1"] = "a's film"
+            a.engine.scan()
+            b.progress.data["M|acc|2"] = "b's film"
+            b.engine.scan()
+            nodeB.syncWith("127.0.0.1", port)
+            assertEquals("password", b.providers.data["acc"])
+            assertEquals("a's film", b.progress.data["M|acc|1"])
+            assertEquals("b's film", a.progress.data["M|acc|2"])
+
+            // Again: nothing to move; a device of another household is refused.
+            assertFalse(b.engine.scan())
+            nodeB.syncWith("127.0.0.1", port)
+            val c = Device("other")
+            c.store.h = Household.create()
+            try { SyncNode(c.store, c.engine).syncWith("127.0.0.1", port); fail() } catch (_: SyncException) { }
+        } finally {
+            nodeA.stop(); scope.cancel()
+        }
+    }
+}
+
+private class FakeProgressDao(val written: MutableList<ProgressEntity>) : io.tv2026.android.core.db.ProgressDao() {
+    override suspend fun get(kind: MediaKind, id: Long) = null
+    override fun observe(kind: MediaKind, id: Long) = throw UnsupportedOperationException()
+    override fun observeAll(kind: MediaKind) = throw UnsupportedOperationException()
+    override fun observeRecent(limit: Int) = throw UnsupportedOperationException()
+    override suspend fun upsert(row: ProgressEntity) { written += row }
+    override suspend fun delete(kind: MediaKind, id: Long) {}
+    override suspend fun upsertWatched(row: WatchedEntity) {}
+    override fun observeWatchedEpisodes(seriesId: Long) = throw UnsupportedOperationException()
+    override suspend fun deleteSeriesEpisodes(seriesId: Long) {}
+    override suspend fun deleteOlderEpisodes(seriesId: Long, before: Long) {}
+}

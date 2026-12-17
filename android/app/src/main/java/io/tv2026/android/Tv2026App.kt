@@ -15,6 +15,29 @@ class Tv2026App : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.downloads.start()
+        // Sync with the household's devices while one of the app's screens is visible.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            private var leave: kotlinx.coroutines.Job? = null
+            override fun onActivityStarted(a: android.app.Activity) {
+                started++
+                leave?.cancel()
+                container.sync.foreground(true)
+            }
+            override fun onActivityStopped(a: android.app.Activity) {
+                started--
+                // Not on a screen change (main screen → player): only when the app is left.
+                if (started == 0) leave = container.appScope.launch {
+                    kotlinx.coroutines.delay(3_000)
+                    if (started == 0) container.sync.foreground(false)
+                }
+            }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         container.appScope.launch {
             runCatching { container.catalog.regroupIfNeeded() }
                 .onFailure { android.util.Log.w("TV2026", "Version grouping failed: ${it::class.simpleName}") }

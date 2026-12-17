@@ -15,17 +15,22 @@ class TmdbKeyStore(context: Context) {
     private val crypto = KeystoreCrypto(KEY_ALIAS)
     private val _hasKey = MutableStateFlow(get() != null)
     val hasKey: StateFlow<Boolean> = _hasKey.asStateFlow()
+    private val _changes = MutableStateFlow(0)
+    /** Bumped on each change of the key (household sync). */
+    val changes: StateFlow<Int> = _changes.asStateFlow()
 
     fun get(): String? = prefs.getString(K_KEY, null)?.let { runCatching { crypto.decrypt(it) }.getOrNull() }
 
     fun set(key: String) {
         prefs.edit().putString(K_KEY, crypto.encrypt(key.trim())).apply()
         _hasKey.value = true
+        _changes.value++
     }
 
     fun clear() {
         prefs.edit().clear().apply()
         _hasKey.value = false
+        _changes.value++
     }
 
     private companion object {
