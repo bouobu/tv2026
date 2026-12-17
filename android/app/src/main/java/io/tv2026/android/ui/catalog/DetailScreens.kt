@@ -122,6 +122,13 @@ internal fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composa
     ) { padding -> content(Modifier.padding(padding)) }
 }
 
+/**
+ * Room under the last row (posters "Dans le même esprit"): the list can scroll it fully into
+ * view, with the focused poster's zoom and outline, instead of stopping at its bottom edge.
+ */
+private fun detailPadding(tv: Boolean) =
+    androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (tv) 64.dp else 32.dp)
+
 @Composable
 private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = false, arrival: androidx.compose.runtime.MutableState<Boolean>, download: @Composable () -> Unit) {
     // On TV the remote starts on "Lire": OK right away plays the film.
@@ -253,7 +260,10 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     // "Lire" takes the focus once per visit of the page (kept across a title opened from here).
     val arrival = rememberSaveable(info.streamId) { mutableStateOf(false) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+    // TV: scrolls only enough to show the focused element whole (the default puts it at a third
+    // of the height: the posters of the last row were cut at the bottom).
+    io.tv2026.android.ui.common.TvKeepFocusedVisible {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = detailPadding(tv),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // TV: the buttons sit beside the poster. Below it, focusing "Lire" made the list
         // scroll (TV pivot scrolling) and pushed the poster off the top of the screen.
@@ -300,6 +310,7 @@ private fun MovieBody(info: VodInfo, modifier: Modifier, onOpenActor: (ActorRef)
         }
         // Last: the page is about this film first.
         item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.VOD, info.streamId, info.tmdbId, onOpenTitle) }
+    }
     }
 }
 
@@ -409,7 +420,10 @@ private fun SeriesBody(
             }
         }
     }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+    // TV: scrolls only enough to show the focused element whole (the default puts it at a third
+    // of the height: the posters of the last row were cut at the bottom).
+    io.tv2026.android.ui.common.TvKeepFocusedVisible {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = detailPadding(tv),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -511,6 +525,7 @@ private fun SeriesBody(
         }
         // After the episodes: the page is about this series first.
         item(key = "related") { RelatedRow(io.tv2026.android.core.db.CatalogKind.SERIES, info.seriesId, null, onOpenTitle) }
+    }
     }
 }
 
