@@ -73,6 +73,11 @@ class AppContainer(context: Context) {
     val cast = CastRepository(database.castDao(), database.catalogDao(), tmdbKey, tmdbClient)
     /** New episodes of the series being followed: checked after each update. */
     val newEpisodes = io.tv2026.android.core.data.NewEpisodes(database.newEpisodesDao(), database.progressDao(), catalog::seriesInfo)
+    init {
+        // Unchanged series aren't asked again: only after an upgrade that reset them (see
+        // MIGRATION_12_13) does this ask the provider, so new episodes are right at once.
+        appScope.launch { runCatching { newEpisodes.check() } }
+    }
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = {

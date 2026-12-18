@@ -24,10 +24,13 @@ class NewEpisodesTest {
     private var episodes = 3
 
     private var twoCopies = false
+    /** Version labels of the two copies, and episodes the other copy has (null = same). */
+    private var labels = "" to ""
+    private var otherEpisodes: Int? = null
     /** Episode ids: 70n in the first copy, 80n in the other. */
     private fun ep(series: Long, n: Int) = Episode((if (series == SERIES) 700L else 800L) + n, "Épisode $n", 1, n, "mp4", null, null, null, null)
     private fun info(series: Long) = SeriesInfo(series, "Série", null, null, null, null, null, null, null, emptyList(), null,
-        listOf(Season(1, null, (1..episodes).map { ep(series, it) })))
+        listOf(Season(1, null, (1..(if (series == SERIES) episodes else otherEpisodes ?: episodes)).map { ep(series, it) })))
 
     private val progressDao = object : ProgressDao() {
         override suspend fun get(kind: MediaKind, id: Long) = progress.value[kind to id]
@@ -49,10 +52,11 @@ class NewEpisodesTest {
         override fun withNew(): Flow<List<NewEpisodesEntity>> = rows.map { m -> m.values.filter { it.entries.isNotEmpty() } }
         override suspend fun followedGroups() = listOf(GROUP)
         override suspend fun copies(group: String) = listOfNotNull(
-            SeriesEntity(SERIES, "Série", "serie", null, null, "5", null, lastModified, null, null, groupKey = GROUP),
-            SeriesEntity(OTHER, "Série", "serie", null, null, "p1:5", null, lastModified, null, null, groupKey = GROUP).takeIf { twoCopies },
+            SeriesEntity(SERIES, "Série", "serie", null, null, "5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.first),
+            SeriesEntity(OTHER, "Série", "serie", null, null, "p1:5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.second).takeIf { twoCopies },
         )
         override suspend fun watchedIn(series: List<Long>) = watched.value.map { it.mediaId }
+        override suspend fun watchedSeriesIn(series: List<Long>) = watched.value.mapNotNull { it.parentId }.distinct()
         override fun watchedEpisodes(): Flow<List<Long>> = watched.map { l -> l.map { it.mediaId } }
         override suspend fun progressIn(series: List<Long>) = progress.value.values.filter { it.parentId in series }
     }
@@ -103,6 +107,39 @@ class NewEpisodesTest {
         assertEquals(listOf(704L, 804L), e.ids) // the copy being watched first
         watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 804, OTHER, 2)
         assertTrue(newEpisodes.unseen.first().isEmpty())
+    }
+
+    @Test fun onlyTheLanguageBeingWatched() = runBlocking {
+        twoCopies = true; labels = "FR · HD" to "EN · 4K"
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        newEpisodes.check()
+        // Out in English only: not new for someone watching in French.
+        otherEpisodes = 5; lastModified = 2
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+        // Then out in French too: new, in the French copy only.
+        episodes = 4; lastModified = 3
+        newEpisodes.check()
+        assertEquals(listOf(listOf(704L)), newEpisodes.unseen.first()[GROUP]!!.map { it.ids })
+    }
+
+    @Test fun afterUpgrade_otherLanguageEntriesDropped() = runBlocking {
+        twoCopies = true; labels = "FR" to "EN"; otherEpisodes = 5
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        // Stored before the filter: English episodes flagged, latest taken from them.
+        dao.upsert(NewEpisodesEntity(GROUP, NewEpisodes.RESET, 10005, "804:10004,805:10005", 0))
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+        // The French copy's next episode still counts as new.
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun langsOf() {
+        assertEquals(setOf("FR"), Versions.langsOf("FR · 4K"))
+        assertEquals(setOf("VOSTFR", "MULTI"), Versions.langsOf("VOSTFR · MULTI · HD"))
+        assertTrue(Versions.langsOf("4K").isEmpty())
     }
 
     @Test fun encodeDecode() {

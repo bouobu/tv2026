@@ -84,3 +84,10 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
         )
     }
 }
+
+/** New episodes are counted only in the languages being watched: every series is checked again. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("UPDATE new_episodes SET signature = -1")
+    }
+}

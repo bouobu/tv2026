@@ -57,6 +57,10 @@ abstract class NewEpisodesDao {
     @Query("SELECT media_id FROM watched WHERE kind = 'EPISODE' AND parent_id IN (:series)")
     abstract suspend fun watchedIn(series: List<Long>): List<Long>
 
+    /** The copies among [series] that have a watched episode. */
+    @Query("SELECT DISTINCT parent_id FROM watched WHERE kind = 'EPISODE' AND parent_id IN (:series)")
+    abstract suspend fun watchedSeriesIn(series: List<Long>): List<Long>
+
     @Query("SELECT media_id FROM watched WHERE kind = 'EPISODE'")
     abstract fun watchedEpisodes(): Flow<List<Long>>
 
@@ -99,10 +103,17 @@ class NewEpisodes(
         val signature = copies.maxOf { it.lastModified ?: 0L }
         val row = dao.get(group)
         if (row != null && row.signature == signature) return
-        val infos = copies.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
-        if (infos.isEmpty()) return
         val ids = copies.map { it.seriesId }
         val progress = dao.progressIn(ids)
+        // Only the languages being watched: an episode out only in another language's copy
+        // (watching in French, out in English) isn't new for this household.
+        val followed = (dao.watchedSeriesIn(ids) + progress.mapNotNull { it.parentId }).toSet()
+        val langs = copies.filter { it.seriesId in followed }.map { Versions.langsOf(it.versionLabel) }.toSet()
+        val inLanguage = if (langs.isEmpty()) copies
+            else copies.filter { c -> Versions.langsOf(c.versionLabel).let { l -> l in langs || langs.any { it.intersect(l).isNotEmpty() } } }
+        val currentIds = inLanguage.map { it.seriesId }.toHashSet()
+        val infos = inLanguage.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
+        if (infos.isEmpty()) return
         val seen = (dao.watchedIn(ids) + progress.map { it.mediaId }).toHashSet()
         val all = infos.flatMap { info -> info.episodesInOrder().map { info to it } }
         val lastSeen = all.filter { it.second.episodeId in seen }.maxOfOrNull { position(it.second) } ?: 0
@@ -111,16 +122,23 @@ class NewEpisodes(
             dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
             return
         }
+        // Rows from before the language filter (signature reset by MIGRATION_12_13): their
+        // "latest" may come from another language's copy, which would hide this one's next
+        // episodes; it is taken again from the copies kept, without flagging anything.
+        val known = if (row.signature == RESET) minOf(row.latest, latest) else row.latest
         // Each new episode once, in the copy last watched when it has it.
         val preferred = progress.maxByOrNull { it.updatedAt }?.parentId
-        val freshGroups = all.filter { position(it.second) > maxOf(row.latest, lastSeen) }
+        val freshGroups = all.filter { position(it.second) > maxOf(known, lastSeen) }
             .groupBy { position(it.second) }.toSortedMap().values
             .map { same -> same.sortedByDescending { it.first.seriesId == preferred } }
         val fresh = freshGroups.map { it.first() }
+        val episodeParent = all.associate { it.second.episodeId to it.first.seriesId }
         val kept = decode(row.entries).filter { e -> e.ids.none { it in seen } }
+            // Not in a copy kept any more (another language): dropped.
+            .mapNotNull { e -> e.ids.filter { episodeParent[it] in currentIds }.takeIf { it.isNotEmpty() }?.let { e.copy(ids = it) } }
         val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
             .distinctBy { it.position }.sortedBy { it.position }
-        dao.upsert(NewEpisodesEntity(group, signature, maxOf(latest, row.latest), encode(entries), now()))
+        dao.upsert(NewEpisodesEntity(group, signature, maxOf(latest, known), encode(entries), now()))
         if (fresh.isEmpty()) return
         // The series card ("Séries en cours") shows the first new episode, ready to play,
         // when it was finished or removed (one in progress stays as it is).
@@ -137,6 +155,9 @@ class NewEpisodes(
     }
 
     companion object {
+        /** Signature that forces a new check (see MIGRATION_12_13). */
+        const val RESET = -1L
+
         fun position(e: Episode): Int = e.season * 10_000 + e.episodeNum
 
         internal fun encode(list: List<NewEpisode>) = list.joinToString(",") { e -> e.ids.joinToString("|") + ":" + e.position }

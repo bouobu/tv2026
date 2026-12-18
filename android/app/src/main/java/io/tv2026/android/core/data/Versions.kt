@@ -248,6 +248,12 @@ object Versions {
     /** Short label for the version picker: "FR · 4K · HDR". Empty when nothing is known. */
     fun label(p: Parsed): String = (p.langs + listOfNotNull(p.quality) + p.extras).joinToString(" · ")
 
+    /** The languages a copy's [label] names ("FR · 4K" → FR); empty when it names none. */
+    fun langsOf(label: String): Set<String> {
+        val known = LANG.values.toSet()
+        return label.split(" · ").filter { it in known }.toSet()
+    }
+
     // --------------------------------------------------------------- grouping
 
     data class Input(val id: Long, val name: String, val year: Int?, val categoryName: String?, val tmdbId: Long? = null)
