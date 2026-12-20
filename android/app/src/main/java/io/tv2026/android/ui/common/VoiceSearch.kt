@@ -31,8 +31,10 @@ fun VoiceSearchButton(prompt: String, onResult: (String) -> Unit) {
         r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             ?.trim()?.takeIf { it.isNotEmpty() }?.let(onResult)
     }
-    // On TV the keyboard has its own microphone (and the remote's), so no extra button.
-    if (!available || LocalTvMode.current) return
+    // Shown on TV too: Gboard's own microphone stopped working on the box (it starts
+    // listening and cancels itself at once, Dec 2026), while this asks the system
+    // recognizer directly, as the Play Store's microphone does.
+    if (!available) return
     IconButton(onClick = {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
