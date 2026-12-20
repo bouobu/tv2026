@@ -1,7 +1,7 @@
 # TV2026
 
 Lecteur multimédia et gestionnaire de téléchargements hors-ligne (**Windows** et **Linux**)
-pour sources **Xtream Codes** et **playlists M3U**, accompagné d’une **télécommande / lecteur PWA mobile (iPhone / Android)** et d’un **client TV Samsung (Tizen 5.0+)**.
+pour sources **Xtream Codes** et **playlists M3U**, accompagné d’une **télécommande / lecteur PWA mobile (iPhone / Android)**, d’un **client TV Samsung (Tizen 5.0+)** et d’un **client natif Android / Android TV**.
 
 > Construit avec Electron + React + TypeScript. Voir [`ARCHITECTURE.md`](ARCHITECTURE.md),
 > [`PRIVACY.md`](PRIVACY.md) et [`THIRD-PARTY.md`](THIRD-PARTY.md).
@@ -43,6 +43,7 @@ consultez un professionnel du droit.*
 - ⬇️ **Téléchargement hors-ligne** : file d’attente séquentielle, reprise après coupure, gestion de la bibliothèque locale.
 - 📱 **Télécommande & lecteur mobile (PWA iPhone / Android)** : appairage par QR code ou code PIN à 6 chiffres, lecteur Safari HLS intégré (avec repli VLC), recherche dans le Guide TV, lancement et pilotage direct sur la **TV Samsung**, le **PC** ou le **téléphone**.
 - 📺 **Client TV Samsung (Tizen 5.0+)** : lecture 4K HDR native (`webapis.avplay`), conversion audio DTS/TrueHD automatique via le PC, mode hybride (PC + mode autonome PC éteint auto-configuré), mises à jour automatiques OTA depuis le PC. *(Installation par sideload développeur — voir [`docs/samsung-tizen-install.md`](docs/samsung-tizen-install.md).)*
+- 🤖 **Client Android / Android TV** (natif, autonome, sans PC) : catalogue hors-ligne, plusieurs fournisseurs, versions regroupées, lecteurs VLC et ExoPlayer, téléchargements, « Ma liste », nouveaux épisodes, recherche vocale, et **synchronisation entre les appareils de la maison** (téléphone ↔ box, sur le Wi-Fi local) avec lancement « Sur la TV » depuis le téléphone. *(Voir [`android/README.md`](android/README.md).)*
 - ▶️ **Lecture PC via mpv** et remux HLS / audio via **FFmpeg** (embarqués sous Windows, voir [`THIRD-PARTY.md`](THIRD-PARTY.md)).
 - 🔄 **Mises à jour intégrées** de l’application (via GitHub Releases) sur demande de l’utilisateur.
 

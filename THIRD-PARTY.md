@@ -91,8 +91,28 @@ La liste complète et exacte est dans `package.json` / `pnpm-lock.yaml`.
 
 ---
 
+## Client Android (`android/`)
+
+L’APK Android embarque :
+
+| Composant | Licence | Rôle |
+|---|---|---|
+| libVLC (VideoLAN, `libvlc-all`) | LGPL 2.1+ | lecteur vidéo |
+| Media3 ExoPlayer (AndroidX) | Apache 2.0 | lecteur vidéo (décodeurs de l’appareil) |
+| AndroidX, Jetpack Compose, Room, Paging | Apache 2.0 | interface, base locale |
+| OkHttp | Apache 2.0 | client HTTP |
+| kotlinx.coroutines, kotlinx.serialization | Apache 2.0 | asynchrone, JSON |
+| Coil | Apache 2.0 | images |
+
+**libVLC n’est PAS couvert par la licence MIT de TV2026** : il est utilisé tel
+quel, en bibliothèque dynamique (`.so`) chargée au runtime, sous **LGPL 2.1 ou
+ultérieure**. Code source : <https://code.videolan.org/videolan/vlc-android>.
+La liste exacte des versions est dans `android/gradle/libs.versions.toml`.
+
+---
+
 ## Marques
 
 TV2026 n'est lié, parrainé ni approuvé par aucun fournisseur IPTV, ni par les
-projets Xtream Codes, mpv, Electron ou TMDB. Toutes les marques appartiennent à
+projets Xtream Codes, mpv, VLC, Electron, Android ou TMDB. Toutes les marques appartiennent à
 leurs détenteurs respectifs.

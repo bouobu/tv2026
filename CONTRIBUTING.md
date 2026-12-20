@@ -16,6 +16,13 @@ pnpm test             # Vitest
 > La cible de packaging est **Windows** (`better-sqlite3` est natif ; le `.exe`
 > se construit via le workflow GitHub Actions ou sur une machine Windows).
 
+Client Android (`android/`, JDK 17 et SDK Android, voir [`android/README.md`](android/README.md)) :
+
+```bash
+cd android
+./gradlew testDebugUnitTest lintDebug assembleDebug
+```
+
 Avant d'ouvrir une PR, assurez-vous que **`typecheck`, `lint` et `test` passent**
 (la CI les exécute de toute façon).
 

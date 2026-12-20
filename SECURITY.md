@@ -12,11 +12,18 @@ Une réponse vous sera apportée dès que possible.
 
 ## Périmètre
 
-TV2026 est un client de bureau. Points d'attention particuliers :
+TV2026 est un client de bureau, accompagné de clients TV Samsung et Android.
+Points d'attention particuliers :
 
 - **Identifiants Xtream et clé TMDB** : chiffrés via `safeStorage` (clé de l'OS),
   stockés localement, jamais en clair en base ni dans les logs, jamais exposés au
   processus de rendu.
+- **Client Android** : mots de passe et clé TMDB chiffrés par le Keystore
+  Android ; journaux nettoyés des identifiants. La synchronisation *Appareils de
+  la maison* s'appaire par SPAKE2 (code à 6 chiffres, 5 essais, 5 minutes) puis
+  chiffre chaque connexion en AES-GCM avec des clés de session dérivées de la clé
+  du foyer ; elle ne fonctionne que sur le réseau local (DNS-SD, port 47820) et
+  seulement quand l'app est ouverte.
 - **Mises à jour de l'application** : distribuées via GitHub Releases
   (`electron-updater`). L'app ne fait que **détecter** les nouvelles versions ;
   le téléchargement puis l'installation (installeur NSIS **visible**) ne sont

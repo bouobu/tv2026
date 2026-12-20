@@ -1,38 +1,69 @@
 # TV2026 — Android
 
-Native Android client (Kotlin + Jetpack Compose) of TV2026. It talks to the
-Xtream Codes provider directly; no PC is needed. Porting plan: see the phases below.
+Native Android client (Kotlin + Jetpack Compose) of TV2026, for phones and
+Android TV boxes. It talks to the Xtream Codes providers directly; no PC is
+needed. The interface is in French, like the desktop app.
 
-## Status
+## Features
 
-| Phase | Content | State |
-|---|---|---|
-| 0 | Gradle project, Compose, Room, CI | ✅ |
-| 1 | Keystore credentials, Xtream client, catalog refresh into Room, tolerant search | ✅ |
-| 2 | Browsing: movies / series grids, categories, sort, search, details, live channels + now/next | ✅ first cut (favorites, "continue watching", TMDB: todo) |
-| 3 | Playback with **libVLC** behind a `PlayerEngine` interface: ConnectionLock, resume points, auto-reconnect, audio/subtitle tracks, picture-in-picture, media keys | ✅ first cut (lock-screen controls / MediaSession, background audio: todo) |
-| 4 | Downloads (foreground service, Range resume, queue) + library | ✅ first cut (tested on emulator) |
-| 5 | Full EPG, guide search, reminders (exact alarms), recording | todo |
-| 6 | Android TV (Compose for TV, D-pad) | todo |
-| 7 | Signed release, GitHub Releases APK, update check | todo |
+| Area | What it does |
+|---|---|
+| Catalogue | Films, Séries, Direct; kept offline in Room; search (typed, voice, actors); sort; filter by TMDB genre or provider category; "Seulement en français" switch; automatic update (6 / 12 / 24 h) |
+| Versions | Copies of a title (FR / VOSTFR / 4K…, several providers) grouped into one card with a version picker |
+| Several providers | Listed in Réglages (subscription end shown, red two weeks before); one shared catalogue; Direct per provider; one connection limit per provider |
+| Detail pages | Cast with photos (TMDB), actor pages, episode summaries, "Dans le même esprit" row, "Ma liste", "Sur la TV" |
+| Accueil | "Ma liste", "Films en cours", "Séries en cours" (new episodes flagged, in the languages being watched), TMDB trends limited to the catalogue |
+| Player | libVLC (default on phones) or ExoPlayer (default on TV boxes), switchable during playback: French audio first, named tracks, outlined subtitles, Synchro, next episode, resume |
+| Downloads | Block engine with resume, queue, Wi-Fi only by default, offline playback |
+| Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste" and settings over the home Wi-Fi; "Sur la TV" plays a title on the TV from the phone |
+| Android TV | Side menu, banner, remote navigation tuned for grids and rows, the app's own voice search (microphone permission asked on first use) |
+
+Not done yet: full EPG with reminders and recording, signed release APKs with
+an update check.
 
 ## Layout
 
 ```
 app/src/main/java/io/tv2026/android/
 ├── core/model        domain types (port of src/shared/types)
-├── core/net          XtreamClient (port of src/main/xtream/XtreamClient.ts)
-├── core/connection   ConnectionLock — 1 provider connection, playback > download
-├── core/security     Keystore credential store, log scrubber
-├── core/player       PlayerEngine (libVLC impl), PlaybackController (lock, resume, reconnect)
-├── core/db           Room entities, DAO, query builder
-├── core/data         CatalogRepository, SearchText
-└── ui/               Compose screens (settings, catalog, details, live)
+├── core/net          XtreamClient, TmdbClient
+├── core/connection   ConnectionLocks — one connection per provider, playback > download
+├── core/security     Keystore stores (providers, TMDB key), log scrubber
+├── core/settings     preferences
+├── core/player       PlayerEngine (libVLC and ExoPlayer), PlaybackController, track names
+├── core/db           Room entities, DAO, migrations
+├── core/data         catalogue, versions, progress, new episodes, Ma liste, cast, genres
+├── core/download     block downloader, queue, foreground service
+├── core/sync         household sync: pairing, records, encrypted sessions, DNS-SD
+└── ui/               Compose screens (home, catalog, details, live, player, downloads, settings)
 ```
 
 Hard rules carried over from the desktop app (see `../ARCHITECTURE.md`):
-one provider connection at a time; credentials never in Room or logs; never
+one connection per provider at a time; credentials never in Room or logs; never
 cache the redirected signed media URL; downloads must be resumable.
+
+Database: Room schema v13, with migrations from v1 and every schema exported in
+`app/schemas`.
+
+## Household sync
+
+Réglages › Appareils de la maison. One device shows a 6-digit code, the other
+types it. No server, no account, nothing goes to the Internet.
+
+- **Pairing:** SPAKE2 in the RFC 3526 2048-bit group. Watching it reveals
+  nothing; taking part allows one code guess per attempt (5 attempts, then a new
+  code; codes last 5 minutes). It hands over a random 32-byte household key.
+- **Sessions:** each connection derives fresh keys from the household key and
+  both sides' random numbers (AES-GCM, counter nonces): only household devices
+  can talk, and old messages can't be replayed.
+- **Records:** one per item (provider identity + the provider's own id, so local
+  ids may differ), latest change wins. Passwords and the TMDB key stay encrypted
+  at rest (AES key wrapped by the Keystore).
+- **When:** only while the app is open. Changes go half a second after they
+  happen (positions at most once a minute during playback), a device that
+  appears is synced with at once, and a check runs every 5 minutes. Devices are
+  found with DNS-SD (`_tv2026._tcp`), port 47820.
+- Downloads and player settings stay per device.
 
 ## Build
 
@@ -41,7 +72,8 @@ Requires JDK 17 and the Android SDK (platform 36 — libVLC 3.7 needs compileSdk
 ```bash
 export JAVA_HOME=/path/to/jdk17 ANDROID_HOME=$HOME/Android/Sdk
 ./gradlew testDebugUnitTest      # unit tests
-./gradlew assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug          # → app/build/outputs/apk/debug/
+./gradlew assembleFast           # like debug (same key, installs over it) but optimised
 adb install -r app/build/outputs/apk/debug/app-universal-debug.apk
 ```
 
@@ -51,10 +83,17 @@ universal one; `app-arm64-v8a-debug.apk` is the smaller choice for recent phones
 
 ## Player
 
-libVLC (3.7.x) is the default engine: hardware decoding when the device
-supports the codec, software otherwise, so MPEG-2, VC-1, Xvid, DTS, TrueHD,
-ASS subtitles, teletext… all play. `PlayerEngine` keeps the door open for an
-ExoPlayer engine on Android TV boxes (Dolby Vision) if ever needed.
+Two engines behind `PlayerEngine`, switchable during playback without losing the
+position:
+
+- **libVLC** (3.7.x), the default on phones: hardware decoding when the device
+  supports the codec, software otherwise, so MPEG-2, VC-1, Xvid, DTS, TrueHD,
+  ASS subtitles, teletext… all play.
+- **Media3 ExoPlayer**, the default on TV boxes: the device's decoders (HDR,
+  Dolby Vision when the box supports it).
+
+Both pick French audio when there are several tracks, name tracks the same way
+("Français · 5.1 · AC3"), and draw subtitles white with a black outline.
 
 Create `local.properties` with `sdk.dir=/path/to/Android/Sdk` if `ANDROID_HOME` is not set.
 
@@ -67,8 +106,9 @@ Port of the desktop engine (`src/main/downloads/`):
   re-triggering the provider's initial burst. Integrity rules from the desktop:
   every block's `Content-Range` start must equal the `.part` size, the total is
   latched, and a `200` after a `206` is an error, never a restart from zero.
-- **Queue** (`DownloadManager.kt`): one transfer at a time, holding the
-  `ConnectionLock` as DOWNLOAD. Starting playback preempts it: the item goes back
+- **Queue** (`DownloadManager.kt`): one transfer at a time, holding its
+  provider's `ConnectionLock` as DOWNLOAD (a download from another provider than
+  the one playing keeps going). Starting playback preempts it: the item goes back
   to the queue with its `.part` kept and resumes once the player closes.
   Retries follow the desktop policy: progress resets the budget, and 8 attempts
   in a row without progress mark the item failed.

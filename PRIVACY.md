@@ -14,6 +14,11 @@ Toutes vos données restent exclusivement sur vos propres appareils :
   - Les journaux techniques locaux masquent automatiquement les mots de passe, jetons et URLs de flux.
 - **Sur TV Samsung (Tizen)** :
   - Le jeton d’appairage LAN et, en mode autonome, vos accès Xtream sont stockés localement sur la TV (chiffrés en AES-256-GCM via WebCrypto). Vous pouvez les effacer à tout moment dans `⚙ Connexion`.
+- **Sur Android / Android TV (application native)** :
+  - Les mots de passe des fournisseurs et l’éventuelle clé TMDB sont chiffrés avec le **Keystore Android** ; le catalogue, la reprise, « Vu », « Ma liste » et les préférences sont dans une base locale de l’application.
+  - Les journaux techniques masquent les identifiants et les URLs de flux.
+  - **Appareils de la maison** (désactivé tant que vous n’appairez pas deux appareils) : les appareils appairés par code à 6 chiffres échangent fournisseurs (mots de passe compris), reprise, « Vu », « Ma liste » et réglages **uniquement sur votre réseau local**, chiffrés de bout en bout avec une clé propre à votre foyer. Aucun serveur, aucun compte, rien ne passe par Internet. « Quitter » dans les Réglages efface la clé du foyer.
+  - **Recherche vocale sur TV** : l’autorisation micro est demandée au premier usage ; l’app n’écoute que pendant la fenêtre « Je vous écoute… », via le service de reconnaissance vocale du système (Google sur Android TV), et n’enregistre rien.
 - **Sur téléphone (PWA / Safari)** :
   - Un cookie de session `HttpOnly; SameSite=Strict` propre à votre réseau local mémorise l’appairage avec votre PC.
 
@@ -22,9 +27,10 @@ Toutes vos données restent exclusivement sur vos propres appareils :
 TV2026 ne contacte **que** les services suivants :
 
 1. **Votre propre fournisseur IPTV** (Xtream Codes ou playlist M3U/XMLTV) configuré par vos soins.
-2. **Votre réseau local (LAN)** uniquement si vous activez volontairement l’option *Télécommande sur téléphone / TV Samsung* (désactivée par défaut).
-3. **TMDB** (`api.themoviedb.org`) uniquement si vous choisissez de saisir votre propre clé API TMDB dans les Réglages.
-4. **GitHub Releases** (`github.com`) pour vérifier la disponibilité des mises à jour de TV2026 (aucune donnée utilisateur n’est envoyée).
+2. **Votre réseau local (LAN)** uniquement si vous activez volontairement l’option *Télécommande sur téléphone / TV Samsung* (désactivée par défaut), ou, sur Android, si vous appairez des *Appareils de la maison*.
+3. **TMDB** (`api.themoviedb.org`) uniquement si vous choisissez de saisir votre propre clé API TMDB dans les Réglages. Sur Android, les titres et années du catalogue lui sont alors envoyés pour trouver genres, distribution et titres similaires.
+4. **Le service de reconnaissance vocale de l’appareil** (Android TV) uniquement quand vous utilisez le bouton micro de la recherche.
+5. **GitHub Releases** (`github.com`) pour vérifier la disponibilité des mises à jour de TV2026 (aucune donnée utilisateur n’est envoyée).
 
 ## 3. Contenu & responsabilité
 
