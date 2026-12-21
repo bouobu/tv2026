@@ -41,7 +41,7 @@ class MigrationTest {
 
         val db = helper.runMigrationsAndValidate(
             name, LATEST, true,
-            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
         )
         db.query("SELECT position_ms, finished FROM progress WHERE media_id = 1").use { c ->
             assertTrue(c.moveToFirst())
@@ -51,7 +51,7 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM watched").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         db.query("SELECT COUNT(*) FROM vod_streams").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         // Tables added on the way are there and empty.
-        for (t in listOf("my_list", "sync_records", "new_episodes", "genre_lookups")) {
+        for (t in listOf("my_list", "sync_records", "new_episodes", "genre_lookups", "live_favorites", "live_recent")) {
             db.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
         }
         db.close()
@@ -59,9 +59,9 @@ class MigrationTest {
         // And Room itself opens it (its own check of every table and index).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
             .build().apply { openHelper.writableDatabase; close() }
     }
 
-    private companion object { const val LATEST = 14 }
+    private companion object { const val LATEST = 15 }
 }

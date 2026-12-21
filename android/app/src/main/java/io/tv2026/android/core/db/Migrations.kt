@@ -98,3 +98,11 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_genre_lookups_kind_tmdb_id` ON `genre_lookups` (`kind`, `tmdb_id`)")
     }
 }
+
+/** Direct: favourite channels (synced) and channels watched lately. */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `live_favorites` (`stream_id` INTEGER NOT NULL, `position` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, PRIMARY KEY(`stream_id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `live_recent` (`stream_id` INTEGER NOT NULL, `watched_at` INTEGER NOT NULL, PRIMARY KEY(`stream_id`))")
+    }
+}

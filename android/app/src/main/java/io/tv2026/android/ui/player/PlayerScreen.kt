@@ -1,5 +1,9 @@
 package io.tv2026.android.ui.player
 
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SkipNext
 import io.tv2026.android.core.player.PlayRequest
@@ -98,8 +102,19 @@ fun PlayerScreen(
     avOffsetMs: Long = 0,
     bluetooth: Boolean = false,
     onAvOffset: (Long) -> Unit = {},
+    /** Live channel opened from a list: zapping (Up/Down, swipe, buttons) and its banner. */
+    zap: LiveZap? = null,
 ) {
     val ui by controller.state.collectAsStateWithLifecycle()
+    // The banner shows for a few seconds when the channel changes (or is being zapped to).
+    var bannerAt by remember { mutableIntStateOf(0) }
+    var bannerVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(zap?.channel?.streamId, bannerAt) {
+        if (zap?.channel == null) return@LaunchedEffect
+        bannerVisible = true
+        delay(4_000)
+        bannerVisible = false
+    }
     val engineKind by engine.kind.collectAsStateWithLifecycle()
     var controlsVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) } // bump to restart the auto-hide timer
@@ -127,10 +142,17 @@ fun PlayerScreen(
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (!controlsVisible) {
-                    // TV remote with hidden controls: left/right seek, anything else shows them.
+                    // TV remote with hidden controls: left/right seek, up/down change channel
+                    // (live), OK on live shows the banner first, anything else shows the controls.
                     when (e.key) {
                         Key.DirectionLeft -> { controller.seekBy(-10_000); true }
                         Key.DirectionRight -> { controller.seekBy(30_000); true }
+                        Key.DirectionUp -> { if (zap != null) zap.step(-1) else poke(); true }
+                        Key.DirectionDown -> { if (zap != null) zap.step(+1) else poke(); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (zap != null && !bannerVisible) bannerAt++ else poke()
+                            true
+                        }
                         Key.Back, Key.Escape -> false
                         else -> { poke(); true }
                     }
@@ -160,14 +182,35 @@ fun PlayerScreen(
 
         if (inPip) return@Box
 
-        // Tap anywhere toggles the controls.
+        // Tap anywhere toggles the controls; on a live channel, a swipe up/down changes channel.
+        val density = androidx.compose.ui.platform.LocalDensity.current
         Box(
-            Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
-                if (controlsVisible) controlsVisible = false else poke()
-            },
+            Modifier.fillMaxSize()
+                .then(
+                    if (zap == null) Modifier else Modifier.pointerInput(zap.step) {
+                        var dragged = 0f
+                        val threshold = with(density) { 80.dp.toPx() }
+                        detectVerticalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = {
+                                // Swipe up = next, like scrolling down a list.
+                                if (dragged <= -threshold) zap.step(+1) else if (dragged >= threshold) zap.step(-1)
+                            },
+                        ) { _, dy -> dragged += dy }
+                    },
+                )
+                .clickable(remember { MutableInteractionSource() }, indication = null) {
+                    if (controlsVisible) controlsVisible = false else poke()
+                },
         )
 
         StatusLayer(ui, controller, onClose, nextEpisode, onNext)
+
+        val bannerChannel = zap?.channel
+        AnimatedVisibility(bannerVisible && !controlsVisible && bannerChannel != null, enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomStart)) {
+            if (bannerChannel != null) ChannelBanner(bannerChannel, onNow = zap.onNow.takeIf { bannerChannel.streamId == ui.request?.id })
+        }
 
         AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut()) {
             Controls(
@@ -181,6 +224,7 @@ fun PlayerScreen(
                 nextEpisode = nextEpisode,
                 onNext = onNext,
                 avOffsetMs = avOffsetMs,
+                zap = zap,
             )
         }
 
@@ -288,6 +332,7 @@ private fun Controls(
     nextEpisode: PlayRequest?,
     onNext: () -> Unit,
     avOffsetMs: Long,
+    zap: LiveZap?,
 ) {
     val e = ui.engine
     val req = ui.request
@@ -318,6 +363,11 @@ private fun Controls(
         // Centre transport
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (zap != null) {
+                IconButton(onClick = { zap.step(-1); onInteract() }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
+                    Icon(Icons.Default.SkipPrevious, "Chaîne précédente dans la liste", tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+            }
             if (canSeek) {
                 IconButton(onClick = { controller.seekBy(-10_000); onInteract() }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
                     Icon(Icons.Default.Replay10, "Reculer de 10 s", tint = Color.White, modifier = Modifier.size(40.dp))
@@ -336,6 +386,11 @@ private fun Controls(
                     Icon(Icons.Default.Forward30, "Avancer de 30 s", tint = Color.White, modifier = Modifier.size(40.dp))
                 }
             }
+            if (zap != null) {
+                IconButton(onClick = { zap.step(+1); onInteract() }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
+                    Icon(Icons.Default.SkipNext, "Chaîne suivante dans la liste", tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+            }
         }
 
         // Bottom: seek bar + track / format buttons
@@ -352,6 +407,7 @@ private fun Controls(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (nextEpisode != null) TextIconButton(Icons.Default.SkipNext, "Épisode suivant") { onNext() }
+                if (zap != null && zap.hasPrevious) TextIconButton(Icons.Default.History, "Chaîne précédente") { zap.previous(); onInteract() }
                 TextIconButton(Icons.Default.Audiotrack, "Audio", enabled = e.audioTracks.size > 1) { onTracks(TrackDialog.AUDIO) }
                 TextIconButton(Icons.Default.Subtitles, "Sous-titres", enabled = e.subtitleTracks.isNotEmpty()) { onTracks(TrackDialog.SUBTITLES) }
                 TextIconButton(Icons.Default.GraphicEq, if (avOffsetMs == 0L) "Synchro" else "Synchro ${if (avOffsetMs > 0) "+" else ""}$avOffsetMs ms") { onTracks(TrackDialog.SYNC) }
@@ -480,4 +536,33 @@ internal fun formatTime(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/** Zapping in the live player: see PlayerViewModel.zapper. */
+class LiveZap(
+    /** The channel being zapped to, else the one playing. */
+    val channel: io.tv2026.android.core.db.LiveStreamEntity?,
+    /** On now on the channel playing (null: unknown). */
+    val onNow: String?,
+    val hasPrevious: Boolean,
+    val step: (Int) -> Unit,
+    val previous: () -> Unit,
+)
+
+@Composable
+private fun ChannelBanner(ch: io.tv2026.android.core.db.LiveStreamEntity, onNow: String?) {
+    Row(
+        Modifier.safeDrawingPadding().padding(24.dp)
+            .background(Color(0xE60F172A), RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (ch.icon != null) coil.compose.AsyncImage(ch.icon, null, Modifier.size(56.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ch.number?.let { Text("$it", color = Color(0xFFFBBF24), style = MaterialTheme.typography.titleLarge) }
+                Text(ch.name, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            onNow?.let { Text("Maintenant : $it", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
 }

@@ -1,5 +1,16 @@
 package io.tv2026.android.ui.live
 
+import androidx.compose.ui.focus.focusProperties
+import io.tv2026.android.core.data.LiveList
+import io.tv2026.android.core.data.LiveSpecial
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import io.tv2026.android.ui.common.tvAboveChips
 import io.tv2026.android.ui.common.tvSelectedChip
 import io.tv2026.android.ui.common.tvChipRow
@@ -87,8 +98,10 @@ import java.text.DateFormat
 import java.util.Date
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class LiveViewModel(private val repo: CatalogRepository) : ViewModel() {
+class LiveViewModel(private val repo: CatalogRepository, private val live: io.tv2026.android.core.data.LiveChannels) : ViewModel() {
     val category = MutableStateFlow<String?>(null)
+    /** "Favoris" / "Récentes" in place of a category. */
+    val special = MutableStateFlow<LiveSpecial?>(null)
     val search = MutableStateFlow("")
     /** Provider picked by the user (null: the main one). */
     private val picked = MutableStateFlow<Int?>(null)
@@ -101,10 +114,19 @@ class LiveViewModel(private val repo: CatalogRepository) : ViewModel() {
         cats.filter { ProviderIds.categoryProvider(it.categoryId) == p }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val count = repo.liveCount()
+    /** The list shown (and the one the player zaps through). */
+    val list: StateFlow<LiveList> = combine(category, special, search.debounce(250), provider) { c, sp, s, p ->
+        LiveList(provider = p, category = c, special = sp, search = s)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveList())
     val channels: Flow<PagingData<LiveStreamEntity>> =
-        combine(category, search.debounce(250), provider) { c, s, p -> Triple(c, s, p) }
-            .flatMapLatest { (c, s, p) -> repo.livePager(c, s, p) }
-            .cachedIn(viewModelScope)
+        list.flatMapLatest { repo.livePager(it) }.cachedIn(viewModelScope)
+    val favoriteIds: StateFlow<Set<Long>> = live.favoriteIds.map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun pickCategory(id: String?) { special.value = null; category.value = id }
+    fun pickSpecial(s: LiveSpecial) { category.value = null; special.value = s }
+    fun toggleFavorite(id: Long) { viewModelScope.launch { live.toggleFavorite(id) } }
+    fun moveFavorite(id: Long, delta: Int) { viewModelScope.launch { live.moveFavorite(id, delta) } }
 
     fun pickProvider(id: Int) {
         if (id == provider.value) return
@@ -118,7 +140,9 @@ class LiveViewModel(private val repo: CatalogRepository) : ViewModel() {
 @Composable
 fun LiveScreen() {
     val container = appContainer()
-    val vm: LiveViewModel = viewModel(factory = factory { LiveViewModel(container.catalog) })
+    val vm: LiveViewModel = viewModel(factory = factory { LiveViewModel(container.catalog, container.liveChannels) })
+    val special by vm.special.collectAsStateWithLifecycle()
+    val favorites by vm.favoriteIds.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selected by vm.category.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
@@ -127,7 +151,7 @@ fun LiveScreen() {
     var open by remember { mutableStateOf<LiveStreamEntity?>(null) }
     val context = LocalContext.current
     val watch = { ch: LiveStreamEntity ->
-        PlayerActivity.start(context, PlayRequest(PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }))
+        PlayerActivity.start(context, PlayRequest(PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon), vm.list.value)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -173,13 +197,33 @@ fun LiveScreen() {
             }
         }
         LazyRow(Modifier.tvChipRow(chips), contentPadding = if (io.tv2026.android.ui.common.LocalTvMode.current) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(selected == null, { vm.category.value = null }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, selected == null).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f)) }
+            val chipShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+            item {
+                val on = special == LiveSpecial.FAVORITES
+                FilterChip(on, { vm.pickSpecial(LiveSpecial.FAVORITES) }, { Text("Favoris") },
+                    leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
+                    modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+            }
+            item {
+                val on = special == LiveSpecial.RECENTS
+                FilterChip(on, { vm.pickSpecial(LiveSpecial.RECENTS) }, { Text("Récentes") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+            }
+            item {
+                val on = special == null && selected == null
+                FilterChip(on, { vm.pickCategory(null) }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+            }
             items(categories, key = { it.categoryId }) { c ->
-                FilterChip(selected == c.categoryId, { vm.category.value = c.categoryId }, { Text(c.categoryName) }, modifier = Modifier.tvSelectedChip(chips, selected == c.categoryId).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), 1.05f))
+                val on = special == null && selected == c.categoryId
+                FilterChip(on, { vm.pickCategory(c.categoryId) }, { Text(c.categoryName) }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
             }
         }
+        val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading
         if (total == 0) {
             CenteredMessage("Aucune chaîne. Lancez « Tout mettre à jour » dans les Réglages.")
+        } else if (emptyList && special == LiveSpecial.FAVORITES && search.isBlank()) {
+            CenteredMessage("Pas encore de favoris : appuyez sur l'étoile d'une chaîne pour l'ajouter ici.")
+        } else if (emptyList && special == LiveSpecial.RECENTS && search.isBlank()) {
+            CenteredMessage("Les chaînes que vous regardez apparaîtront ici.")
         } else {
             LazyColumn(
                 // TV: Back deep in the list → back to the top, on the search field.
@@ -188,7 +232,12 @@ fun LiveScreen() {
             ) {
                 items(channels.itemCount, key = channels.itemKey { it.streamId }) { i ->
                     channels[i]?.let { ch ->
-                        ChannelRow(ch, onWatch = { watch(ch) }, onInfo = { open = ch })
+                        ChannelRow(
+                            ch, favorite = ch.streamId in favorites, onWatch = { watch(ch) }, onInfo = { open = ch },
+                            onFavorite = { vm.toggleFavorite(ch.streamId) },
+                            // Favoris: the user's order, changed here.
+                            onMove = if (special == LiveSpecial.FAVORITES && search.isBlank()) ({ d -> vm.moveFavorite(ch.streamId, d) }) else null,
+                        )
                         HorizontalDivider()
                     }
                 }
@@ -199,9 +248,23 @@ fun LiveScreen() {
 }
 
 @Composable
-private fun ChannelRow(ch: LiveStreamEntity, onWatch: () -> Unit, onInfo: () -> Unit) {
+private fun ChannelRow(
+    ch: LiveStreamEntity,
+    favorite: Boolean,
+    onWatch: () -> Unit,
+    onInfo: () -> Unit,
+    onFavorite: () -> Unit,
+    onMove: ((Int) -> Unit)?,
+) {
+    val round = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    // The buttons sit inside the (focusable) row, so no direction reaches them on their own:
+    // right from the channel goes to the first one, left from it comes back.
+    val rowFocus = remember { FocusRequester() }
+    val firstButton = remember { FocusRequester() }
+    val first = Modifier.focusRequester(firstButton).focusProperties { left = rowFocus }
     Row(
-        Modifier.fillMaxWidth().tvFocus(zoom = 1f).clickable(onClick = onWatch).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().focusRequester(rowFocus).focusProperties { right = firstButton }
+            .tvFocus(zoom = 1f, selfOnly = true).clickable(onClick = onWatch).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -212,7 +275,18 @@ private fun ChannelRow(ch: LiveStreamEntity, onWatch: () -> Unit, onInfo: () -> 
             ch.number?.let { Text("Chaîne $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (ch.hasArchive) Text("Replay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        IconButton(onClick = onInfo, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) { Icon(Icons.Default.Info, "Programme") }
+        if (onMove != null) {
+            IconButton(onClick = { onMove(-1) }, modifier = first.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
+            IconButton(onClick = { onMove(+1) }, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+        }
+        IconButton(onClick = onFavorite, modifier = (if (onMove == null) first else Modifier).tvFocus(round, 1.1f)) {
+            Icon(
+                if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
+                tint = if (favorite) Color(0xFFFBBF24) else LocalContentColor.current,
+            )
+        }
+        IconButton(onClick = onInfo, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.Info, "Programme") }
     }
 }
 

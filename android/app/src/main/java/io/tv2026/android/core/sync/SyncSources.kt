@@ -180,3 +180,33 @@ class MyListSource(
         return true
     }
 }
+
+class LiveFavSource(
+    private val all: suspend () -> List<io.tv2026.android.core.data.LiveFavoriteEntity>,
+    private val put: suspend (Long, Int, Long) -> Unit,
+    private val delete: suspend (Long) -> Unit,
+    private val ids: Identities,
+) : SyncSource {
+    override val type = SyncTypes.LIVE_FAVORITE
+
+    @Serializable
+    internal data class Value(val pos: Int, val at: Long)
+
+    override suspend fun snapshot(): Map<String, SyncSource.Local> = buildMap {
+        for (f in all()) {
+            val identity = ids.identity(ProviderIds.provider(f.streamId)) ?: continue
+            put("$identity|${ProviderIds.remote(f.streamId)}", SyncSource.Local(SyncJson.encodeToString(Value.serializer(), Value(f.position, f.addedAt))))
+        }
+    }
+
+    override suspend fun apply(key: String, value: String?): Boolean {
+        val parts = key.split('|')
+        if (parts.size != 2) return false
+        val remote = parts[1].toLongOrNull()?.takeIf { ProviderIds.fits(it) } ?: return false
+        val id = ids.idOf(parts[0])?.let { ProviderIds.global(it, remote) } ?: return false
+        if (value == null) { delete(id); return true }
+        val v = SyncJson.decodeFromString(Value.serializer(), value)
+        put(id, v.pos, v.at)
+        return true
+    }
+}

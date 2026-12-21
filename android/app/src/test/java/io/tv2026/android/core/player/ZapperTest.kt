@@ -1,0 +1,52 @@
+package io.tv2026.android.core.player
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ZapperTest {
+    private val opened = mutableListOf<Long>()
+    private fun TestScope.zapper() = Zapper(backgroundScope, open = { opened += it }, settleMs = 400).apply {
+        start(ChannelRing(listOf(1L, 2L, 3L, 4L)), current = 1)
+    }
+
+    @Test fun quickPresses_openOnlyTheLastChannel() = runTest {
+        val z = zapper()
+        z.step(+1); advanceTimeBy(100)
+        z.step(+1); advanceTimeBy(100)
+        z.step(+1)
+        assertEquals("the banner follows each press", 4L, z.target.value)
+        assertEquals(emptyList<Long>(), opened)
+        advanceTimeBy(401); runCurrent()
+        assertEquals(listOf(4L), opened)
+    }
+
+    @Test fun previousChannel_goesBackToTheOneWatchedBefore() = runTest {
+        val z = zapper()
+        z.step(+1); advanceTimeBy(401); runCurrent()
+        z.step(+1); advanceTimeBy(401); runCurrent()
+        z.previous(); advanceTimeBy(401); runCurrent()
+        assertEquals(listOf(2L, 3L, 2L), opened)
+        z.previous(); advanceTimeBy(401); runCurrent()
+        assertEquals(3L, opened.last())
+    }
+
+    @Test fun hasPrevious_onceAChannelWasLeft() = runTest {
+        val z = zapper()
+        assertEquals(false, z.hasPrevious.value)
+        z.step(+1); advanceTimeBy(401); runCurrent()
+        assertEquals(true, z.hasPrevious.value)
+    }
+
+    @Test fun noPreviousYet_doesNothing() = runTest {
+        val z = zapper()
+        z.previous(); advanceTimeBy(1000); runCurrent()
+        assertEquals(emptyList<Long>(), opened)
+        assertEquals(1L, z.target.value)
+    }
+}

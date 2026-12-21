@@ -334,13 +334,14 @@ class CatalogRepository(
         }.flow
 
     /** Channels of [provider] (null: all providers). */
-    fun livePager(categoryId: String?, search: String, provider: Int? = null): Flow<PagingData<LiveStreamEntity>> =
-        Pager(PAGING) {
-            dao.livePaging(CatalogQuery.build("live_streams", categoryId, search, SortOrder.PROVIDER, "position",
-                idRange = provider?.let { Triple("stream_id", ProviderIds.first(it), ProviderIds.last(it)) }))
-        }.flow
+    fun livePager(list: LiveList): Flow<PagingData<LiveStreamEntity>> =
+        Pager(PAGING) { dao.livePaging(io.tv2026.android.core.db.LiveQuery.build(list)) }.flow
+
+    /** The same list's channel ids, in order (the player zaps through them). */
+    suspend fun liveIds(list: LiveList): List<Long> = dao.liveIds(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = true))
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)
+    suspend fun live(id: Long): LiveStreamEntity? = dao.live(id)
     suspend fun vodInfo(id: Long): VodInfo =
         clientFor(id).getVodInfo(ProviderIds.remote(id)).copy(streamId = id)
 

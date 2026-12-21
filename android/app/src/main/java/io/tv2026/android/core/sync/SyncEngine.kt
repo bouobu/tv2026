@@ -136,4 +136,5 @@ object SyncTypes {
     const val PROGRESS = "progress"
     const val WATCHED = "watched"
     const val MY_LIST = "mylist"
+    const val LIVE_FAVORITE = "livefav"
 }

@@ -211,8 +211,12 @@ abstract class CatalogDao(private val db: RoomDatabase) {
 
     // ------------------------------------------------------------ live
 
-    @RawQuery(observedEntities = [LiveStreamEntity::class])
+    @RawQuery(observedEntities = [LiveStreamEntity::class, io.tv2026.android.core.data.LiveFavoriteEntity::class, io.tv2026.android.core.data.LiveRecentEntity::class])
     abstract fun livePaging(query: SupportSQLiteQuery): PagingSource<Int, LiveStreamEntity>
+
+    /** The ids of a [LiveQuery] list (built with idsOnly), for zapping. */
+    @RawQuery
+    abstract suspend fun liveIds(query: SupportSQLiteQuery): List<Long>
 
     @Query("SELECT * FROM live_streams WHERE stream_id = :id")
     abstract suspend fun live(id: Long): LiveStreamEntity?
@@ -255,7 +259,15 @@ abstract class CatalogDao(private val db: RoomDatabase) {
         // Its "Ma liste" entries (unplayable now) and the new-episode checks of titles gone.
         deleteMyListRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteOrphanNewEpisodes()
+        deleteLiveFavoritesRange(ProviderIds.first(provider), ProviderIds.last(provider))
+        deleteLiveRecentRange(ProviderIds.first(provider), ProviderIds.last(provider))
     }
+
+    @Query("DELETE FROM live_favorites WHERE stream_id BETWEEN :first AND :last")
+    protected abstract suspend fun deleteLiveFavoritesRange(first: Long, last: Long)
+
+    @Query("DELETE FROM live_recent WHERE stream_id BETWEEN :first AND :last")
+    protected abstract suspend fun deleteLiveRecentRange(first: Long, last: Long)
 
     @Query("DELETE FROM my_list WHERE id BETWEEN :first AND :last")
     protected abstract suspend fun deleteMyListRange(first: Long, last: Long)
