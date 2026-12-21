@@ -18,6 +18,14 @@ object SearchText {
      * original regex chain (`\\p{Mn}+` → "", `[^\\p{L}\\p{N}]+` → " "), in one pass:
      * the regexes made a 200k-title refresh crawl on a 32-bit TV box.
      */
+    /** A name found by what was typed: every word of [query] in it (accents, case ignored). */
+    fun matches(name: String, query: String): Boolean {
+        val words = normalize(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return true
+        val n = normalize(name)
+        return words.all { it in n }
+    }
+
     fun normalize(value: String?): String {
         if (value == null) return ""
         val lower = value.lowercase()

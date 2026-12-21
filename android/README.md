@@ -8,11 +8,11 @@ needed. The interface is in French, like the desktop app.
 
 | Area | What it does |
 |---|---|
-| Catalogue | Films, Séries, Direct; kept offline in Room; search (typed, voice, actors); sort; filter by TMDB genre or provider category; "Seulement en français" switch; automatic update (6 / 12 / 24 h) |
+| Catalogue | Films, Séries, Direct; kept offline in Room; search (typed, voice, actors); sort; filter by TMDB genre or provider category (with a search box in the list); "Seulement en français" switch; automatic update (6 / 12 / 24 h) |
 | Versions | Copies of a title (FR / VOSTFR / 4K…, several providers) grouped into one card with a version picker |
 | Several providers | Listed in Réglages (subscription end shown, red two weeks before); one shared catalogue; Direct per provider; one connection limit per provider |
 | Detail pages | Cast with photos (TMDB), actor pages, episode summaries, "Dans le même esprit" row, "Ma liste", "Sur la TV" |
-| Direct | Favoris (own order) and Récentes; zapping with Up/Down (or a swipe) through the list the channel was opened from (favourites or the provider's channels when opened from elsewhere), "Chaîne précédente", star in the player, banner with the programme on now and next; the programme on now under each channel |
+| Direct | Opens on Favoris (own order); Récentes; provider categories in a "Filtrer" list with a search box, as in Films and Séries; zapping with Up/Down (or a swipe) through the list the channel was opened from (favourites or the provider's channels when opened from elsewhere), "Chaîne précédente", star in the player, banner with the programme on now and next; the programme on now under each channel |
 | Guide | The provider's XMLTV guide kept on the device (−2 h, or −7 days with replay, to +3 days), refreshed once a day while the app is open, on Wi-Fi only like downloads ("Charger le guide" any time); TV grid (channels × half-hours, remote moves by programme); per-channel day list on phones; programme search ("Dans les programmes"), also by voice |
 | Replay | "Revoir" an ended programme and "Depuis le début" for the one on now, on channels with replay (start time sent in the provider's time zone); resume per programme |
 | Reminders | "Me rappeler" on an upcoming programme: a notification 2 minutes before (up to 12 if exact alarms aren't allowed), a banner instead when the TV app is open; "Mes rappels" in Direct; synced between the household's devices |

@@ -11,6 +11,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Check
+import io.tv2026.android.ui.common.tvInitialFocus
+import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.launch
 import io.tv2026.android.ui.common.tvAboveChips
 import io.tv2026.android.ui.common.tvSelectedChip
@@ -241,6 +245,8 @@ fun LiveScreen() {
                 Icon(Icons.Default.Clear, "Effacer")
             }
             VoiceSearchButton("Quelle chaîne ?") { vm.search.value = it }
+            // The provider's categories, as in Films and Séries (a list with its own search).
+            LiveFilterButton(categories, selected.takeIf { special == null }, all = special == null && selected == null) { vm.pickCategory(it) }
             // "Mes rappels" (always there: a button vanishing with the last reminder dropped the
             // remote's focus on the side menu).
             androidx.compose.material3.IconButton(
@@ -300,10 +306,13 @@ fun LiveScreen() {
                 val on = special == null && selected == null
                 FilterChip(on, { vm.pickCategory(null) }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
             }
-            items(categories, key = { it.categoryId }) { c ->
-                val on = special == null && selected == c.categoryId
-                FilterChip(on, { vm.pickCategory(c.categoryId) }, { Text(c.categoryName) }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
-            }
+        }
+        if (special == null) categories.firstOrNull { it.categoryId == selected }?.let { c ->
+            Text(
+                "Filtre : ${c.categoryName}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp),
+            )
         }
         val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading && found.isEmpty()
         if (total == 0) {
@@ -503,4 +512,67 @@ private fun EpgDialog(ch: LiveStreamEntity, vm: LiveViewModel, onWatch: () -> Un
             }
         },
     )
+}
+
+/** Filter icon (as in Films and Séries): the provider's categories, with a search box. */
+@Composable
+private fun LiveFilterButton(
+    categories: List<io.tv2026.android.core.db.CategoryEntity>,
+    current: String?,
+    /** "Toutes les chaînes" is the list shown (not Favoris or Récentes). */
+    all: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val pill = RoundedCornerShape(50)
+    IconButton(onClick = { open = true }, modifier = Modifier.tvFocus(pill, 1.1f)) {
+        androidx.compose.material3.BadgedBox(badge = { if (current != null) androidx.compose.material3.Badge() }) {
+            Icon(
+                Icons.Default.FilterList, "Filtrer",
+                tint = if (current != null) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+            )
+        }
+    }
+    if (!open) return
+    var query by remember { mutableStateOf("") }
+    val shown = categories.filter { io.tv2026.android.core.data.SearchText.matches(it.categoryName, query) }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        confirmButton = { TextButton(onClick = { open = false }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Fermer") } },
+        title = { Text("Filtrer") },
+        text = {
+            Column {
+                io.tv2026.android.ui.common.FilterSearchField(query, { query = it })
+                var arriving by remember { mutableStateOf(true) }
+                val start = if (current == null) 0 else shown.indexOfFirst { it.categoryId == current } + 2
+                androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(start.coerceAtLeast(0))) {
+                    if (query.isBlank()) item { FilterChoice("Toutes les chaînes", all, arriving, { arriving = false }) { open = false; onSelect(null) } }
+                    item {
+                        Text(
+                            if (shown.isEmpty()) "Aucune catégorie trouvée." else "Catégories du fournisseur",
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(shown, key = { it.categoryId }) { c ->
+                        FilterChoice(c.categoryName, c.categoryId == current, arriving, { arriving = false }) { open = false; onSelect(c.categoryId) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun FilterChoice(name: String, isCurrent: Boolean, arriving: Boolean, arrived: () -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().tvInitialFocus(isCurrent && arriving, arrived).tvFocus(zoom = 1f).clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(24.dp)) { if (isCurrent) Icon(Icons.Default.Check, "Choix actuel", tint = MaterialTheme.colorScheme.primary) }
+        Text(
+            name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }

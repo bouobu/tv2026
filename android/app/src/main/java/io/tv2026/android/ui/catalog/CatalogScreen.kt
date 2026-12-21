@@ -333,23 +333,32 @@ private fun FilterButton(
     }
     if (!open) return
 
+    var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
     val lines = buildList {
         add(FilterLine.Choice(CatalogFilter.All, if (kind == CatalogKind.VOD) "Tous les films" else "Toutes les séries"))
         add(FilterLine.Header("Genres"))
         when {
+            searching -> Unit
             !hasTmdbKey -> add(FilterLine.Note("Ajoutez une clé TMDB dans les Réglages pour filtrer par genre (Action, Comédie…)."))
             progress != null && progress.done < progress.total -> add(FilterLine.Note("Recherche des genres en cours : ${"%,d".format(java.util.Locale.FRENCH, progress.done)} / ${"%,d".format(java.util.Locale.FRENCH, progress.total)} titres. La liste se complète au fur et à mesure."))
             genres.isEmpty() -> add(FilterLine.Note("Genres pas encore disponibles."))
         }
-        genres.forEach { add(FilterLine.Choice(CatalogFilter.Genre(it.genreId), it.name, it.titles)) }
+        genres.filter { io.tv2026.android.core.data.SearchText.matches(it.name, query) }
+            .forEach { add(FilterLine.Choice(CatalogFilter.Genre(it.genreId), it.name, it.titles)) }
         if (categories.isNotEmpty()) {
             // Several providers: each one's categories under its name.
             val byProvider = categories.groupBy { io.tv2026.android.core.data.ProviderIds.categoryProvider(it.categoryId) }
             byProvider.forEach { (p, list) ->
                 add(FilterLine.Header(providers?.get(p)?.let { "Catégories — $it" } ?: "Catégories du fournisseur"))
-                list.forEach { add(FilterLine.Choice(CatalogFilter.Category(it.categoryId), it.categoryName)) }
+                list.filter { io.tv2026.android.core.data.SearchText.matches(it.categoryName, query) }
+                    .forEach { add(FilterLine.Choice(CatalogFilter.Category(it.categoryId), it.categoryName)) }
             }
         }
+    }.let { all ->
+        // Searching: headers left without any line under them go.
+        if (!searching) all
+        else all.filterIndexed { i, l -> l !is FilterLine.Header || all.getOrNull(i + 1) is FilterLine.Choice }
     }
     val selectedIndex = lines.indexOfFirst { it is FilterLine.Choice && it.filter == current }.coerceAtLeast(0)
     androidx.compose.material3.AlertDialog(
@@ -361,8 +370,10 @@ private fun FilterButton(
             // Only on opening: scrolled away and back, the current line must not take the focus again.
             var arriving by remember { mutableStateOf(true) }
             // +1: the French switch comes first.
+            androidx.compose.foundation.layout.Column {
+            io.tv2026.android.ui.common.FilterSearchField(query, { query = it }, "Chercher un genre ou une catégorie")
             androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex.coerceAtLeast(0))) {
-                item {
+                if (!searching) item {
                     // A switch, not a choice: it stays on whatever else is picked, and the list stays open.
                     Row(
                         Modifier.fillMaxWidth().tvFocus(zoom = 1f).clickable { onFrenchOnly(!frenchOnly) }.padding(vertical = 6.dp),
@@ -412,6 +423,7 @@ private fun FilterButton(
                         }
                     }
                 }
+            }
             }
         },
     )

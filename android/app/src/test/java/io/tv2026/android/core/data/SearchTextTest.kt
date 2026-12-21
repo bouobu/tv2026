@@ -1,6 +1,8 @@
 package io.tv2026.android.core.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SearchTextTest {
@@ -36,4 +38,12 @@ class SearchTextTest {
             .replace("œ", "oe").replace("æ", "ae").replace("ß", "ss")
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
+
+    @Test fun filterNames_everyWordFound_accentsAndCaseIgnored() {
+        assertTrue(SearchText.matches("FR | SPORTS HD", "sport"))
+        assertTrue(SearchText.matches("Éducation", "EDUC"))
+        assertTrue("words in any order", SearchText.matches("FR | SPORTS HD", "hd fr"))
+        assertFalse(SearchText.matches("FR | SPORTS HD", "sport be"))
+        assertTrue("nothing typed: all", SearchText.matches("Cinéma", "  "))
+    }
 }
