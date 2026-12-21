@@ -223,15 +223,19 @@ fun LiveScreen() {
         val several = providers.size > 1
         val tv = io.tv2026.android.ui.common.LocalTvMode.current
         val searchActions: @androidx.compose.runtime.Composable () -> Unit = {
-            if (search.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { vm.search.value = "" }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
+            if (search.isNotEmpty()) androidx.compose.material3.IconButton(onClick = {
+                // The button goes away: the focus to the field rather than the side menu.
+                runCatching { searchFocus.requestFocus() }; vm.search.value = ""
+            }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f)) {
                 Icon(Icons.Default.Clear, "Effacer")
             }
             VoiceSearchButton("Quelle chaîne ?") { vm.search.value = it }
-            // "Mes rappels", once there is one.
-            if (reminded.isNotEmpty()) androidx.compose.material3.IconButton(
+            // "Mes rappels" (always there: a button vanishing with the last reminder dropped the
+            // remote's focus on the side menu).
+            androidx.compose.material3.IconButton(
                 onClick = { reminders = true }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f),
             ) {
-                androidx.compose.material3.BadgedBox(badge = { androidx.compose.material3.Badge { Text("${reminded.size}") } }) {
+                androidx.compose.material3.BadgedBox(badge = { if (reminded.isNotEmpty()) androidx.compose.material3.Badge { Text("${reminded.size}") } }) {
                     Icon(Icons.Default.Notifications, "Mes rappels")
                 }
             }

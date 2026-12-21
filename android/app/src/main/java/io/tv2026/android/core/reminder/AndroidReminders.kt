@@ -64,7 +64,9 @@ class ReminderReceiver : BroadcastReceiver() {
                     val key = intent.getStringExtra(KEY) ?: return@launch
                     val r = c.reminders.find(key) ?: return@launch
                     if (!c.reminders.fire(key)) return@launch
-                    if (c.onScreen && io.tv2026.android.ui.common.isTvDevice(context)) c.reminderAlert.value = r
+                    // TV: a banner while the app is on screen, nothing otherwise (the household's
+                    // decision: TV notifications go unseen, the phone's ring).
+                    if (io.tv2026.android.ui.common.isTvDevice(context)) { if (c.onScreen) c.reminderAlert.value = r }
                     else ReminderNotifier.show(context, r)
                 } else {
                     c.reminders.reconcile()

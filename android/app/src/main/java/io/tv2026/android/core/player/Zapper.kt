@@ -23,7 +23,7 @@ class ChannelRing(private val ids: List<Long>) {
  * it); the channel only opens once the presses stop for [settleMs], so zapping through five
  * channels opens one stream, not five (each opening takes a provider connection).
  */
-class Zapper(private val scope: CoroutineScope, private val open: (Long) -> Unit, private val settleMs: Long = 400) {
+class Zapper(private val scope: CoroutineScope, private val open: (Long) -> Unit, private val settleMs: Long = 300) {
     private val _target = MutableStateFlow<Long?>(null)
     val target: StateFlow<Long?> = _target
     private val _hasPrevious = MutableStateFlow(false)

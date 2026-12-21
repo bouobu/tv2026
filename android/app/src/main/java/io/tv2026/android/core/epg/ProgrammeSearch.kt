@@ -13,7 +13,8 @@ object ProgrammeSearch {
     fun ftsQuery(text: String): String? = WORD.findAll(text.lowercase())
         .map { it.value }
         .filter { it.length >= 2 && it !in OPERATORS }
-        .joinToString(" ") { "$it*" }
+        // Two letters ("le", "la"): the word itself, as a prefix it would match nearly everything.
+        .joinToString(" ") { if (it.length >= 3) "$it*" else it }
         .ifEmpty { null }
 
     /** On air first, then what's coming (soonest first), then ended ones that can be replayed (latest first). */

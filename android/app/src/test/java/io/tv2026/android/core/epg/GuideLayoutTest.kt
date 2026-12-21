@@ -59,4 +59,12 @@ class GuideLayoutTest {
         assertEquals(GuideLayout.Phase.NOW, GuideLayout.phase(half, half + h, now = half + h - 1))
         assertEquals(GuideLayout.Phase.PAST, GuideLayout.phase(half, half + h, now = half + h))
     }
+
+    @Test fun nowAndNext_fromAChannelsRow() {
+        fun p(s: Long, e: Long) = EpgProgrammeEntity(provider = 0, channel = "a", start = s, stop = e, title = "$s", description = null)
+        val row = listOf(p(0, 100), p(100, 200), p(200, 300))
+        assertEquals(p(100, 200) to p(200, 300), GuideLayout.nowAndNext(row, 150))
+        assertEquals("gap: nothing on, next known", null to p(200, 300), GuideLayout.nowAndNext(listOf(p(0, 100), p(200, 300)), 150))
+        assertEquals(null to null, GuideLayout.nowAndNext(emptyList(), 150))
+    }
 }

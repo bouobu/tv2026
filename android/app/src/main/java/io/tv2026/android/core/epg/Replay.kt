@@ -47,10 +47,12 @@ class ReplayResolver(
         val listed = runCatching { table(streamId) }.getOrNull()
             ?.firstOrNull { it.startSecs == start && !it.startText.isNullOrBlank() }?.startText
         if (listed != null) return listed.trim()
-        val zone = zones[provider] ?: (
-            runCatching { timezone(provider) }.getOrNull()
-                ?.let { runCatching { ZoneId.of(it.trim()) }.getOrNull() } ?: device
-            ).also { zones[provider] = it }
+        val zone = zones[provider] ?: runCatching { timezone(provider) }.fold(
+            // Kept once the provider answered (an unknown zone too: the device's then); not
+            // after a failure (offline), or that provider would keep the device's for good.
+            onSuccess = { tz -> (tz?.let { runCatching { ZoneId.of(it.trim()) }.getOrNull() } ?: device).also { zones[provider] = it } },
+            onFailure = { device },
+        )
         return Replay.startText(start, zone)
     }
 }
@@ -64,14 +66,21 @@ class ReplayAwareProgress(
     private val get: (String) -> Long?,
     private val put: (String, Long) -> Unit,
     private val remove: (String) -> Unit,
+    private val keys: () -> Set<String> = { emptySet() },
+    private val now: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : ProgressStore {
     private fun key(req: PlayRequest) = "${req.id}@${req.replayStart}"
 
     override suspend fun get(req: PlayRequest): Long? =
         if (req.kind == PlayKind.REPLAY) get(key(req)) else delegate.get(req)
 
-    override suspend fun save(req: PlayRequest, positionMs: Long, durationMs: Long) =
-        if (req.kind == PlayKind.REPLAY) put(key(req), positionMs) else delegate.save(req, positionMs, durationMs)
+    override suspend fun save(req: PlayRequest, positionMs: Long, durationMs: Long) {
+        if (req.kind != PlayKind.REPLAY) return delegate.save(req, positionMs, durationMs)
+        put(key(req), positionMs)
+        // Programmes past the replay window can't be watched again: their positions go.
+        val oldest = now() - 8 * 86_400L
+        for (k in keys()) if ((k.substringAfter('@').toLongOrNull() ?: continue) < oldest) remove(k)
+    }
 
     override suspend fun clear(req: PlayRequest) =
         if (req.kind == PlayKind.REPLAY) remove(key(req)) else delegate.clear(req)

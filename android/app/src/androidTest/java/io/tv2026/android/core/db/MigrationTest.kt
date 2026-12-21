@@ -64,4 +64,19 @@ class MigrationTest {
     }
 
     private companion object { const val LATEST = 18 }
+
+    @Test
+    fun v17_to18_indexesTheGuideAlreadyThere_andFollowsChanges() {
+        helper.createDatabase(name, 17).use { db ->
+            db.execSQL("INSERT INTO epg_programmes (provider, channel, start, stop, title, description) VALUES (0, 'a', 0, 10, 'Journal télévisé', NULL)")
+        }
+        helper.runMigrationsAndValidate(name, 18, true, MIGRATION_17_18).use { db ->
+            fun found(q: String) = db.query("SELECT COUNT(*) FROM epg_fts WHERE epg_fts MATCH '$q'").use { it.moveToFirst(); it.getInt(0) }
+            assertEquals("rows from before the upgrade", 1, found("televise*"))
+            db.execSQL("INSERT INTO epg_programmes (provider, channel, start, stop, title, description) VALUES (0, 'a', 10, 20, 'Météo', NULL)")
+            assertEquals(1, found("meteo*"))
+            db.execSQL("DELETE FROM epg_programmes")
+            assertEquals(0, found("televise*") + found("meteo*"))
+        }
+    }
 }

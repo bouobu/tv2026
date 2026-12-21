@@ -231,10 +231,15 @@ abstract class CatalogDao(private val db: RoomDatabase) {
         deleteRemindersRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteLiveRecentRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteGuide(provider)
+        deleteGuideStaging(provider)
     }
 
     @Query("DELETE FROM epg_programmes WHERE provider = :provider")
     protected abstract suspend fun deleteGuide(provider: Int)
+
+    /** An import cut short (or under way) for it. */
+    @Query("DELETE FROM epg_staging WHERE provider = :provider")
+    protected abstract suspend fun deleteGuideStaging(provider: Int)
 
     /** A provider's channels' guide ids (trimmed), for the guide import. */
     @Query("SELECT DISTINCT TRIM(epg_channel_id) FROM live_streams WHERE stream_id BETWEEN :first AND :last AND epg_channel_id IS NOT NULL AND TRIM(epg_channel_id) <> ''")

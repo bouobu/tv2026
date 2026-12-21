@@ -46,6 +46,13 @@ class GuideDbTest {
         assertEquals(1, opened)
     }
 
+    @Test fun removingAProvider_dropsItsStagedGuideToo() = runBlocking {
+        db.guideDao().stage(listOf(io.tv2026.android.core.epg.EpgProgrammeEntity(provider = 2, channel = "a", start = 0, stop = 1, title = "x", description = null)))
+        db.catalogDao().deleteProvider(2)
+        val left = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM epg_staging").use { it.moveToFirst(); it.getInt(0) }
+        assertEquals(0, left)
+    }
+
     @Test fun aProgrammeListedTwice_keptOnce() = runBlocking {
         // Guides merged from several sources repeat programmes; screens key rows by channel + start.
         val p = """<programme start="20261221200000 +0000" stop="20261221210000 +0000" channel="a"><title>%s</title></programme>"""

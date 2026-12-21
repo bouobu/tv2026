@@ -80,4 +80,29 @@ class ReplayTest {
         store.get(PlayRequest(PlayKind.MOVIE, 5, "mp4", "Film"))
         assertEquals(1, delegate.got)
     }
+
+    @Test fun resolver_retriesTheZoneAfterAFailure() = runBlocking {
+        // Offline once must not pin the device's zone on that provider for good.
+        var up = false
+        val r = ReplayResolver(table = { emptyList() }, timezone = { if (up) "America/New_York" else throw java.io.IOException("down") }, device = brussels)
+        assertEquals("2026-12-21 21:00:00", r.startText(5, 0, t))
+        up = true
+        assertEquals("2026-12-21 15:00:00", r.startText(5, 0, t))
+    }
+
+    @Test fun replayResume_oldProgrammesForgotten() = runBlocking {
+        val saved = HashMap<String, Long>()
+        val delegate = object : ProgressStore {
+            override suspend fun get(req: PlayRequest): Long? = null
+            override suspend fun save(req: PlayRequest, positionMs: Long, durationMs: Long) {}
+            override suspend fun clear(req: PlayRequest) {}
+        }
+        val store = ReplayAwareProgress(
+            delegate, get = { saved[it] }, put = { k, v -> saved[k] = v }, remove = { saved.remove(it) },
+            keys = { saved.keys.toSet() }, now = { t },
+        )
+        saved["5@${t - 9 * day}"] = 1; saved["5@${t - 2 * day}"] = 2
+        store.save(PlayRequest(PlayKind.REPLAY, 5, "ts", "J", replayStart = t - h, startText = "x", durationMin = 30), 3, 10)
+        assertEquals(setOf("5@${t - 2 * day}", "5@${t - h}"), saved.keys)
+    }
 }

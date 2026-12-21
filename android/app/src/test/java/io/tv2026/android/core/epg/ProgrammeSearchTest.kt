@@ -9,7 +9,7 @@ class ProgrammeSearchTest {
     private val t = 1_797_883_200L
 
     @Test fun query_wordsAsPrefixes_operatorsAndQuotesDropped() {
-        assertEquals("le* match* bruges* anderlecht*", ProgrammeSearch.ftsQuery("le match Bruges-Anderlecht"))
+        assertEquals("le match* bruges* anderlecht*", ProgrammeSearch.ftsQuery("le match Bruges-Anderlecht"))
         assertEquals("journal*", ProgrammeSearch.ftsQuery("  \"Journal\" OR* -( ) "))
         assertEquals("été* télé*", ProgrammeSearch.ftsQuery("Été télé"))
         assertNull("too short to search", ProgrammeSearch.ftsQuery("a"))
@@ -30,5 +30,10 @@ class ProgrammeSearchTest {
             replay = { it.id != 6L },
         )
         assertEquals(listOf(3L, 5L, 4L, 2L, 1L), sorted.map { it.id })
+    }
+
+    @Test fun twoLetterWords_wholeWordsOnly() {
+        // "le*" would expand to every word starting with "le": slow on a box, and no use.
+        assertEquals("le match* tf1*", ProgrammeSearch.ftsQuery("le match TF1"))
     }
 }

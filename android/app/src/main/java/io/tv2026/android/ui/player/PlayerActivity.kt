@@ -40,7 +40,9 @@ import io.tv2026.android.core.player.VlcPlayerEngine
 import io.tv2026.android.ui.common.factory
 import io.tv2026.android.ui.theme.Tv2026Theme
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -107,11 +109,31 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
     /** What is on now on the channel playing (provider's guide), for the banner. */
     val onNow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
+    /** The channel shown in the banner: what is on (local guide) and what follows. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val bannerGuide = bannerChannel
+        .mapLatest { ch ->
+            if (ch == null) return@mapLatest null to null
+            val now = System.currentTimeMillis() / 1000
+            runCatching { io.tv2026.android.core.epg.GuideLayout.nowAndNext(container.guideReader.row(ch, now - 6 * 3_600, now + 12 * 3_600), now) }
+                .getOrDefault(null to null)
+        }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null to null)
+    val favorites = container.liveChannels.favoriteIds
+        .map { it.toSet() }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptySet())
+
+    fun toggleFavorite(id: Long) { viewModelScope.launch { runCatching { container.liveChannels.toggleFavorite(id) } } }
+
     fun startZapping(req: PlayRequest, list: io.tv2026.android.core.data.LiveList?) {
         zapping.value = false
-        if (!req.isLive || list == null) return
+        if (!req.isLive) return
         viewModelScope.launch {
-            val ids = runCatching { container.catalog.liveIds(list) }.getOrDefault(emptyList())
+            // Opened from elsewhere (a reminder, "Ce soir"): its favourites, else its provider.
+            val l = list ?: io.tv2026.android.core.data.LiveList.around(
+                req.id, favorite = runCatching { container.liveChannels.favoriteIds.first().contains(req.id) }.getOrDefault(false),
+            )
+            val ids = runCatching { container.catalog.liveIds(l) }.getOrDefault(emptyList())
             zapper.start(io.tv2026.android.core.player.ChannelRing(ids), req.id)
             zapping.value = ids.size > 1
         }
@@ -201,6 +223,9 @@ class PlayerActivity : ComponentActivity() {
                     zap = if (vm.zapping.collectAsState().value) LiveZap(
                         channel = vm.bannerChannel.collectAsState().value,
                         onNow = vm.onNow.collectAsState().value,
+                        guide = vm.bannerGuide.collectAsState().value,
+                        favorite = vm.bannerChannel.collectAsState().value?.streamId?.let { it in vm.favorites.collectAsState().value } ?: false,
+                        toggleFavorite = { vm.bannerChannel.value?.let { vm.toggleFavorite(it.streamId) } },
                         hasPrevious = vm.zapper.hasPrevious.collectAsState().value,
                         step = vm.zapper::step,
                         previous = vm.zapper::previous,

@@ -75,6 +75,10 @@ object Xmltv {
                     continue
                 }
                 val close = buf.indexOf(CLOSE, tagEnd)
+                // Another programme opening first: this one was never closed, skip it (and
+                // don't hold the rest of the file waiting for its end).
+                val next = findOpen(buf, tagEnd + 1)
+                if (next >= 0 && (close < 0 || next < close)) { pos = next; continue }
                 if (close < 0) { pos = open; break }
                 element(tag, buf.substring(tagEnd + 1, close))?.let { yield(it) }
                 pos = close + CLOSE.length

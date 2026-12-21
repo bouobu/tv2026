@@ -15,7 +15,16 @@ data class LiveList(
     val category: String? = null,
     val special: LiveSpecial? = null,
     val search: String = "",
-)
+) {
+    companion object {
+        /**
+         * The list to zap through when a channel was opened from elsewhere (a reminder, "Ce
+         * soir"): its provider's favourites if it is one, else all of that provider's channels.
+         */
+        fun around(channel: Long, favorite: Boolean): LiveList =
+            LiveList(provider = ProviderIds.provider(channel), special = if (favorite) LiveSpecial.FAVORITES else null)
+    }
+}
 
 /** A favourite channel; [position] orders them (per provider, as Direct shows one at a time). */
 @Entity(tableName = "live_favorites", primaryKeys = ["stream_id"])

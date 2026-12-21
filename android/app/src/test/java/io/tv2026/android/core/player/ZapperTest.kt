@@ -54,4 +54,10 @@ class ZapperTest {
         assertEquals(LiveBack.HIDE_BANNER, LiveBack.of(bannerShown = true))
         assertEquals(LiveBack.LEAVE, LiveBack.of(bannerShown = false))
     }
+
+    @Test fun byDefault_opensAfterAPauseOf300ms() = runTest {
+        val z = Zapper(backgroundScope, open = { opened += it }).apply { start(ChannelRing(listOf(1L, 2L)), current = 1) }
+        z.step(+1); advanceTimeBy(301); runCurrent()
+        assertEquals(listOf(2L), opened)
+    }
 }

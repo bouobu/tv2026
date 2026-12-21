@@ -54,4 +54,10 @@ class LiveChannelsTest {
         assertEquals(setOf(p0(1), p0(2)), (1L..12L).map(::p0).toSet() - ids.toSet())
         assertEquals(1, ids.count { ProviderIds.provider(it) == 1 })
     }
+
+    @Test fun opened_withoutAList_zapsThroughFavouritesOrTheWholeProvider() {
+        val id = ProviderIds.global(2, 77)
+        assertEquals(LiveList(provider = 2, special = LiveSpecial.FAVORITES), LiveList.around(id, favorite = true))
+        assertEquals(LiveList(provider = 2), LiveList.around(id, favorite = false))
+    }
 }

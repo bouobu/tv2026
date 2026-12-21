@@ -81,4 +81,8 @@ object GuideLayout {
 
     /** The local day of [t], to group a channel's programmes. */
     fun day(t: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochSecond(t).atZone(zone).toLocalDate()
+
+    /** What is on at [now] on a channel ([row]: its programmes in order) and what follows. */
+    fun nowAndNext(row: List<EpgProgrammeEntity>, now: Long): Pair<EpgProgrammeEntity?, EpgProgrammeEntity?> =
+        row.firstOrNull { it.start <= now && now < it.stop } to row.firstOrNull { it.start > now }
 }

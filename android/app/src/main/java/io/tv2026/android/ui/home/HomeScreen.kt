@@ -116,7 +116,8 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
         io.tv2026.android.ui.live.ProgrammeSheet(
             ch, io.tv2026.android.core.epg.GuideLayout.Slot(p.start, p.stop, p), System.currentTimeMillis() / 1000,
             onWatch = { sheet = null; live() }, onDismiss = { sheet = null },
-            onReplay = { prog -> sheet = null; scope.launch { runCatching { container.catalog.replayRequest(ch, prog) }.onSuccess { PlayerActivity.start(context, it) } } },
+            onReplay = { prog -> sheet = null; scope.launch { runCatching { container.catalog.replayRequest(ch, prog) }.onSuccess { PlayerActivity.start(context, it) }
+                .onFailure { android.widget.Toast.makeText(context, "Replay non disponible pour ce programme.", android.widget.Toast.LENGTH_LONG).show() } } },
             reminded = io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded,
             onRemind = { prog -> sheet = null; remind(ch, prog) },
         )

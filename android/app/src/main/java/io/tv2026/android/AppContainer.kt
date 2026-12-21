@@ -60,6 +60,7 @@ class AppContainer(context: Context) {
             get = { k -> prefs.getLong(k, -1).takeIf { it >= 0 } },
             put = { k, v -> prefs.edit().putLong(k, v).apply() },
             remove = { k -> prefs.edit().remove(k).apply() },
+            keys = { prefs.all.keys },
         )
     }
     val tmdbKey = TmdbKeyStore(context)
@@ -116,7 +117,8 @@ class AppContainer(context: Context) {
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = {
-            appScope.launch { runCatching { guide.refresh(force = true) } }
+            // Due ones only (over 20 h old): updates run twice a day, a guide can weigh 100 MB.
+            appScope.launch { runCatching { guide.refresh(force = false) } }
             cast.clearCaches()
             appScope.launch { runCatching { myList.refreshGroups() } }
             genres.start()

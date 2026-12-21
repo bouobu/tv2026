@@ -68,4 +68,10 @@ class XmltvTest {
         assertEquals("Oui", p.title)
         assertEquals(1_797_883_200L, p.start)
     }
+
+    @Test fun anUnterminatedProgramme_doesNotSwallowTheNextOne() {
+        val xml = """<tv><programme start="20261221200000 +0000" stop="20261221210000 +0000" channel="a"><title>Cassé</title>""" +
+            """<programme start="20261221210000 +0000" stop="20261221220000 +0000" channel="a"><title>Journal</title></programme></tv>"""
+        assertEquals(listOf("Journal"), parse(xml.byteInputStream()).map { it.title })
+    }
 }

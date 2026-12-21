@@ -1,6 +1,8 @@
 package io.tv2026.android.ui.player
 
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -215,7 +217,7 @@ fun PlayerScreen(
         val bannerChannel = zap?.channel
         AnimatedVisibility(bannerVisible && !controlsVisible && bannerChannel != null, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomStart)) {
-            if (bannerChannel != null) ChannelBanner(bannerChannel, onNow = zap.onNow.takeIf { bannerChannel.streamId == ui.request?.id })
+            if (bannerChannel != null) ChannelBanner(bannerChannel, onNow = zap.onNow.takeIf { bannerChannel.streamId == ui.request?.id }, guide = zap.guide)
         }
 
         AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut()) {
@@ -416,6 +418,10 @@ private fun Controls(
             ) {
                 if (nextEpisode != null) TextIconButton(Icons.Default.SkipNext, "Épisode suivant") { onNext() }
                 if (zap != null && zap.hasPrevious) TextIconButton(Icons.Default.History, "Chaîne précédente") { zap.previous(); onInteract() }
+                if (zap?.channel != null) TextIconButton(
+                    if (zap.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    if (zap.favorite) "Retirer des favoris" else "Favori",
+                ) { zap.toggleFavorite(); onInteract() }
                 TextIconButton(Icons.Default.Audiotrack, "Audio", enabled = e.audioTracks.size > 1) { onTracks(TrackDialog.AUDIO) }
                 TextIconButton(Icons.Default.Subtitles, "Sous-titres", enabled = e.subtitleTracks.isNotEmpty()) { onTracks(TrackDialog.SUBTITLES) }
                 TextIconButton(Icons.Default.GraphicEq, if (avOffsetMs == 0L) "Synchro" else "Synchro ${if (avOffsetMs > 0) "+" else ""}$avOffsetMs ms") { onTracks(TrackDialog.SYNC) }
@@ -550,15 +556,24 @@ internal fun formatTime(ms: Long): String {
 class LiveZap(
     /** The channel being zapped to, else the one playing. */
     val channel: io.tv2026.android.core.db.LiveStreamEntity?,
-    /** On now on the channel playing (null: unknown). */
+    /** On now on the channel playing, from the provider (null: unknown); [guide] comes first. */
     val onNow: String?,
+    /** On now and next on the banner's channel, from the local guide. */
+    val guide: Pair<io.tv2026.android.core.epg.EpgProgrammeEntity?, io.tv2026.android.core.epg.EpgProgrammeEntity?> = null to null,
+    val favorite: Boolean = false,
+    val toggleFavorite: () -> Unit = {},
     val hasPrevious: Boolean,
     val step: (Int) -> Unit,
     val previous: () -> Unit,
 )
 
 @Composable
-private fun ChannelBanner(ch: io.tv2026.android.core.db.LiveStreamEntity, onNow: String?) {
+private fun ChannelBanner(
+    ch: io.tv2026.android.core.db.LiveStreamEntity,
+    onNow: String?,
+    guide: Pair<io.tv2026.android.core.epg.EpgProgrammeEntity?, io.tv2026.android.core.epg.EpgProgrammeEntity?>,
+) {
+    val (now, next) = guide
     Row(
         Modifier.safeDrawingPadding().padding(24.dp)
             .background(Color(0xE60F172A), RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -570,7 +585,17 @@ private fun ChannelBanner(ch: io.tv2026.android.core.db.LiveStreamEntity, onNow:
                 ch.number?.let { Text("$it", color = Color(0xFFFBBF24), style = MaterialTheme.typography.titleLarge) }
                 Text(ch.name, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            onNow?.let { Text("Maintenant : $it", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            (now?.title ?: onNow)?.let { Text("Maintenant : $it", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (now != null) androidx.compose.material3.LinearProgressIndicator(
+                progress = { io.tv2026.android.core.epg.GuideCursor.progress(now, System.currentTimeMillis() / 1000) },
+                modifier = Modifier.width(220.dp).padding(vertical = 4.dp),
+            )
+            next?.let {
+                Text(
+                    "Ensuite ${io.tv2026.android.ui.live.hhmm(it.start)} : ${it.title}",
+                    color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
