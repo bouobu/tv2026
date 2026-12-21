@@ -30,6 +30,30 @@ class GuideDbTest {
         val left = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM epg_staging").use { it.moveToFirst(); it.getInt(0) }
         assertEquals(0, left)
     }
+
+    @Test fun automaticRefresh_waitsForWifi_aRequestedOneDoesNot() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ctx.getSharedPreferences("guide_test_${System.nanoTime()}", android.content.Context.MODE_PRIVATE)
+        var opened = 0
+        val refresher = io.tv2026.android.core.epg.GuideRefresher(
+            GuideImporter(db.guideDao()), prefs, providers = { listOf(0) }, channels = { setOf("a") to false },
+            source = { opened++; xml("p0") }, allowed = { false },
+        )
+        refresher.refresh(force = false)
+        refresher.refresh(force = true)
+        assertEquals("mobile data, Wi-Fi only: no download", 0, opened)
+        refresher.refresh(force = true, requested = true)
+        assertEquals(1, opened)
+    }
+
+    @Test fun aProgrammeListedTwice_keptOnce() = runBlocking {
+        // Guides merged from several sources repeat programmes; screens key rows by channel + start.
+        val p = """<programme start="20261221200000 +0000" stop="20261221210000 +0000" channel="a"><title>%s</title></programme>"""
+        val xml = "<tv>${p.format("Journal")}${p.format("Journal (bis)")}</tv>".byteInputStream()
+        GuideImporter(db.guideDao(), batch = 1).import(0, xml, setOf("a"), 0, Long.MAX_VALUE)
+        assertEquals(1, db.guideDao().count(0))
+        assertEquals("the first one", "Journal", db.guideDao().channel(0, "a").single().title)
+    }
 }
 
 @RunWith(AndroidJUnit4::class)

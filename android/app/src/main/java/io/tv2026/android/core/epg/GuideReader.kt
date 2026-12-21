@@ -27,7 +27,8 @@ class GuideReader(
         val q = ProgrammeSearch.ftsQuery(text) ?: return emptyList()
         val found = dao.searchComing(provider, q, now) + dao.searchEnded(provider, q, from = now - 7 * 86_400L, now = now)
         val byId = channels(provider, found.map { it.channel }.distinct())
-        val kept = found.filter { it.channel in byId }
+        // Programmes are kept once per channel and start (see GuideDao.copyStaging); rows are keyed so.
+        val kept = found.filter { it.channel in byId }.distinctBy { it.channel to it.start }
         return ProgrammeSearch.order(kept, now) { p ->
             Replay.offer(byId.getValue(p.channel).hasArchive, p.start, p.stop, now) == Replay.Offer.REPLAY
         }.take(limit).map { byId.getValue(it.channel) to it }
@@ -41,6 +42,6 @@ class GuideReader(
             val byId = group.toMap()
             for (p in dao.starting(provider, byId.keys.toList(), now, now + hours * 3_600L)) out += byId.getValue(p.channel) to p
         }
-        return out.sortedBy { it.second.start }.take(limit)
+        return out.distinctBy { it.first.streamId to it.second.start }.sortedBy { it.second.start }.take(limit)
     }
 }

@@ -94,6 +94,7 @@ class AppContainer(context: Context) {
     /** Programme reminders; their alarms follow the table (local changes and synced ones). */
     val reminders = io.tv2026.android.core.reminder.Reminders(
         database.reminderDao(), io.tv2026.android.core.reminder.AndroidAlarms(context), now = { System.currentTimeMillis() / 1000 },
+        fired = io.tv2026.android.core.reminder.PrefsStringSet(context.getSharedPreferences("reminders", android.content.Context.MODE_PRIVATE), "fired"),
     )
     /** A reminder due while the app is on a TV screen: shown as a banner (see ReminderReceiver). */
     val reminderAlert = kotlinx.coroutines.flow.MutableStateFlow<io.tv2026.android.core.reminder.ReminderEntity?>(null)
@@ -109,11 +110,9 @@ class AppContainer(context: Context) {
         channels = catalog::guideChannels,
         source = catalog::openGuide,
         log = { Log.i("tv2026.guide", it) },
+        // A guide can weigh 100 MB or more: on Wi-Fi only, unless the user allowed mobile data.
+        allowed = { network.downloadsAllowed.value },
     )
-    init {
-        // Once a day, when the app opens (a little after start, not to slow it down).
-        appScope.launch { kotlinx.coroutines.delay(10_000); runCatching { guide.refresh(force = false) } }
-    }
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = {

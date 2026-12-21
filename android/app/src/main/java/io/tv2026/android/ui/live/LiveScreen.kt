@@ -372,7 +372,7 @@ private fun GuidePane(vm: LiveViewModel, now: Long, reminded: Set<String>, onOpe
             )
             if (running) CircularProgressIndicator()
             else androidx.compose.material3.Button(
-                onClick = { container.appScope.launch { runCatching { container.guide.refresh(force = true) } } },
+                onClick = { container.appScope.launch { runCatching { container.guide.refresh(force = true, requested = true) } } },
                 modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f),
             ) { Text("Charger le guide") }
         }

@@ -31,7 +31,32 @@ class RemindersTest {
     private var now = t
     private val dao = FakeReminderDao()
     private val alarms = FakeAlarms()
-    private val reminders = Reminders(dao, alarms, now = { now })
+    private val fired = HashSet<String>()
+    private val reminders = Reminders(dao, alarms, now = { now }, fired = fired)
+
+    @Test fun aReminderThatFired_isNotArmedAgain_evenByANewProcess() = runBlocking {
+        // The alarm starts the process, whose first reconcile used to re-arm the alarm that had
+        // just fired (its time is past, so it went off again at once).
+        reminders.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h)
+        reminders.reconcile()
+        now = t + h - 120
+        assertTrue(reminders.fire(Reminders.key(5, t + h)))
+        assertFalse("only once", reminders.fire(Reminders.key(5, t + h)))
+        val afresh = FakeAlarms()
+        Reminders(dao, afresh, now = { now }, fired = fired).reconcile()
+        assertEquals(emptyMap<String, Pair<Long, Boolean>>(), afresh.armed)
+    }
+
+    @Test fun setAgainAfterRemoving_alertsAgain() = runBlocking {
+        reminders.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h)
+        reminders.reconcile()
+        assertTrue(reminders.fire(Reminders.key(5, t + h)))
+        reminders.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h)
+        reminders.reconcile()
+        reminders.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h)
+        reminders.reconcile()
+        assertTrue(Reminders.key(5, t + h) in alarms.armed)
+    }
 
     @Test fun toggle_addsThenRemoves() = runBlocking {
         assertTrue(reminders.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h))

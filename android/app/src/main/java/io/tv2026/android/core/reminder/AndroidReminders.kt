@@ -61,7 +61,9 @@ class ReminderReceiver : BroadcastReceiver() {
         c.appScope.launch {
             try {
                 if (intent.action == FIRE) {
-                    val r = intent.getStringExtra(KEY)?.let { c.reminders.find(it) } ?: return@launch
+                    val key = intent.getStringExtra(KEY) ?: return@launch
+                    val r = c.reminders.find(key) ?: return@launch
+                    if (!c.reminders.fire(key)) return@launch
                     if (c.onScreen && io.tv2026.android.ui.common.isTvDevice(context)) c.reminderAlert.value = r
                     else ReminderNotifier.show(context, r)
                 } else {
@@ -111,8 +113,25 @@ object ReminderNotifier {
             .setContentIntent(watch)
             .addAction(0, "Regarder", watch)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setTimeoutAfter((r.stop - System.currentTimeMillis() / 1000).coerceAtLeast(60) * 1000)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify("reminder", id, n) }
+    }
+}
+
+/** A set of strings kept in [prefs] under [name], written through at once (alarms start short processes). */
+class PrefsStringSet(private val prefs: android.content.SharedPreferences, private val name: String) : AbstractMutableSet<String>() {
+    private fun load(): HashSet<String> = HashSet(prefs.getStringSet(name, emptySet()).orEmpty())
+    private fun save(s: Set<String>) { prefs.edit().putStringSet(name, HashSet(s)).commit() }
+    override val size: Int get() = load().size
+    override fun add(element: String): Boolean = load().let { s -> s.add(element).also { if (it) save(s) } }
+    override fun iterator(): MutableIterator<String> {
+        val s = load(); val it = s.iterator()
+        return object : MutableIterator<String> {
+            override fun hasNext() = it.hasNext()
+            override fun next() = it.next()
+            override fun remove() { it.remove(); save(s) }
+        }
     }
 }

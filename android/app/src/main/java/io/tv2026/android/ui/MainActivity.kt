@@ -113,6 +113,10 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(UPDATE_FIRST_CHECK_MS)
                 while (true) {
                     c.updater.updateIfDue(c.settings.autoUpdateHours.value)
+                    // The guide, once a day: here rather than at process start, which alarms and
+                    // boot also cause (no import in a process nobody looks at).
+                    // App scope: the player covering this screen doesn't cancel an import.
+                    c.appScope.launch { runCatching { c.guide.refresh(force = false) } }
                     kotlinx.coroutines.delay(UPDATE_CHECK_EVERY_MS)
                 }
             }

@@ -49,4 +49,9 @@ class ZapperTest {
         assertEquals(emptyList<Long>(), opened)
         assertEquals(1L, z.target.value)
     }
+
+    @Test fun back_hidesTheBannerFirst_thenLeaves() {
+        assertEquals(LiveBack.HIDE_BANNER, LiveBack.of(bannerShown = true))
+        assertEquals(LiveBack.LEAVE, LiveBack.of(bannerShown = false))
+    }
 }

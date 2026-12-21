@@ -153,7 +153,13 @@ fun PlayerScreen(
                             if (zap != null && !bannerVisible) bannerAt++ else poke()
                             true
                         }
-                        Key.Back, Key.Escape -> false
+                        Key.Back, Key.Escape -> {
+                            // Leaving drops the stream (and reopening costs a provider connection).
+                            val shown = bannerVisible && zap?.channel != null
+                            if (io.tv2026.android.core.player.LiveBack.of(shown) == io.tv2026.android.core.player.LiveBack.HIDE_BANNER) {
+                                bannerVisible = false; true
+                            } else false
+                        }
                         else -> { poke(); true }
                     }
                 } else {

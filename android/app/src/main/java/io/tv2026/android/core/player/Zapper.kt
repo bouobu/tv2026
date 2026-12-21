@@ -62,3 +62,12 @@ class Zapper(private val scope: CoroutineScope, private val open: (Long) -> Unit
         }
     }
 }
+
+/** Back in the live player with the controls hidden (the plan: once = banner off, again = exit). */
+enum class LiveBack {
+    HIDE_BANNER, LEAVE;
+
+    companion object {
+        fun of(bannerShown: Boolean): LiveBack = if (bannerShown) HIDE_BANNER else LEAVE
+    }
+}

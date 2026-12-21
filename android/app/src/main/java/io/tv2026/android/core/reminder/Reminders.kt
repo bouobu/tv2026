@@ -46,7 +46,13 @@ interface AlarmPort {
  * programme starts. The table is the truth (synced between the household's devices);
  * [reconcile] arms the alarms it implies and cancels the ones it no longer does.
  */
-class Reminders(private val dao: ReminderDao, private val alarms: AlarmPort, private val now: () -> Long) {
+class Reminders(
+    private val dao: ReminderDao,
+    private val alarms: AlarmPort,
+    private val now: () -> Long,
+    /** Keys whose alert has gone off; kept across processes (see [fire]). */
+    private val fired: MutableSet<String> = HashSet(),
+) {
     private val lock = kotlinx.coroutines.sync.Mutex()
     /** Keys armed by this process (an alarm left from before is checked when it fires). */
     private val armed = HashSet<String>()
@@ -66,10 +72,20 @@ class Reminders(private val dao: ReminderDao, private val alarms: AlarmPort, pri
     /** The reminder an alarm was armed for, if still set. */
     suspend fun find(key: String): ReminderEntity? = dao.all().firstOrNull { key(it.streamId, it.start) == key }
 
+    /**
+     * An alarm went off for [key]: true the first time, false after. Its alarm is not armed
+     * again — re-arming a past time makes it go off at once (it would on every process start
+     * in the minutes before the programme, the start an alarm itself causes).
+     */
+    suspend fun fire(key: String): Boolean = lock.withLock { fired.add(key) }
+
     suspend fun reconcile() = lock.withLock {
         val t = now()
         dao.deleteBefore(t - PRUNE_AFTER)
-        val want = dao.all().filter { it.start > t }
+        val rows = dao.all()
+        // Removed (or pruned) ones forget they fired: set again, they alert again.
+        fired.retainAll(rows.mapTo(HashSet()) { key(it.streamId, it.start) })
+        val want = rows.filter { it.start > t && key(it.streamId, it.start) !in fired }
         val keys = want.mapTo(HashSet()) { key(it.streamId, it.start) }
         for (k in armed - keys) alarms.cancel(k)
         val exact = alarms.canExact

@@ -112,7 +112,8 @@ abstract class GuideDao(private val db: androidx.room.RoomDatabase) : GuideStore
     @Query("DELETE FROM epg_programmes WHERE provider = :provider")
     abstract suspend fun deleteProvider(provider: Int)
 
-    @Query("INSERT INTO epg_programmes (provider, channel, start, stop, title, description) SELECT provider, channel, start, stop, title, description FROM epg_staging WHERE provider = :provider")
+    /** A programme listed twice (guides merged from several sources) is kept once: the first. */
+    @Query("INSERT INTO epg_programmes (provider, channel, start, stop, title, description) SELECT provider, channel, start, stop, title, description FROM epg_staging WHERE id IN (SELECT MIN(id) FROM epg_staging WHERE provider = :provider GROUP BY channel, start)")
     protected abstract suspend fun copyStaging(provider: Int)
 
     @Transaction
@@ -175,13 +176,19 @@ class GuideRefresher(
     private val source: (Int) -> InputStream,
     private val log: (String) -> Unit = {},
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+    private val allowed: () -> Boolean = { true },
 ) {
     private val lock = kotlinx.coroutines.sync.Mutex()
     private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** An import is under way (the guide screen says so). */
     val running: kotlinx.coroutines.flow.StateFlow<Boolean> = _running
 
-    suspend fun refresh(force: Boolean) = lock.withLock {
+    /**
+     * Imports the guides that are due ([force]: all). Automatic ones follow the downloads'
+     * Wi-Fi rule ([allowed]); one the user [requested] does not wait for Wi-Fi.
+     */
+    suspend fun refresh(force: Boolean, requested: Boolean = false) = lock.withLock {
+        if (!requested && !allowed()) return@withLock
         _running.value = true
         try { refreshAll(force) } finally { _running.value = false }
     }
