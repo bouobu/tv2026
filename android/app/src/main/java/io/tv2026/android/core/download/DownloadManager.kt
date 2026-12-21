@@ -9,7 +9,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,8 +80,12 @@ class DownloadManager(
     private val kick = Channel<Unit>(Channel.CONFLATED)
     private val retries = HashMap<Long, RetryPolicy.State>()
     private val mutex = Mutex()
-    private var current: Running? = null
+    @Volatile private var current: Running? = null
     private var loop: Job? = null
+    /** Provider of the transfer being started or running (its lock taken or being taken). */
+    @Volatile private var activeProvider: Int? = null
+    /** A stop asked for before the transfer was running ([current] not set yet): applied when it starts. */
+    @Volatile private var earlyStop: StopReason? = null
 
     private class Running(val id: Long, val job: Job) {
         /** Why the transfer was stopped from outside (null → it failed on its own). */
@@ -90,7 +97,7 @@ class DownloadManager(
     /** Starts the worker. Items left DOWNLOADING by a killed process are re-queued. */
     fun start() {
         if (loop != null) return
-        locks.onPreemptRequested { holder -> if (holder == LockHolder.DOWNLOAD) stopCurrent(StopReason.PREEMPTED) }
+        locks.onPreemptRequested { provider, holder -> if (holder == LockHolder.DOWNLOAD) stopCurrent(StopReason.PREEMPTED, provider) }
         scope.launch { networkAllowed.collect { ok -> if (!ok) stopCurrent(StopReason.NETWORK) else kick() } }
         loop = scope.launch {
             dao.resetInterrupted()
@@ -170,6 +177,17 @@ class DownloadManager(
         }
     }
 
+    /**
+     * A provider was removed: its unfinished downloads can't go on (no credentials any more,
+     * they would retry for minutes) and are removed with their partial files. Finished ones
+     * stay: they play from the disk.
+     */
+    suspend fun dropProvider(provider: Int) {
+        dao.observeAll().first()
+            .filter { io.tv2026.android.core.data.ProviderIds.provider(it.streamId) == provider && it.status != DownloadStatus.COMPLETED }
+            .forEach { delete(it.id) }
+    }
+
     suspend fun moveUp(id: Long) = reorder(id, -1)
     suspend fun moveDown(id: Long) = reorder(id, +1)
 
@@ -207,18 +225,44 @@ class DownloadManager(
             return
         }
         // 3. The provider's single connection (waits while something plays from it).
-        val lock: ConnectionLock = locks.forMedia(next.streamId)
+        val provider = io.tv2026.android.core.data.ProviderIds.provider(next.streamId)
+        val lock: ConnectionLock = locks.of(provider)
         if (lock.current() == LockHolder.PLAYBACK) _status.update { it.copy(waiting = Waiting.PLAYBACK) }
-        val token = lock.acquire(LockHolder.DOWNLOAD)
-        _status.update { it.copy(waiting = Waiting.NONE) }
+        earlyStop = null
+        activeProvider = provider
         try {
-            // Re-read: it may have been paused/deleted while we waited.
-            val row = dao.get(next.id)?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RETRYING }
-                ?: return
-            transfer(row, token)
+            // While waiting, a new item (maybe from a free provider) or a change of the queue
+            // picks again instead of staying stuck behind this provider's playback.
+            val token = acquireOrKick(lock) ?: return
+            _status.update { it.copy(waiting = Waiting.NONE) }
+            try {
+                // Re-read: it may have been paused/deleted while we waited.
+                val row = dao.get(next.id)?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RETRYING }
+                    ?: return
+                transfer(row, token)
+            } finally {
+                lock.release(token)
+            }
         } finally {
-            lock.release(token)
+            activeProvider = null
+            earlyStop = null
+            _status.update { it.copy(waiting = Waiting.NONE) }
         }
+    }
+
+    /** The lock, or null when [kick] comes first (the queue changed: pick again). */
+    private suspend fun acquireOrKick(lock: ConnectionLock): LockToken? = coroutineScope {
+        val acquiring = async { lock.acquire(LockHolder.DOWNLOAD) }
+        val got = select<Boolean> {
+            acquiring.onAwait { true }
+            kick.onReceive { false }
+        }
+        if (got) return@coroutineScope acquiring.await()
+        acquiring.cancel()
+        acquiring.join()
+        // Handed over at the same moment as the kick: give it back.
+        if (!acquiring.isCancelled) lock.release(acquiring.getCompleted())
+        null
     }
 
     private suspend fun pickNext(): DownloadEntity? {
@@ -279,6 +323,8 @@ class DownloadManager(
         }
         val running = Running(row.id, job)
         current = running
+        // Preempted (or stopped) between taking the lock and now: the signal isn't lost.
+        earlyStop?.let { running.stopReason = it; job.cancel() }
         try {
             job.join()
         } finally {
@@ -339,8 +385,12 @@ class DownloadManager(
         log("download ${row.id} completed (${formatBytes(size)})")
     }
 
-    private fun stopCurrent(reason: StopReason) {
-        current?.let { it.stopReason = reason; it.job.cancel() }
+    /** Stops the transfer; with [provider], only if it is that provider's (a late signal from another is ignored). */
+    private fun stopCurrent(reason: StopReason, provider: Int? = null) {
+        if (provider != null && activeProvider != provider) return
+        val c = current
+        if (c != null) { c.stopReason = reason; c.job.cancel() }
+        else if (activeProvider != null) earlyStop = reason
     }
 
     private val held = MutableStateFlow(false)

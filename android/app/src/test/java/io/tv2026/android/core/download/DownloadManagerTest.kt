@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -92,6 +93,36 @@ class DownloadManagerTest {
         assertArrayEquals(data, File(tmp.root, "Films/Dune.mkv").readBytes())
         val resumeRange = srv.ranges[requestsBefore]!!
         assertFalse("resumed, not restarted: $resumeRange", resumeRange.startsWith("bytes=0-"))
+    }
+
+    @Test fun `a provider playing does not hold up another provider's download`(): Unit = runBlocking {
+        // Provider 0 plays; its item waits. An item of provider 1 added afterwards starts.
+        val playing = lock.acquire(LockHolder.PLAYBACK)
+        val a = mgr.enqueue(movie(1, "Dune"))
+        delay(200)
+        assertEquals(DownloadStatus.QUEUED, dao.get(a)!!.status)
+        val other = io.tv2026.android.core.data.ProviderIds.global(1, 7)
+        val b = mgr.enqueue(movie(other, "Arrival"))
+        awaitStatus(b, DownloadStatus.COMPLETED)
+        assertEquals(DownloadStatus.QUEUED, dao.get(a)!!.status)
+        // Provider 1's lock asking to yield doesn't touch a transfer of provider 0.
+        lock.release(playing)
+        awaitStatus(a, DownloadStatus.COMPLETED)
+    }
+
+    @Test fun `a preemption from another provider is ignored`(): Unit = runBlocking {
+        srv.throttleBytesPer10ms = 2_000
+        val id = mgr.enqueue(movie())
+        awaitStatus(id, DownloadStatus.DOWNLOADING)
+        // Provider 1: a download holds it (none here, so take it as one) and the player queues.
+        val l1 = locks.of(1)
+        val d = l1.acquire(LockHolder.DOWNLOAD)
+        val waiting = launch { l1.release(l1.acquire(LockHolder.PLAYBACK)) }
+        delay(200)
+        assertEquals(DownloadStatus.DOWNLOADING, dao.get(id)!!.status)
+        l1.release(d); waiting.join()
+        srv.throttleBytesPer10ms = 0
+        awaitStatus(id, DownloadStatus.COMPLETED)
     }
 
     @Test fun `pause keeps the part and resume completes it`() = runBlocking {

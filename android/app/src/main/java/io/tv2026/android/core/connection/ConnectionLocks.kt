@@ -9,18 +9,19 @@ import io.tv2026.android.core.data.ProviderIds
  */
 class ConnectionLocks {
     private val locks = HashMap<Int, ConnectionLock>()
-    private val listeners = ArrayList<(LockHolder) -> Unit>()
+    private val listeners = ArrayList<(provider: Int, holder: LockHolder) -> Unit>()
 
     /** The lock of [provider]. */
     fun of(provider: Int): ConnectionLock = synchronized(this) {
-        locks.getOrPut(provider) { ConnectionLock().also { l -> listeners.forEach { l.onPreemptRequested(it) } } }
+        locks.getOrPut(provider) { ConnectionLock().also { l -> listeners.forEach { f -> l.onPreemptRequested { f(provider, it) } } } }
     }
 
     /** The lock of the provider a film, episode or channel (app-wide id) comes from. */
     fun forMedia(id: Long): ConnectionLock = of(ProviderIds.provider(id))
 
-    fun onPreemptRequested(listener: (LockHolder) -> Unit): Unit = synchronized(this) {
+    /** [listener] gets the provider whose lock asks, and the holder that must yield. */
+    fun onPreemptRequested(listener: (provider: Int, holder: LockHolder) -> Unit): Unit = synchronized(this) {
         listeners += listener
-        locks.values.forEach { it.onPreemptRequested(listener) }
+        locks.forEach { (provider, l) -> l.onPreemptRequested { listener(provider, it) } }
     }
 }

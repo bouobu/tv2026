@@ -27,7 +27,7 @@ class ConnectionLocksTest {
     @Test fun preemptListenerReachesLocksMadeLater(): Unit = runBlocking {
         val locks = ConnectionLocks()
         val seen = mutableListOf<LockHolder>()
-        locks.onPreemptRequested { seen += it }
+        locks.onPreemptRequested { provider, h -> assertEquals(3, provider); seen += h }
         val lock = locks.of(3) // made after the listener
         val d = lock.acquire(LockHolder.DOWNLOAD)
         val waiting = launch { lock.release(lock.acquire(LockHolder.PLAYBACK)) }
