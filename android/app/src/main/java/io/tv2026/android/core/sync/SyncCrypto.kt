@@ -101,7 +101,8 @@ internal object Gcm {
     }
 
     fun open(key: ByteArray, box: ByteArray): ByteArray {
-        require(box.size > 28)
+        // IV (12) + tag (16): an empty message is exactly 28 bytes.
+        require(box.size >= 28)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, box, 0, 12))
         return c.doFinal(box, 12, box.size - 12)

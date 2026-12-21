@@ -11,12 +11,17 @@ import kotlinx.serialization.Serializable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -53,12 +58,39 @@ interface NodeStore {
     fun seen(peer: DeviceInfo, host: String, port: Int)
 }
 
-class SyncException(message: String) : IOException(message)
+open class SyncException(message: String) : IOException(message)
+
+/**
+ * Pairing refused. [guessed]: the code was tried (this device sent its proof) — a device that
+ * answered this far was a real exchange, so no other device is tried with the same code.
+ */
+class PairException(message: String, val guessed: Boolean) : SyncException(message)
 
 /** A device showing a code for another to join with. */
 class PairingHost(val code: String, val household: Household, val expiresAt: Long) {
-    @Volatile var failures = 0
-    @Volatile var done = false
+    /** Attempts taken, counted when they start (parallel connections can't exceed the limit). */
+    val attempts = AtomicInteger(0)
+    val done = AtomicBoolean(false)
+}
+
+/** What the joining device says about itself, sent sealed with the pairing key. */
+@Serializable
+private data class Joiner(val dev: DeviceInfo, val port: Int)
+
+/**
+ * Home network addresses only: private IPv4 (RFC 1918), link-local, IPv6 unique local
+ * (fc00::/7); loopback only when [loopback] (tests, debug). Never a public address (mobile
+ * data, a VPN's), whatever the interface the server listens on.
+ */
+fun isLanAddress(a: InetAddress, loopback: Boolean = false): Boolean = when {
+    a.isLoopbackAddress -> loopback
+    a.isSiteLocalAddress || a.isLinkLocalAddress -> true
+    a is Inet6Address -> (a.address[0].toInt() and 0xfe) == 0xfc ||
+        // IPv4-mapped (::ffff:a.b.c.d): judged as the IPv4 address.
+        (a.address.take(10).all { it == 0.toByte() } && a.address[10] == 0xff.toByte() && a.address[11] == 0xff.toByte() &&
+            isLanAddress(InetAddress.getByAddress(a.address.copyOfRange(12, 16)), loopback))
+    a is Inet4Address -> false
+    else -> false
 }
 
 @Serializable
@@ -100,6 +132,10 @@ class SyncNode(
     private val onPaired: (DeviceInfo) -> Unit = {},
     /** A command from a household device (Sur la TV); returns an error to show there, or null. */
     private val onCommand: suspend (from: DeviceInfo, body: String) -> String? = { _, _ -> "Non pris en charge" },
+    /** The code shown stopped working (too many wrong codes). */
+    private val onPairingClosed: () -> Unit = {},
+    /** Loopback addresses allowed (tests, debug builds). */
+    private val allowLoopback: Boolean = false,
 ) {
     private val random = SecureRandom()
     @Volatile var pairing: PairingHost? = null
@@ -112,7 +148,10 @@ class SyncNode(
     private var acceptJob: Job? = null
     private val slots = Semaphore(MAX_CONNECTIONS)
 
+    /** Starts the server (once: already serving → its port). */
+    @Synchronized
     fun serve(scope: CoroutineScope, preferredPort: Int): Int {
+        server?.let { if (!it.isClosed) return port }
         val s = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(preferredPort)) } }
             .getOrElse { ServerSocket(0) }
         server = s
@@ -120,7 +159,9 @@ class SyncNode(
         acceptJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 val socket = runCatching { s.accept() }.getOrNull() ?: break
-                if (!slots.tryAcquire()) { runCatching { socket.close() }; continue }
+                // The server listens on every interface: anything not from the home network is
+                // dropped before a byte is read.
+                if (!isLanAddress(socket.inetAddress, allowLoopback) || !slots.tryAcquire()) { runCatching { socket.close() }; continue }
                 launch {
                     try { socket.use { handle(it) } } catch (_: Exception) { } finally { slots.release() }
                 }
@@ -129,6 +170,7 @@ class SyncNode(
         return port
     }
 
+    @Synchronized
     fun stop() {
         runCatching { server?.close() }
         acceptJob?.cancel()
@@ -144,11 +186,12 @@ class SyncNode(
             "hello" -> {
                 val h = store.household()
                 if (h == null || first.h != h.tag) { io.writePlain(Msg("error", error = "Pas de la même maison")); return }
-                val nc = decode(first.n) ?: return
-                val ns = ByteArray(16).also(random::nextBytes)
+                val nc = decode(first.n)?.takeIf { it.size == NONCE } ?: return
+                val ns = ByteArray(NONCE).also(random::nextBytes)
                 io.writePlain(Msg("hello", n = encode(ns)))
                 val ch = Secure(io, h.key, nc, ns, client = false)
-                val who = ch.read()
+                // Not proven yet to hold the key: a small message only.
+                val who = ch.read(MAX_PLAIN)
                 val peer = who.dev ?: return
                 val peerEpoch = who.epoch ?: return
                 store.seen(peer, socket.inetAddress.hostAddress.orEmpty(), who.port ?: 0)
@@ -175,30 +218,40 @@ class SyncNode(
     }
 
     private suspend fun hostPairing(io: Io, first: Msg, host: String) {
-        val p = pairing?.takeIf { !it.done && now() < it.expiresAt }
+        val p = pairing?.takeIf { !it.done.get() && now() < it.expiresAt }
         if (p == null) { io.writePlain(Msg("error", error = "Aucun ajout d'appareil en cours sur cet appareil")); return }
+        // Counted before the exchange: parallel connections can't get more than MAX_FAILURES tries.
+        if (p.attempts.incrementAndGet() > MAX_FAILURES) { closePairing(p); io.writePlain(Msg("error", error = TOO_MANY)); return }
         val session = Pake.Session(p.code, client = false, random = random)
         val keys = decode(first.x)?.let(session::keys)
         if (keys == null) { io.writePlain(Msg("error", error = "Échange invalide")); return }
         io.writePlain(Msg("pair", x = encode(session.message)))
         val confirm = io.readPlain()
         if (!constantEquals(decode(confirm.c) ?: ByteArray(0), keys.clientConfirm())) {
-            p.failures++
-            if (p.failures >= MAX_FAILURES) pairing = null
-            io.writePlain(Msg("error", error = if (pairing == null) "Code incorrect. Trop d'essais : demandez un nouveau code." else "Code incorrect"))
+            val last = p.attempts.get() >= MAX_FAILURES
+            if (last) closePairing(p)
+            io.writePlain(Msg("error", error = if (last) TOO_MANY else "Code incorrect"))
             return
         }
-        val dev = first.dev ?: return
+        // Who joins, as it said under the pairing key (not the unauthenticated first message).
+        val joiner = decode(confirm.box)
+            ?.let { runCatching { SyncJson.decodeFromString(Joiner.serializer(), String(Gcm.open(keys.enc, it))) }.getOrNull() }
+        if (joiner == null) { io.writePlain(Msg("error", error = "Échange invalide")); return }
+        // One device per code, even if two prove it at the same moment.
+        if (!p.done.compareAndSet(false, true)) { io.writePlain(Msg("error", error = "Code déjà utilisé")); return }
+        if (pairing === p) pairing = null
         // Its data recorded before the other device asks for it (right after this answer).
         runCatching { engine.scan() }
         val invitation = Invitation(p.household.id, encode(p.household.key), store.device)
         val box = Gcm.seal(keys.enc, SyncJson.encodeToString(Invitation.serializer(), invitation).toByteArray())
         io.writePlain(Msg("pair", c = encode(keys.serverConfirm()), box = encode(box)))
-        p.done = true
-        pairing = null
         if (store.household()?.id != p.household.id) store.join(p.household)
-        store.seen(dev, host, first.port ?: 0)
-        onPaired(dev)
+        store.seen(joiner.dev, host, joiner.port)
+        onPaired(joiner.dev)
+    }
+
+    private fun closePairing(p: PairingHost) {
+        if (pairing === p) { pairing = null; onPairingClosed() }
     }
 
     /** Shows [code] for [ms]: a device typing it joins this one's household (made now if none). */
@@ -212,16 +265,20 @@ class SyncNode(
         connect(host, port).use { socket ->
             val io = Io(socket)
             val session = Pake.Session(code, client = true, random = random)
-            io.writePlain(Msg("pair", x = encode(session.message), dev = store.device, port = this@SyncNode.port))
+            io.writePlain(Msg("pair", x = encode(session.message)))
             val reply = io.readPlain()
-            reply.error?.let { throw SyncException(it) }
-            val keys = decode(reply.x)?.let(session::keys) ?: throw SyncException("Échange invalide")
-            io.writePlain(Msg("confirm", c = encode(keys.clientConfirm())))
+            reply.error?.let { throw PairException(it, guessed = false) }
+            val keys = decode(reply.x)?.let(session::keys) ?: throw PairException("Échange invalide", guessed = false)
+            val me = Gcm.seal(keys.enc, SyncJson.encodeToString(Joiner.serializer(), Joiner(store.device, this@SyncNode.port)).toByteArray())
+            io.writePlain(Msg("confirm", c = encode(keys.clientConfirm()), box = encode(me)))
+            // From here the code was tried.
             val done = io.readPlain()
-            done.error?.let { throw SyncException(it) }
-            if (!constantEquals(decode(done.c) ?: ByteArray(0), keys.serverConfirm())) throw SyncException("Code incorrect")
-            val inv = SyncJson.decodeFromString(Invitation.serializer(), String(Gcm.open(keys.enc, decode(done.box) ?: ByteArray(0))))
-            val key = decode(inv.key)?.takeIf { it.size == 32 } ?: throw SyncException("Échange invalide")
+            done.error?.let { throw PairException(it, guessed = true) }
+            if (!constantEquals(decode(done.c) ?: ByteArray(0), keys.serverConfirm())) throw PairException("Code incorrect", guessed = true)
+            val inv = runCatching {
+                SyncJson.decodeFromString(Invitation.serializer(), String(Gcm.open(keys.enc, decode(done.box) ?: ByteArray(0))))
+            }.getOrNull() ?: throw PairException("Échange invalide", guessed = true)
+            val key = decode(inv.key)?.takeIf { it.size == 32 } ?: throw PairException("Échange invalide", guessed = true)
             store.join(Household(inv.h, key))
             store.seen(inv.dev, host, port)
             inv.dev
@@ -263,13 +320,14 @@ class SyncNode(
         val h = store.household() ?: throw SyncException("Aucun appareil associé")
         connect(host, port).use { socket ->
             val io = Io(socket)
-            val nc = ByteArray(16).also(random::nextBytes)
+            val nc = ByteArray(NONCE).also(random::nextBytes)
             io.writePlain(Msg("hello", h = h.tag, n = encode(nc)))
             val hello = io.readPlain()
             hello.error?.let { throw SyncException(it) }
-            val ch = Secure(io, h.key, nc, decode(hello.n) ?: throw SyncException("Échange invalide"), client = true)
+            val ns = decode(hello.n)?.takeIf { it.size == NONCE } ?: throw SyncException("Échange invalide")
+            val ch = Secure(io, h.key, nc, ns, client = true)
             ch.write(Msg("who", dev = store.device, port = this@SyncNode.port, epoch = store.epoch()))
-            val who = ch.read()
+            val who = ch.read(MAX_PLAIN)
             val peer = who.dev ?: throw SyncException("Échange invalide")
             store.seen(peer, host, port)
             val result = block(ch, peer, who.epoch.orEmpty(), who.cursor ?: 0)
@@ -278,9 +336,13 @@ class SyncNode(
         }
     }
 
-    private fun connect(host: String, port: Int) = Socket().apply {
-        connect(InetSocketAddress(host, port), CONNECT_MS)
-        soTimeout = TIMEOUT_MS
+    private fun connect(host: String, port: Int): Socket {
+        val address = InetAddress.getByName(host)
+        if (!isLanAddress(address, allowLoopback)) throw SyncException("Adresse hors du réseau local")
+        return Socket().apply {
+            connect(InetSocketAddress(address, port), CONNECT_MS)
+            soTimeout = TIMEOUT_MS
+        }
     }
 
     // ------------------------------------------------------------------ framing
@@ -317,10 +379,10 @@ class SyncNode(
             io.writeFrame(c.doFinal(SyncJson.encodeToString(Msg.serializer(), m).toByteArray()))
         }
 
-        fun read(): Msg {
+        fun read(max: Int = MAX_FRAME): Msg {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, recvKey, GCMParameterSpec(128, nonce(received++)))
-            val plain = try { c.doFinal(io.readFrame(MAX_FRAME)) } catch (e: java.security.GeneralSecurityException) {
+            val plain = try { c.doFinal(io.readFrame(max)) } catch (e: java.security.GeneralSecurityException) {
                 throw SyncException("Pas de la même maison")
             }
             return SyncJson.decodeFromString(Msg.serializer(), String(plain))
@@ -331,6 +393,8 @@ class SyncNode(
         const val DEFAULT_PORT = 47820
         private const val MAX_CONNECTIONS = 4
         private const val MAX_FAILURES = 5
+        private const val NONCE = 16
+        private const val TOO_MANY = "Code incorrect. Trop d'essais : demandez un nouveau code."
         private const val TIMEOUT_MS = 15_000
         private const val CONNECT_MS = 4_000
         private const val MAX_PLAIN = 16 * 1024

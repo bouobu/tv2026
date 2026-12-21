@@ -120,8 +120,18 @@ class ProviderSource(
         list().associate { it.identity to SyncSource.Local(SyncJson.encodeToString(Account.serializer(), it.copy(identity = ""))) }
 
     override suspend fun apply(key: String, value: String?): Boolean {
-        if (value == null) remove(key) else save(key, SyncJson.decodeFromString(Account.serializer(), value))
+        if (value == null) { remove(key); return true }
+        val a = SyncJson.decodeFromString(Account.serializer(), value)
+        // A provider address is http(s) and nothing else (it becomes every request's base).
+        if (!validUrl(a.baseUrl)) return true
+        save(key, a)
         return true
+    }
+
+    companion object {
+        fun validUrl(url: String): Boolean =
+            (url.startsWith("http://") || url.startsWith("https://")) &&
+                runCatching { java.net.URI(url).host }.getOrNull()?.isNotEmpty() == true
     }
 }
 

@@ -78,6 +78,9 @@ abstract class SyncDao {
     @Query("DELETE FROM sync_records")
     abstract suspend fun clear()
 
+    @Query("DELETE FROM sync_records WHERE type IN (:types)")
+    abstract suspend fun clearTypes(types: List<String>)
+
     // ---- the tables synced (read whole: a few hundred rows)
 
     @Query("SELECT * FROM progress")

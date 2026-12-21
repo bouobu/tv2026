@@ -27,6 +27,8 @@ data class RemotePlay(
             return RemotePlay(req.kind.name, provider, ProviderIds.remote(req.id), req.ext, req.title, req.subtitle, parent, req.image)
         }
 
+        private val EXT = Regex("^[a-zA-Z0-9]{1,10}$")
+
         fun encode(p: RemotePlay) = SyncJson.encodeToString(serializer(), p)
 
         /** null: unreadable, or its provider isn't set up on this device. */
@@ -34,9 +36,12 @@ data class RemotePlay(
             val p = runCatching { SyncJson.decodeFromString(serializer(), body) }.getOrNull() ?: return null
             val kind = runCatching { PlayKind.valueOf(p.kind) }.getOrNull() ?: return null
             if (!ProviderIds.fits(p.remote)) return null
+            // Goes into the stream URL: a plain extension only.
+            if (!EXT.matches(p.ext)) return null
             val provider = ids.idOf(p.provider) ?: return null
             val parent = p.parent?.let { MediaKeys.parseParent(it, ids) ?: return null }
-            return PlayRequest(kind, ProviderIds.global(provider, p.remote), p.ext, p.title, p.sub, parent, p.image)
+            val image = p.image?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            return PlayRequest(kind, ProviderIds.global(provider, p.remote), p.ext, p.title, p.sub, parent, image)
         }
     }
 }

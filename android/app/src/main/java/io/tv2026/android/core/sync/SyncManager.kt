@@ -57,6 +57,8 @@ class SyncManager(
     private val tmdbKey: TmdbKeyStore,
     private val updater: () -> CatalogUpdater,
     private val myList: () -> io.tv2026.android.core.data.MyList,
+    /** A Wi-Fi or Ethernet network is up: sync never runs over mobile data. */
+    private val localNetwork: StateFlow<Boolean>,
 ) {
     private val dao = database.syncDao()
     private val ids = object : Identities {
@@ -109,12 +111,15 @@ class SyncManager(
         },
         // null from the handler: done (not "no handler").
         onCommand = { from, body -> onCommand.let { h -> if (h == null) "Non pris en charge" else h(from, body) } },
+        // Too many wrong codes: the code shown goes away (and the announcement with it).
+        onPairingClosed = { scope.launch { cancelPairing(); _messages.tryEmit("Trop d'essais : demandez un nouveau code") } },
+        allowLoopback = prefs.debuggable,
     )
 
     /** Set by the UI layer: plays what another device sends (Sur la TV). */
     @Volatile var onCommand: (suspend (DeviceInfo, String) -> String?)? = null
 
-    private val discovery = Discovery(context, scope, ::found)
+    private val discovery = Discovery(context, scope, ::found, onLost = { name -> pairingHosts.update { m -> m - name } })
     private val random = SecureRandom()
 
     private val _pairing = MutableStateFlow<PairingUi?>(null)
@@ -123,7 +128,7 @@ class SyncManager(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
     private val _lastSync = MutableStateFlow<Long?>(null)
     val lastSync: StateFlow<Long?> = _lastSync.asStateFlow()
-    /** Devices showing a code, to join with. */
+    /** Devices showing a code, to join with, by service name (gone when the service is lost). */
     private val pairingHosts = MutableStateFlow<Map<String, Found>>(emptyMap())
     /** Devices of the household seen on the network since the app opened. */
     private val _online = MutableStateFlow<Set<String>>(emptySet())
@@ -144,6 +149,15 @@ class SyncManager(
         })
         scope.launch {
             merge(catalog.providers.drop(1), settings.frenchOnly.drop(1), tmdbKey.changes.drop(1)).collect { requestScan(slow = false) }
+        }
+        // Wi-Fi / Ethernet coming or going: the server and announcement follow.
+        scope.launch(Dispatchers.IO) { localNetwork.drop(1).collect { announce(); if (it) syncAll() } }
+        // The key of the sealed values was lost (Keystore reset): what this device held of
+        // passwords and settings can't be read any more. Dropped, and the others start over
+        // with this device, so they never take an unreadable value for a removal.
+        if (prefs.boxReset) scope.launch(Dispatchers.IO) {
+            runCatching { dao.clearTypes(SyncEngine.SENSITIVE.toList()) }
+            prefs.newEpoch()
         }
     }
 
@@ -208,16 +222,26 @@ class SyncManager(
         }
     }
 
-    /** Server and announcement while the app is open and there's a household (or a code shown). */
+    /**
+     * Server and announcement while the app is open on a Wi-Fi / Ethernet network and there's a
+     * household (or a code shown).
+     */
+    @Synchronized
     private fun announce() {
         val h = prefs.household()
         val pairing = _pairing.value != null
-        if (!foreground || (h == null && !pairing)) { quiet(); return }
-        if (!serving) { node.serve(scope, SyncNode.DEFAULT_PORT); serving = true }
+        if (!foreground || !localNetwork.value || (h == null && !pairing)) { quiet(); return }
+        serve()
         discovery.advertise(prefs.device.id, node.port, h?.tag.orEmpty(), pairing)
         if (h != null) discovery.startSearch()
     }
 
+    @Synchronized
+    private fun serve() {
+        if (!serving) { node.serve(scope, SyncNode.DEFAULT_PORT); serving = true }
+    }
+
+    @Synchronized
     private fun quiet() {
         discovery.unadvertise()
         discovery.stopSearch()
@@ -227,7 +251,10 @@ class SyncManager(
 
     private fun found(f: Found) {
         if (f.deviceId == prefs.device.id) return
-        if (f.pairing) pairingHosts.value = pairingHosts.value + (f.deviceId to f)
+        if (f.pairing) pairingHosts.update { m ->
+            // Bounded: a crowded (or hostile) network can't grow it without end.
+            if (m.size >= MAX_PAIRING_HOSTS && f.name !in m) m else m + (f.name to f)
+        } else pairingHosts.update { m -> m - f.name }
         val h = prefs.household() ?: return
         if (f.tag == h.tag) scope.launch(Dispatchers.IO) { syncWithPeer(f.host, f.port) }
     }
@@ -240,7 +267,7 @@ class SyncManager(
 
     /** Both ways with every known device; true if at least one answered. */
     suspend fun syncAll(): Boolean = syncLock.withLock {
-        if (prefs.household() == null) return false
+        if (prefs.household() == null || !localNetwork.value) return false
         // All at once: a device that's off (connection timing out) doesn't hold up the others.
         val peers = prefs.peers.value.filter { it.host.isNotEmpty() && it.port > 0 }
         kotlinx.coroutines.coroutineScope {
@@ -292,24 +319,29 @@ class SyncManager(
      */
     suspend fun join(code: String): String {
         if (!foreground) throw SyncException("Ouvrez l'application pour associer un appareil")
+        if (!localNetwork.value) throw SyncException("Connectez cet appareil au Wi-Fi de la maison")
         discovery.startSearch()
-        var hosts = pairingHosts.value.values.filter { it.pairing }.map { it.host to it.port }
-        if (hosts.isEmpty()) {
-            withTimeoutOrNull(6_000) { while (pairingHosts.value.isEmpty()) delay(250) }
-            hosts = pairingHosts.value.values.map { it.host to it.port }
-        }
-        hosts = hosts + listOfNotNull(prefs.debugPeer())
+        if (pairingHosts.value.isEmpty()) withTimeoutOrNull(6_000) { while (pairingHosts.value.isEmpty()) delay(250) }
+        // Each address once (a device announcing itself several times, or many fake ones, gets
+        // one try), and a few at most.
+        val hosts = (pairingHosts.value.values.filter { it.pairing }.map { it.host to it.port } + listOfNotNull(prefs.debugPeer()))
+            .distinctBy { it.first }.take(MAX_PAIR_TRIES)
         if (hosts.isEmpty()) throw SyncException("Aucun appareil trouvé. Sur l'autre appareil : Réglages › Appareils de la maison › Ajouter un appareil (même Wi-Fi).")
         var error: Exception? = null
         for ((host, port) in hosts) {
             try {
                 // Its own server first: the other device tells it where to reach it back.
-                if (!serving) { node.serve(scope, SyncNode.DEFAULT_PORT); serving = true }
+                serve()
                 val dev = node.pair(host, port, code.trim())
                 pairingHosts.value = emptyMap()
                 announce()
                 scope.launch(Dispatchers.IO) { scanAndSend(); syncAll() }
                 return dev.name
+            } catch (e: PairException) {
+                // The code was checked there: the answer stands (a wrong code isn't tried
+                // elsewhere — a device lying on the network gets one guess, not one per host).
+                if (e.guessed) throw e
+                error = e
             } catch (e: Exception) {
                 error = e
             }
@@ -359,5 +391,7 @@ class SyncManager(
         const val SLOW_MS = 60_000L
         const val CHECK_MS = 5 * 60_000L
         const val PAIRING_MS = 5 * 60_000L
+        const val MAX_PAIRING_HOSTS = 8
+        const val MAX_PAIR_TRIES = 3
     }
 }

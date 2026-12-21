@@ -6,6 +6,8 @@ import io.tv2026.android.core.db.WatchedEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -32,6 +34,7 @@ private class FakeSyncDao : SyncDao() {
     }
     override suspend fun applied(type: String, key: String) { rows[type to key]?.let { rows[type to key] = it.copy(pending = false) } }
     override suspend fun clear() = rows.clear()
+    override suspend fun clearTypes(types: List<String>) { rows.keys.removeAll { it.first in types } }
     override suspend fun allProgress() = progress.values.toList()
     override suspend fun allWatched() = watched.values.toList()
     override suspend fun deleteWatched(kind: MediaKind, id: Long) { watched.remove(kind to id) }
@@ -160,8 +163,8 @@ class SyncTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val a = Device("box"); val b = Device("phone")
         var paired: DeviceInfo? = null
-        val nodeA = SyncNode(a.store, a.engine, onPaired = { paired = it })
-        val nodeB = SyncNode(b.store, b.engine)
+        val nodeA = SyncNode(a.store, a.engine, onPaired = { paired = it }, allowLoopback = true)
+        val nodeB = SyncNode(b.store, b.engine, allowLoopback = true)
         try {
             val port = nodeA.serve(scope, 0)
             nodeA.startPairing("111111", 60_000)
@@ -187,10 +190,71 @@ class SyncTest {
             nodeB.syncWith("127.0.0.1", port)
             val c = Device("other")
             c.store.h = Household.create()
-            try { SyncNode(c.store, c.engine).syncWith("127.0.0.1", port); fail() } catch (_: SyncException) { }
+            try { SyncNode(c.store, c.engine, allowLoopback = true).syncWith("127.0.0.1", port); fail() } catch (_: SyncException) { }
+            // Loopback is for tests: a release build refuses it both ways.
+            try { SyncNode(b.store, b.engine).syncWith("127.0.0.1", port); fail() } catch (e: SyncException) { assertEquals("Adresse hors du réseau local", e.message) }
         } finally {
             nodeA.stop(); scope.cancel()
         }
+    }
+
+    @Test fun pairing_fiveWrongCodes_lockTheCode_evenInParallel() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val a = Device("box"); val b = Device("phone")
+        var closed = 0
+        val nodeA = SyncNode(a.store, a.engine, onPairingClosed = { closed++ }, allowLoopback = true)
+        val nodeB = SyncNode(b.store, b.engine, allowLoopback = true)
+        try {
+            val port = nodeA.serve(scope, 0)
+            // A second serve() keeps the same server.
+            assertEquals(port, nodeA.serve(scope, 0))
+            nodeA.startPairing("111111", 60_000)
+            // Two waves of 4 at once (the server takes 4 connections at a time).
+            val wrong = (0 until 2).flatMap { wave ->
+                (0 until 4).map { i ->
+                    scope.async { runCatching { nodeB.pair("127.0.0.1", port, "2222%d%d".format(wave, i)) }.exceptionOrNull() }
+                }.awaitAll()
+            }
+            assertTrue(wrong.all { it is SyncException })
+            assertEquals(1, closed)
+            // Even the right code is refused now.
+            val e = runCatching { nodeB.pair("127.0.0.1", port, "111111") }.exceptionOrNull()
+            assertTrue(e is PairException && !e.guessed)
+            assertNull(b.store.h)
+        } finally {
+            nodeA.stop(); scope.cancel()
+        }
+    }
+
+    @Test fun lanAddresses() {
+        fun lan(s: String, loopback: Boolean = false) = isLanAddress(java.net.InetAddress.getByName(s), loopback)
+        assertTrue(lan("192.168.1.20")); assertTrue(lan("10.0.2.2")); assertTrue(lan("172.20.0.5"))
+        assertTrue(lan("169.254.3.4")); assertTrue(lan("fe80::1")); assertTrue(lan("fd12:3456::1"))
+        assertTrue(lan("::ffff:192.168.1.20"))
+        assertFalse(lan("8.8.8.8")); assertFalse(lan("100.64.0.1")); assertFalse(lan("2a01:cb00::1"))
+        assertFalse(lan("::ffff:8.8.8.8")); assertFalse(lan("172.32.0.1"))
+        assertFalse(lan("127.0.0.1")); assertTrue(lan("127.0.0.1", loopback = true))
+    }
+
+    @Test fun gcm_emptyMessage_opens() {
+        val key = ByteArray(32) { it.toByte() }
+        assertEquals(0, Gcm.open(key, Gcm.seal(key, ByteArray(0))).size)
+    }
+
+    @Test fun unreadableSealedValue_isNeverSentAsARemoval() = runBlocking {
+        val a = Device("a")
+        a.providers.data["acc"] = "password"
+        a.engine.scan()
+        // The key of the sealed values is lost: the row can't be opened any more.
+        val broken = object : SyncEngine.ValueBox {
+            override fun seal(plain: String) = "new:$plain"
+            override fun open(sealed: String) = if (sealed.startsWith("new:")) sealed.removePrefix("new:") else null
+        }
+        val engine = SyncEngine(a.dao, listOf(a.providers, a.progress), { "a" }, { a.clock++ }, broken)
+        assertTrue(engine.since(0).first.none { it.type == SyncTypes.PROVIDER && it.value == null })
+        // The next scan records the local value again, readable.
+        assertTrue(engine.scan())
+        assertEquals("password", engine.since(0).first.single { it.type == SyncTypes.PROVIDER }.value)
     }
 }
 

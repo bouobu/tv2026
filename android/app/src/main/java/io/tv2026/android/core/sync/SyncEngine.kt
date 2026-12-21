@@ -47,9 +47,15 @@ class SyncEngine(
 
     private fun stored(r: SyncRecord) = if (r.type in SENSITIVE && r.value != null) r.copy(value = box.seal(r.value)) else r
 
-    private fun SyncRecordEntity.plain(): SyncRecord {
+    /**
+     * The record as sent and compared; null when its sealed value can't be opened (key lost):
+     * such a row is skipped, never read as a removal (null value) — that would remove the
+     * provider or setting on every device of the household.
+     */
+    private fun SyncRecordEntity.plain(): SyncRecord? {
         val r = record()
-        return if (type in SENSITIVE && value != null) r.copy(value = box.open(value)) else r
+        if (type !in SENSITIVE || value == null) return r
+        return box.open(value)?.let { r.copy(value = it) }
     }
 
     private suspend fun put(r: SyncRecord, pending: Boolean = false) = dao.put(stored(r), pending)
@@ -59,7 +65,8 @@ class SyncEngine(
         var changed = false
         for (s in sources) {
             val local = s.snapshot()
-            val held = dao.all(s.type).associate { it.key to it.plain().let { r -> HeldRow(r.value, r.updatedAt, it.pending) } }
+            // An unreadable row counts as not held: the local value is recorded again, sealed anew.
+            val held = dao.all(s.type).mapNotNull { row -> row.plain()?.let { r -> row.key to HeldRow(r.value, r.updatedAt, row.pending) } }.toMap()
             for ((key, l) in local) {
                 val h = held[key]
                 if (h != null && h.value == l.value) continue
@@ -103,7 +110,7 @@ class SyncEngine(
     private suspend fun retry() {
         val byType = sources.associateBy { it.type }
         for (row in dao.pending()) {
-            val p = row.plain()
+            val p = row.plain() ?: continue
             val source = byType[p.type] ?: continue
             if (runCatching { source.apply(p.key, p.value) }.getOrDefault(false)) dao.applied(p.type, p.key)
         }
@@ -111,7 +118,7 @@ class SyncEngine(
 
     suspend fun since(seq: Long, limit: Int = PAGE): Pair<List<SyncRecord>, Long> {
         val rows = dao.since(seq, limit)
-        return rows.map { it.plain() } to (rows.lastOrNull()?.seq ?: seq)
+        return rows.mapNotNull { it.plain() } to (rows.lastOrNull()?.seq ?: seq)
     }
 
     private class HeldRow(val value: String?, val updatedAt: Long, val pending: Boolean)

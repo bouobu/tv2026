@@ -19,10 +19,10 @@ class RemotePlayTest {
     }
 
     @Test fun episode_findsTheSameTitleUnderTheTvsOwnIds() {
-        val req = PlayRequest(PlayKind.EPISODE, ProviderIds.global(3, 712), "mkv", "Série", "S2 É2", ProviderIds.global(3, 5), "img")
+        val req = PlayRequest(PlayKind.EPISODE, ProviderIds.global(3, 712), "mkv", "Série", "S2 É2", ProviderIds.global(3, 5), "https://img.example/p.jpg")
         val body = RemotePlay.encode(RemotePlay.of(req, phone)!!)
         assertEquals(
-            PlayRequest(PlayKind.EPISODE, ProviderIds.global(1, 712), "mkv", "Série", "S2 É2", ProviderIds.global(1, 5), "img"),
+            PlayRequest(PlayKind.EPISODE, ProviderIds.global(1, 712), "mkv", "Série", "S2 É2", ProviderIds.global(1, 5), "https://img.example/p.jpg"),
             RemotePlay.request(body, tv),
         )
     }
@@ -36,5 +36,22 @@ class RemotePlayTest {
         }
         assertNull(RemotePlay.request(body, none))
         assertNull(RemotePlay.request("not json", tv))
+    }
+
+    @Test fun oddExtensionOrImage_fromAnotherDevice() {
+        val req = PlayRequest(PlayKind.MOVIE, ProviderIds.global(3, 1), "mp4", "Film", image = "https://img.example/p.jpg")
+        val ok = RemotePlay.of(req, phone)!!
+        // The extension goes into the stream URL: anything but letters and digits is refused.
+        assertNull(RemotePlay.request(RemotePlay.encode(ok.copy(ext = "mp4/../../x")), tv))
+        // An image that isn't a web address is dropped, the title still plays.
+        assertNull(RemotePlay.request(RemotePlay.encode(ok.copy(image = "file:///data/x")), tv)!!.image)
+    }
+
+    @Test fun providerUrl_httpOnly() {
+        assertEquals(true, ProviderSource.validUrl("http://panel.example:8080"))
+        assertEquals(true, ProviderSource.validUrl("https://panel.example"))
+        assertEquals(false, ProviderSource.validUrl("file:///sdcard/x"))
+        assertEquals(false, ProviderSource.validUrl("javascript:alert(1)"))
+        assertEquals(false, ProviderSource.validUrl("http://"))
     }
 }

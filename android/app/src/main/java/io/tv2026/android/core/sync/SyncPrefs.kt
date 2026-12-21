@@ -106,10 +106,22 @@ class SyncPrefs(private val context: Context) : NodeStore {
     private fun loadPeers(): List<Peer> = prefs.getString(K_PEERS, null)
         ?.let { runCatching { SyncJson.decodeFromString(ListSerializer(Peer.serializer()), it) }.getOrNull() }.orEmpty()
 
+    /** Debug build: loopback addresses allowed for sync (emulator tests). */
+    val debuggable: Boolean get() = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    /** [valueBox] had to make a new key though one was kept: the values sealed before are lost. */
+    @Volatile var boxReset = false
+        private set
+
+    /** A new [epoch]: the other devices take this one's records again from the start. */
+    fun newEpoch() { prefs.edit().remove(K_EPOCH).apply() }
+
     /** Encrypts what sync_records keeps of passwords and the TMDB key (an AES key wrapped by the Keystore). */
     fun valueBox(): SyncEngine.ValueBox {
-        val key = prefs.getString(K_BOX, null)?.let { runCatching { Base64.decode(crypto.decrypt(it), Base64.NO_WRAP) }.getOrNull() }
+        val kept = prefs.getString(K_BOX, null)
+        val key = kept?.let { runCatching { Base64.decode(crypto.decrypt(it), Base64.NO_WRAP) }.getOrNull() }
             ?: ByteArray(32).also(random::nextBytes).also {
+                if (kept != null) boxReset = true
                 prefs.edit().putString(K_BOX, crypto.encrypt(Base64.encodeToString(it, Base64.NO_WRAP))).apply()
             }
         return object : SyncEngine.ValueBox {
@@ -120,7 +132,7 @@ class SyncPrefs(private val context: Context) : NodeStore {
 
     /** Debug builds: a device to pair with when none is found on the network (emulators). */
     fun debugPeer(): Pair<String, Int>? {
-        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        if (!debuggable) return null
         val v = context.getSharedPreferences("dev", Context.MODE_PRIVATE).getString("syncPeer", null) ?: return null
         val host = v.substringBeforeLast(':'); val port = v.substringAfterLast(':').toIntOrNull() ?: return null
         return host to port
