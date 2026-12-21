@@ -6,4 +6,9 @@
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <!-- TMDB is only ever reached over HTTPS: the user's key travels in its requests. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">themoviedb.org</domain>
+        <domain includeSubdomains="true">tmdb.org</domain>
+    </domain-config>
 </network-security-config>

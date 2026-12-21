@@ -225,6 +225,8 @@ class TmdbClient(
         val defaultHttp: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            // The key is in the URL: never follow a redirect to another scheme.
+            .followSslRedirects(false)
             .build()
     }
 }

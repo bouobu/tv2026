@@ -146,6 +146,7 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
         // Named like ExoPlayer's ("Français · 5.1 · AC3") from what the stream declares; VLC's own
         // names ("Piste 1 - [Français]") when it declares nothing. VLC's "Disable" entry (id -1)
         // is left out: the menu has its own "off".
+        if (released) return
         val details = runCatching {
             val media = player.media ?: return@runCatching emptyMap()
             try { (0 until media.trackCount).mapNotNull { media.getTrack(it) }.associateBy { it.id to it.type } } finally { media.release() }
@@ -175,6 +176,8 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
     }
 
     private fun onEvent(e: MediaPlayer.Event) {
+        // An event queued before release() arrives after it: the player is gone.
+        if (released) return
         when (e.type) {
             MediaPlayer.Event.Opening -> _snapshot.update { it.copy(state = EngineState.OPENING) }
             MediaPlayer.Event.Buffering -> _snapshot.update {

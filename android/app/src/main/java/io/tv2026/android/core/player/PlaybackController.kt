@@ -135,13 +135,18 @@ class PlaybackController(
     fun play() = engine.play()
 
     fun seekBy(deltaMs: Long) {
+        // A channel can't be moved in (VLC would try on the stream, D-pad left/right).
+        if (internal.value.request?.isLive == true) return
         val s = engine.snapshot.value
         if (!s.seekable) return
         val max = if (s.durationMs > 0) s.durationMs - 1000 else Long.MAX_VALUE
         engine.seekTo((s.positionMs + deltaMs).coerceIn(0, max))
     }
 
-    fun seekTo(ms: Long) = engine.seekTo(ms)
+    fun seekTo(ms: Long) {
+        if (internal.value.request?.isLive == true) return
+        engine.seekTo(ms)
+    }
 
     /** "Restart from the beginning" after an automatic resume. */
     fun restart() {

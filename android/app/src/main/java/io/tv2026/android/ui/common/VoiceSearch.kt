@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,17 +103,26 @@ private fun ListeningDialog(prompt: String, onDone: (String?) -> Unit) {
     val context = LocalContext.current
     var heard by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) {
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+    /** "Réessayer": a new recognizer each attempt. */
+    var attempt by remember { mutableIntStateOf(0) }
+    DisposableEffect(attempt) {
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        if (recognizer == null) {
+            message = "La recherche vocale n'a pas fonctionné."
+            return@DisposableEffect onDispose { }
+        }
         var finished = false
         fun finish(text: String?) { if (!finished) { finished = true; onDone(text) } }
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onPartialResults(partial: Bundle) { best(partial)?.let { heard = it } }
+            // A late callback from an attempt already closed (retry, dismiss) is ignored.
+            override fun onPartialResults(partial: Bundle) { if (!finished) best(partial)?.let { heard = it } }
             override fun onResults(results: Bundle) {
+                if (finished) return
                 val text = best(results)
                 if (text != null) finish(text) else message = "Je n'ai rien compris. Réessayez."
             }
             override fun onError(error: Int) {
+                if (finished) return
                 message = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Je n'ai rien compris. Réessayez."
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "Pas de connexion à la reconnaissance vocale."
@@ -130,8 +140,9 @@ private fun ListeningDialog(prompt: String, onDone: (String?) -> Unit) {
         runCatching { recognizer.startListening(intent(context)) }
             .onFailure { message = "La recherche vocale n'a pas fonctionné." }
         onDispose {
+            finished = true
             runCatching { recognizer.cancel() }
-            recognizer.destroy()
+            runCatching { recognizer.destroy() }
         }
     }
     AlertDialog(
@@ -144,6 +155,12 @@ private fun ListeningDialog(prompt: String, onDone: (String?) -> Unit) {
             }
         },
         confirmButton = {
+            if (message != null) TextButton(
+                onClick = { message = null; heard = ""; attempt++ },
+                modifier = Modifier.tvInitialFocus(true).tvFocus(RoundedCornerShape(50), 1.05f),
+            ) { Text("Réessayer") }
+        },
+        dismissButton = {
             TextButton(onClick = { onDone(null) }, modifier = Modifier.tvFocus(RoundedCornerShape(50), 1.05f)) { Text("Annuler") }
         },
     )

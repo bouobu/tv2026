@@ -35,6 +35,7 @@ import io.tv2026.android.ui.common.appContainer
 import io.tv2026.android.core.sync.Peer
 import io.tv2026.android.ui.common.rememberTvField
 import io.tv2026.android.ui.common.tvFocus
+import io.tv2026.android.ui.common.tvInitialFocus
 import io.tv2026.android.ui.common.tvKeyboard
 import io.tv2026.android.ui.common.tvTextField
 import kotlinx.coroutines.delay
@@ -60,6 +61,12 @@ fun HouseholdCard() {
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf<Peer?>(null) }
+    // TV: when the code or the join field closes, the focus goes back to the button that opened
+    // it (it fell to the side menu).
+    var backFromCode by remember { mutableStateOf(false) }
+    var backFromJoin by remember { mutableStateOf(false) }
+    LaunchedEffect(pairing != null) { if (pairing != null) backFromCode = true }
     val pill = RoundedCornerShape(50)
 
     LaunchedEffect(Unit) { sync.messages.collect { message = it; error = false } }
@@ -85,12 +92,13 @@ fun HouseholdCard() {
                         "Valable encore ${left / 60} min ${"%02d".format(left % 60)} s.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedButton({ sync.cancelPairing() }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Annuler") }
+                // TV: "Ajouter un appareil" is gone, the focus lands here (not back in the menu).
+                OutlinedButton({ sync.cancelPairing() }, modifier = Modifier.tvInitialFocus(true).tvFocus(pill, 1.05f)) { Text("Annuler") }
             }
 
             if (joined) {
                 if (peers.isEmpty()) Text("Aucun autre appareil pour l'instant.")
-                peers.sortedBy { it.name }.forEach { PeerRow(it, it.id in online) { sync.forget(it.id) } }
+                peers.sortedBy { it.name }.forEach { PeerRow(it, it.id in online) { forgetting = it } }
                 lastSync?.let {
                     Text("Dernier échange : ${sinceLabel(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -103,7 +111,7 @@ fun HouseholdCard() {
                         value = code, onValueChange = { v -> code = v.filter(Char::isDigit).take(6) }, singleLine = true,
                         label = { Text("Code affiché sur l'autre appareil") },
                         keyboardOptions = tvKeyboard(KeyboardOptions(keyboardType = KeyboardType.NumberPassword)),
-                        modifier = Modifier.fillMaxWidth().tvTextField(field), readOnly = field.readOnly,
+                        modifier = Modifier.fillMaxWidth().tvInitialFocus(true).tvTextField(field), readOnly = field.readOnly,
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,9 +125,12 @@ fun HouseholdCard() {
                                 busy = false
                             }
                         }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text(if (busy) "Recherche…" else "Rejoindre") }
-                        OutlinedButton({ joining = false; code = ""; message = null }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Annuler") }
+                        OutlinedButton({ joining = false; code = ""; message = null; backFromJoin = true }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Annuler") }
                     } else {
-                        Button({ message = null; sync.startPairing() }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Ajouter un appareil") }
+                        Button(
+                            { message = null; sync.startPairing() },
+                            modifier = Modifier.tvInitialFocus(backFromCode) { backFromCode = false }.tvFocus(pill, 1.05f),
+                        ) { Text("Ajouter un appareil") }
                         if (joined) {
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true; message = null
@@ -134,13 +145,35 @@ fun HouseholdCard() {
                                 Text("Quitter", color = MaterialTheme.colorScheme.error)
                             }
                         } else {
-                            OutlinedButton({ joining = true; message = null }, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Rejoindre avec un code") }
+                            OutlinedButton(
+                                { joining = true; message = null },
+                                modifier = Modifier.tvInitialFocus(backFromJoin) { backFromJoin = false }.tvFocus(pill, 1.05f),
+                            ) { Text("Rejoindre avec un code") }
                         }
                     }
                 }
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
         }
+    }
+
+    forgetting?.let { p ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text("Oublier « ${p.name} » ?") },
+            text = {
+                Text(
+                    "Cet appareil ne le contactera plus. Mais « ${p.name} » garde la clé de la maison : pour qu'il ne " +
+                        "reçoive vraiment plus rien, faites « Quitter » sur « ${p.name} » lui-même.",
+                )
+            },
+            confirmButton = {
+                TextButton({ sync.forget(p.id); forgetting = null }, modifier = Modifier.tvFocus(pill, 1.05f)) {
+                    Text("Oublier", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ forgetting = null }, modifier = Modifier.tvInitialFocus(true).tvFocus(pill, 1.05f)) { Text("Annuler") } },
+        )
     }
 
     if (confirmLeave) {

@@ -30,7 +30,8 @@ class Tv2026App : Application() {
         }
         // Sync with the household's devices while one of the app's screens is visible.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            private var started = 0
+            /** Read from the app scope's thread too (the delayed "app left" check). */
+            @Volatile private var started = 0
             private var leave: kotlinx.coroutines.Job? = null
             override fun onActivityStarted(a: android.app.Activity) {
                 if (a is io.tv2026.android.ui.player.PlayerActivity) container.sync.playing = true
