@@ -88,7 +88,13 @@ class AppContainer(context: Context) {
     init {
         // Unchanged series aren't asked again: only after an upgrade that reset them (see
         // MIGRATION_12_13) does this ask the provider, so new episodes are right at once.
-        appScope.launch { runCatching { newEpisodes.check() } }
+        appScope.launch {
+            // Once after the language rule changed (the copy watched last): what the old one
+            // stored is checked again, even with nothing new at the provider.
+            val meta = context.getSharedPreferences("new_episodes", Context.MODE_PRIVATE)
+            val recheck = meta.getInt("rule", 1) < 2
+            runCatching { newEpisodes.check(recheck) }.onSuccess { if (recheck) meta.edit().putInt("rule", 2).apply() }
+        }
     }
     /** Direct's programme guide (XMLTV), per provider. */
     val guideReader = io.tv2026.android.core.epg.GuideReader(database.guideDao(), channels = { p, ids -> catalog.channelsForGuide(p, ids) })

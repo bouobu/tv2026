@@ -94,20 +94,24 @@ class NewEpisodes(
         rows.mapNotNull { r -> decode(r.entries).filter { e -> e.ids.none { it in seen } }.takeIf { it.isNotEmpty() }?.let { r.groupKey to it } }.toMap()
     }
 
-    suspend fun check() {
-        for (g in dao.followedGroups()) runCatching { checkGroup(g) }
+    suspend fun check(recheck: Boolean = false) {
+        for (g in dao.followedGroups()) runCatching { checkGroup(g, recheck) }
     }
 
-    internal suspend fun checkGroup(group: String) {
+    internal suspend fun checkGroup(group: String, recheck: Boolean = false) {
         val copies = dao.copies(group).takeIf { it.isNotEmpty() } ?: return
         val signature = copies.maxOf { it.lastModified ?: 0L }
         val row = dao.get(group)
-        if (row != null && row.signature == signature) return
+        // [recheck]: once after the rule changed, for what it stored under the old one.
+        if (row != null && row.signature == signature && !recheck) return
         val ids = copies.map { it.seriesId }
         val progress = dao.progressIn(ids)
         // Only the languages being watched: an episode out only in another language's copy
         // (watching in French, out in English) isn't new for this household.
-        val followed = (dao.watchedSeriesIn(ids) + progress.mapNotNull { it.parentId }).toSet()
+        // The language is the one of the copy watched last (a card the app put there, not
+        // started — 0 / 0 —, isn't watching); without any, the copies with episodes watched.
+        val watchedLast = progress.filter { it.positionMs > 0 || it.durationMs > 0 }.maxByOrNull { it.updatedAt }?.parentId
+        val followed = watchedLast?.let { setOf(it) } ?: dao.watchedSeriesIn(ids).toSet()
         val langs = copies.filter { it.seriesId in followed }.map { Versions.langsOf(it.versionLabel) }.toSet()
         val inLanguage = if (langs.isEmpty()) copies
             else copies.filter { c -> Versions.langsOf(c.versionLabel).let { l -> l in langs || langs.any { it.intersect(l).isNotEmpty() } } }
@@ -129,7 +133,7 @@ class NewEpisodes(
         // Rows from before the language filter (signature reset by MIGRATION_12_13): their
         // "latest" may come from another language's copy, which would hide this one's next
         // episodes; it is taken again from the copies kept, without flagging anything.
-        val known = if (row.signature == RESET) minOf(row.latest, latest) else row.latest
+        val known = if (row.signature == RESET || recheck) minOf(row.latest, latest) else row.latest
         // Each new episode once, in the copy last watched when it has it.
         val preferred = progress.maxByOrNull { it.updatedAt }?.parentId
         val freshGroups = all.filter { position(it.second) > maxOf(known, lastSeen) }

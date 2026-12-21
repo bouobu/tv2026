@@ -58,6 +58,16 @@ class AppSettings(context: Context) {
         prefs.edit().putLong(if (bluetooth) K_AV_BT else K_AV_OTHER, value).apply()
     }
 
+    private val _homeTonight = MutableStateFlow(prefs.getBoolean(K_HOME_TONIGHT, true))
+
+    /** Accueil shows "Ce soir à la TV" (per device: the TV may want it, the phone not). */
+    val homeTonight: StateFlow<Boolean> = _homeTonight.asStateFlow()
+
+    fun setHomeTonight(value: Boolean) {
+        prefs.edit().putBoolean(K_HOME_TONIGHT, value).apply()
+        _homeTonight.value = value
+    }
+
     private val _frenchOnly = MutableStateFlow(prefs.getBoolean(K_FRENCH_ONLY, false))
 
     /** Films and Séries: only titles with a French copy (switch in the filter). */
@@ -80,6 +90,7 @@ class AppSettings(context: Context) {
     private companion object {
         const val K_AUTO_UPDATE = "catalog.autoUpdateHours"
         const val K_FRENCH_ONLY = "catalog.frenchOnly"
+        const val K_HOME_TONIGHT = "home.tonight"
         const val K_AV_BT = "player.avOffset.bluetooth"
         const val K_AV_OTHER = "player.avOffset.other"
         const val K_WIFI_ONLY = "downloads.wifiOnly"

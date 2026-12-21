@@ -125,6 +125,29 @@ class NewEpisodesTest {
         assertEquals(listOf(listOf(704L)), newEpisodes.unseen.first()[GROUP]!!.map { it.ids })
     }
 
+    @Test fun aCardTheAppMadeInAnotherLanguage_doesNotMakeItWatched() = runBlocking {
+        // A card ("Séries en cours", not started: 0 / 0) put on the English copy by an older
+        // version: watching in French still, English episodes aren't new.
+        twoCopies = true; labels = "FR · HD" to "EN · 4K"
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 804, 0, 0, "Série", 6, "mp4", "S1 É4", OTHER, null))
+        newEpisodes.check()
+        otherEpisodes = 6; lastModified = 2
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+    }
+
+    @Test fun theLanguageWatchedLast_counts() = runBlocking {
+        // Once in English, since then in French: French it is.
+        twoCopies = true; labels = "FR · HD" to "EN · 4K"
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 801, 10, 10, "Série", 2, "mp4", "S1 É1", OTHER, null, finished = true))
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        newEpisodes.check()
+        otherEpisodes = 5; lastModified = 2
+        newEpisodes.check()
+        assertTrue(newEpisodes.unseen.first().isEmpty())
+    }
+
     @Test fun afterUpgrade_otherLanguageEntriesDropped() = runBlocking {
         twoCopies = true; labels = "FR" to "EN"; otherEpisodes = 5
         progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
@@ -133,6 +156,18 @@ class NewEpisodesTest {
         newEpisodes.check()
         assertTrue(newEpisodes.unseen.first().isEmpty())
         // The French copy's next episode still counts as new.
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun recheck_dropsEntriesTheOldRuleKept_evenWithNothingNewAtTheProvider() = runBlocking {
+        twoCopies = true; labels = "FR" to "EN"; otherEpisodes = 5
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        // Stored under the previous rule, provider unchanged since (same signature).
+        dao.upsert(NewEpisodesEntity(GROUP, 1, 10005, "804:10004,805:10005", 0))
+        newEpisodes.check(recheck = true)
+        assertTrue(newEpisodes.unseen.first().isEmpty())
         episodes = 4; lastModified = 2
         newEpisodes.check()
         assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })

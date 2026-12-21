@@ -98,7 +98,9 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
 
     val removeFocus = remember { mutableMapOf<String, FocusRequester>() }
     // "Ce soir à la TV": what starts in the next hours on favourite and recent channels.
-    val tonight by androidx.compose.runtime.produceState(emptyList<Pair<io.tv2026.android.core.db.LiveStreamEntity, io.tv2026.android.core.epg.EpgProgrammeEntity>>()) {
+    val showTonight by container.settings.homeTonight.collectAsStateWithLifecycle()
+    val tonight by androidx.compose.runtime.produceState(emptyList<Pair<io.tv2026.android.core.db.LiveStreamEntity, io.tv2026.android.core.epg.EpgProgrammeEntity>>(), showTonight) {
+        if (!showTonight) { value = emptyList(); return@produceState }
         while (true) {
             value = runCatching {
                 val dao = container.database.liveDao()

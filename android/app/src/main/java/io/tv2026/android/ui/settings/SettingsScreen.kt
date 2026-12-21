@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -409,6 +410,22 @@ private fun DisplaySettingsCard() {
                 "Automatique : menu latéral et grandes affiches sur Android TV, onglets en bas sur téléphone.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val tonight by settings.homeTonight.collectAsStateWithLifecycle()
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp).tvFocus(zoom = 1f)
+                    .toggleable(tonight, role = androidx.compose.ui.semantics.Role.Switch) { settings.setHomeTonight(it) },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("« Ce soir à la TV » sur l'Accueil")
+                    Text(
+                        "Les programmes à venir de vos chaînes favorites et récentes (sur cet appareil).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // The row toggles (remote: OK on it); the switch only shows the state.
+                androidx.compose.material3.Switch(checked = tonight, onCheckedChange = null)
+            }
         }
     }
 }
