@@ -83,7 +83,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         openRequest.value = intent?.getStringExtra(EXTRA_OPEN)
-        setContent { Tv2026Theme { AppRoot(openRequest) } }
+        setContent {
+            Tv2026Theme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    AppRoot(openRequest)
+                    io.tv2026.android.ui.live.ReminderBanner()
+                }
+            }
+        }
         checkCatalogUpdates()
     }
 

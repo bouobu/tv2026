@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -97,6 +98,7 @@ fun GuideGrid(
     now: Long,
     onOpen: (LiveStreamEntity, GuideLayout.Slot) -> Unit,
     modifier: Modifier = Modifier,
+    reminded: Set<String> = emptySet(),
 ) {
     val home = GuideCursor.Pos(now, GuideLayout.floorHalfHour(now))
     var pos by remember { mutableStateOf(home) }
@@ -182,7 +184,7 @@ fun GuideGrid(
                     }
                     androidx.compose.runtime.DisposableEffect(ch.streamId) { onDispose { loaded.remove(ch.streamId) } }
                     GuideRow(
-                        ch, loaded[ch.streamId], pos, now, cursor = focused && i == row,
+                        ch, loaded[ch.streamId], pos, now, cursor = focused && i == row, reminded = reminded,
                         channelWidth = channelWidth, height = rowHeight,
                         onTap = if (tv) null else ({ slot -> row = i; pos = pos.copy(time = slot.start.coerceAtLeast(pos.origin)); onOpen(ch, slot) }),
                     )
@@ -235,6 +237,7 @@ private fun GuideRow(
     pos: GuideCursor.Pos,
     now: Long,
     cursor: Boolean,
+    reminded: Set<String>,
     channelWidth: androidx.compose.ui.unit.Dp,
     height: androidx.compose.ui.unit.Dp,
     onTap: ((GuideLayout.Slot) -> Unit)?,
@@ -283,7 +286,12 @@ private fun GuideRow(
                 ) {
                     val color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     Column {
-                        Text(p?.title ?: "Pas d'information", style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (p != null && io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded) {
+                                Icon(Icons.Default.Notifications, "Rappel prévu", Modifier.size(14.dp).padding(end = 2.dp), tint = color)
+                            }
+                            Text(p?.title ?: "Pas d'information", style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (p != null) Text(
                             "${hhmm(p.start)} – ${hhmm(p.stop)}", style = MaterialTheme.typography.labelSmall,
                             color = color.copy(alpha = 0.75f), maxLines = 1,
@@ -306,6 +314,9 @@ fun ProgrammeSheet(
     onDayList: (() -> Unit)? = null,
     /** Catch-up of this programme (from its start), when the channel offers it. */
     onReplay: ((EpgProgrammeEntity) -> Unit)? = null,
+    /** Upcoming programme: set / remove its reminder ([reminded]: set now). */
+    reminded: Boolean = false,
+    onRemind: ((EpgProgrammeEntity) -> Unit)? = null,
 ) {
     val p = slot.programme
     val offer = if (p != null && onReplay != null) io.tv2026.android.core.epg.Replay.offer(ch.hasArchive, p.start, p.stop, now)
@@ -321,9 +332,15 @@ fun ProgrammeSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val watch = time == GuideLayout.Phase.NOW
                 val again = offer == io.tv2026.android.core.epg.Replay.Offer.REPLAY
+                val remind = time == GuideLayout.Phase.FUTURE && p != null && onRemind != null
                 if (onDayList != null) TextButton(
-                    onClick = onDayList, modifier = (if (watch || again) Modifier else Modifier.focusRequester(primary)).tvFocus(round, 1.05f),
+                    onClick = onDayList, modifier = (if (watch || again || remind) Modifier else Modifier.focusRequester(primary)).tvFocus(round, 1.05f),
                 ) { Text("Toute la journée") }
+                if (remind) {
+                    Button(onClick = { onRemind?.invoke(p!!) }, modifier = Modifier.focusRequester(primary).tvFocus(round, 1.05f)) {
+                        Icon(Icons.Default.Notifications, null, Modifier.size(18.dp)); Text(if (reminded) " Annuler le rappel" else " Me rappeler")
+                    }
+                }
                 if (offer == io.tv2026.android.core.epg.Replay.Offer.RESTART) {
                     TextButton(onClick = { onReplay?.invoke(p!!) }, modifier = Modifier.tvFocus(round, 1.05f)) { Text("Depuis le début") }
                 }
@@ -374,6 +391,8 @@ fun ChannelDayList(
     onWatch: () -> Unit,
     onDismiss: () -> Unit,
     onReplay: ((EpgProgrammeEntity) -> Unit)? = null,
+    reminded: Set<String> = emptySet(),
+    onRemind: ((EpgProgrammeEntity) -> Unit)? = null,
 ) {
     val programmes by produceState<List<EpgProgrammeEntity>?>(null, ch.streamId) { value = reader.day(ch) }
     var sheet by remember { mutableStateOf<GuideLayout.Slot?>(null) }
@@ -398,7 +417,9 @@ fun ChannelDayList(
                 when {
                     list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Pas de programme pour cette chaîne.") }
-                    else -> DayListContent(list, now) { sheet = GuideLayout.Slot(it.start, it.stop, it) }
+                    else -> DayListContent(list, now, reminded = { io.tv2026.android.core.reminder.Reminders.key(ch.streamId, it.start) in reminded }) {
+                        sheet = GuideLayout.Slot(it.start, it.stop, it)
+                    }
                 }
             }
         }
@@ -407,6 +428,8 @@ fun ChannelDayList(
         ProgrammeSheet(
             ch, s, now, onWatch = { sheet = null; onWatch() }, onDismiss = { sheet = null },
             onReplay = onReplay?.let { r -> { p: EpgProgrammeEntity -> sheet = null; r(p) } },
+            reminded = s.programme?.let { io.tv2026.android.core.reminder.Reminders.key(ch.streamId, it.start) in reminded } == true,
+            onRemind = onRemind?.let { r -> { p: EpgProgrammeEntity -> sheet = null; r(p) } },
         )
     }
 }
@@ -418,7 +441,7 @@ private sealed interface DayRow {
 }
 
 @Composable
-private fun DayListContent(programmes: List<EpgProgrammeEntity>, now: Long, onPick: (EpgProgrammeEntity) -> Unit) {
+private fun DayListContent(programmes: List<EpgProgrammeEntity>, now: Long, reminded: (EpgProgrammeEntity) -> Boolean, onPick: (EpgProgrammeEntity) -> Unit) {
     val rows = remember(programmes) {
         buildList<DayRow> {
             var day: java.time.LocalDate? = null
@@ -454,6 +477,7 @@ private fun DayListContent(programmes: List<EpgProgrammeEntity>, now: Long, onPi
                             hhmm(p.start), Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false,
                             color = if (time == GuideLayout.Phase.NOW) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (reminded(p)) Icon(Icons.Default.Notifications, "Rappel prévu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -467,5 +491,39 @@ private fun DayListContent(programmes: List<EpgProgrammeEntity>, now: Long, onPi
                 }
             }
         }
+    }
+}
+
+/**
+ * A programme found by search (or "Ce soir"): when, where, what, and what can be done —
+ * choosing it opens its sheet with those actions.
+ */
+@Composable
+fun ProgrammeRow(ch: LiveStreamEntity, p: EpgProgrammeEntity, now: Long, reminded: Boolean, onOpen: () -> Unit) {
+    val phase = GuideLayout.phase(p.start, p.stop, now)
+    val action = when {
+        phase == GuideLayout.Phase.NOW -> "En cours · Regarder"
+        phase == GuideLayout.Phase.FUTURE -> if (reminded) "Rappel prévu" else "À venir"
+        else -> "Revoir"
+    }
+    Row(
+        Modifier.fillMaxWidth().tvFocus(zoom = 1f).clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            if (ch.icon != null) AsyncImage(ch.icon, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${GuideLayout.dayLabel(p.start, now)} ${hhmm(p.start)} – ${hhmm(p.stop)} · ${ch.name}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            )
+            if (phase == GuideLayout.Phase.NOW) {
+                LinearProgressIndicator(progress = { GuideCursor.progress(p, now) }, modifier = Modifier.fillMaxWidth(0.6f).padding(top = 3.dp))
+            }
+        }
+        if (reminded) Icon(Icons.Default.Notifications, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(action, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }

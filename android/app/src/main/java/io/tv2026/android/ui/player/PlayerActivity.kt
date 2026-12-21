@@ -206,6 +206,7 @@ class PlayerActivity : ComponentActivity() {
                         previous = vm.zapper::previous,
                     ) else null,
                 )
+                io.tv2026.android.ui.live.ReminderBanner()
                 }
             }
         }
@@ -308,6 +309,14 @@ class PlayerActivity : ComponentActivity() {
         /** [list]: for a live channel, the list it was opened from (Up/Down zap through it). */
         fun start(context: Context, req: PlayRequest, list: io.tv2026.android.core.data.LiveList? = null) {
             context.startActivity(
+                intent(context, req, list)
+                    // From another device (Sur la TV): started by the app, not a screen.
+                    .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+            )
+        }
+
+        /** The intent playing [req] (also for a reminder's notification). */
+        fun intent(context: Context, req: PlayRequest, list: io.tv2026.android.core.data.LiveList? = null): Intent =
                 Intent(context, PlayerActivity::class.java)
                     .putExtra(X_KIND, req.kind.name)
                     .putExtra(X_ID, req.id)
@@ -328,10 +337,6 @@ class PlayerActivity : ComponentActivity() {
                             putExtra(X_LIST_SEARCH, list.search)
                         }
                     }
-                    // From another device (Sur la TV): started by the app, not a screen.
-                    .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
-            )
-        }
 
         private fun Intent.toLiveList(): io.tv2026.android.core.data.LiveList? {
             if (!getBooleanExtra(X_LIST, false)) return null

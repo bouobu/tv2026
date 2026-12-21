@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
@@ -95,6 +96,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import java.text.DateFormat
 import java.util.Date
@@ -129,6 +131,11 @@ class LiveViewModel(
     /** The list whole, for the guide grid (collected only while it shows). */
     val rows: StateFlow<List<LiveStreamEntity>?> = list.flatMapLatest { repo.liveRows(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Search: the guide's programmes matching it too ("Dans les programmes"). */
+    val programmes: StateFlow<List<Pair<LiveStreamEntity, io.tv2026.android.core.epg.EpgProgrammeEntity>>> =
+        combine(search.debounce(300), provider) { s, p -> s to p }
+            .mapLatest { (s, p) -> if (s.isBlank()) emptyList() else runCatching { reader.search(p, s, System.currentTimeMillis() / 1000) }.getOrDefault(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** Whether the shown provider's guide has been imported. */
     val hasGuide: StateFlow<Boolean?> = provider.flatMapLatest { reader.hasGuide(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -171,9 +178,13 @@ fun LiveScreen() {
     val search by vm.search.collectAsStateWithLifecycle()
     val total by vm.count.collectAsStateWithLifecycle(-1)
     val channels = vm.channels.collectAsLazyPagingItems()
+    val found by vm.programmes.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<LiveStreamEntity?>(null) }
     val context = LocalContext.current
     val tvMode = io.tv2026.android.ui.common.LocalTvMode.current
+    val reminded = rememberReminderKeys()
+    val remind = rememberReminderToggle()
+    var reminders by remember { mutableStateOf(false) }
     val replay = { ch: LiveStreamEntity, p: io.tv2026.android.core.epg.EpgProgrammeEntity ->
         scope.launch {
             runCatching { container.catalog.replayRequest(ch, p) }
@@ -215,6 +226,14 @@ fun LiveScreen() {
                 Icon(Icons.Default.Clear, "Effacer")
             }
             VoiceSearchButton("Quelle chaîne ?") { vm.search.value = it }
+            // "Mes rappels", once there is one.
+            if (reminded.isNotEmpty()) androidx.compose.material3.IconButton(
+                onClick = { reminders = true }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f),
+            ) {
+                androidx.compose.material3.BadgedBox(badge = { androidx.compose.material3.Badge { Text("${reminded.size}") } }) {
+                    Icon(Icons.Default.Notifications, "Mes rappels")
+                }
+            }
             // TV: the guide grid in place of the list (same filters).
             if (tv) androidx.compose.material3.OutlinedButton(
                 onClick = { grid = !grid }, modifier = Modifier.padding(start = 8.dp).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f),
@@ -270,11 +289,11 @@ fun LiveScreen() {
                 FilterChip(on, { vm.pickCategory(c.categoryId) }, { Text(c.categoryName) }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
             }
         }
-        val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading
+        val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading && found.isEmpty()
         if (total == 0) {
             CenteredMessage("Aucune chaîne. Lancez « Tout mettre à jour » dans les Réglages.")
         } else if (grid && tv) {
-            GuidePane(vm, now, onOpen = { ch, slot -> sheet = ch to slot })
+            GuidePane(vm, now, reminded, onOpen = { ch, slot -> sheet = ch to slot })
         } else if (emptyList && special == LiveSpecial.FAVORITES && search.isBlank()) {
             CenteredMessage("Pas encore de favoris : appuyez sur l'étoile d'une chaîne pour l'ajouter ici.")
         } else if (emptyList && special == LiveSpecial.RECENTS && search.isBlank()) {
@@ -299,6 +318,20 @@ fun LiveScreen() {
                         HorizontalDivider()
                     }
                 }
+                if (search.isNotBlank() && found.isNotEmpty()) {
+                    item(key = "programmes") {
+                        Text(
+                            "Dans les programmes", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(found, key = { (ch, p) -> "p:${ch.streamId}:${p.start}" }) { (ch, p) ->
+                        ProgrammeRow(ch, p, now, reminded = io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded) {
+                            sheet = ch to io.tv2026.android.core.epg.GuideLayout.Slot(p.start, p.stop, p)
+                        }
+                        HorizontalDivider()
+                    }
+                }
             }
         }
     }
@@ -308,16 +341,20 @@ fun LiveScreen() {
             ch, slot, now, onWatch = { sheet = null; watch(ch) }, onDismiss = { sheet = null },
             onDayList = { sheet = null; dayList = ch },
             onReplay = { p -> sheet = null; replay(ch, p) },
+            reminded = slot.programme?.let { io.tv2026.android.core.reminder.Reminders.key(ch.streamId, it.start) in reminded } == true,
+            onRemind = { p -> sheet = null; remind(ch, p) },
         )
     }
     dayList?.let { ch ->
-        ChannelDayList(ch, vm.reader, now, onWatch = { dayList = null; watch(ch) }, onDismiss = { dayList = null }, onReplay = { p -> replay(ch, p) })
+        ChannelDayList(ch, vm.reader, now, onWatch = { dayList = null; watch(ch) }, onDismiss = { dayList = null }, onReplay = { p -> replay(ch, p) },
+            reminded = reminded, onRemind = { p -> remind(ch, p) })
     }
+    if (reminders) RemindersDialog(onDismiss = { reminders = false })
 }
 
 /** The grid, or why it is empty (guide not imported yet: offer to load it). */
 @Composable
-private fun GuidePane(vm: LiveViewModel, now: Long, onOpen: (LiveStreamEntity, io.tv2026.android.core.epg.GuideLayout.Slot) -> Unit) {
+private fun GuidePane(vm: LiveViewModel, now: Long, reminded: Set<String>, onOpen: (LiveStreamEntity, io.tv2026.android.core.epg.GuideLayout.Slot) -> Unit) {
     val container = appContainer()
     val rows by vm.rows.collectAsStateWithLifecycle()
     val hasGuide by vm.hasGuide.collectAsStateWithLifecycle()
@@ -340,7 +377,7 @@ private fun GuidePane(vm: LiveViewModel, now: Long, onOpen: (LiveStreamEntity, i
             ) { Text("Charger le guide") }
         }
         list.isEmpty() -> CenteredMessage("Aucune chaîne dans cette liste.")
-        else -> GuideGrid(list, vm.reader, now, onOpen, Modifier.fillMaxSize())
+        else -> GuideGrid(list, vm.reader, now, onOpen, Modifier.fillMaxSize(), reminded)
     }
 }
 

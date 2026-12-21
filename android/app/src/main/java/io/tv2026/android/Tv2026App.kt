@@ -36,12 +36,14 @@ class Tv2026App : Application() {
             override fun onActivityStarted(a: android.app.Activity) {
                 if (a is io.tv2026.android.ui.player.PlayerActivity) container.sync.playing = true
                 started++
+                container.onScreen = true
                 leave?.cancel()
                 container.sync.foreground(true)
             }
             override fun onActivityStopped(a: android.app.Activity) {
                 if (a is io.tv2026.android.ui.player.PlayerActivity) container.sync.playing = false
                 started--
+                if (started == 0) container.onScreen = false
                 // Not on a screen change (main screen → player): only when the app is left.
                 if (started == 0) leave = container.appScope.launch {
                     kotlinx.coroutines.delay(3_000)

@@ -12,14 +12,17 @@ needed. The interface is in French, like the desktop app.
 | Versions | Copies of a title (FR / VOSTFR / 4K…, several providers) grouped into one card with a version picker |
 | Several providers | Listed in Réglages (subscription end shown, red two weeks before); one shared catalogue; Direct per provider; one connection limit per provider |
 | Detail pages | Cast with photos (TMDB), actor pages, episode summaries, "Dans le même esprit" row, "Ma liste", "Sur la TV" |
-| Accueil | "Ma liste", "Films en cours", "Séries en cours" (new episodes flagged, in the languages being watched), TMDB trends limited to the catalogue |
+| Direct | Favoris (own order) and Récentes; zapping with Up/Down (or a swipe) through the list the channel was opened from, "Chaîne précédente", channel banner; the programme on now under each channel |
+| Guide | The provider's XMLTV guide kept on the device (−2 h, or −7 days with replay, to +3 days), refreshed after "Tout mettre à jour" and when over 20 h old; TV grid (channels × half-hours, remote moves by programme); per-channel day list on phones; programme search ("Dans les programmes"), also by voice |
+| Replay | "Revoir" an ended programme and "Depuis le début" for the one on now, on channels with replay (start time sent in the provider's time zone); resume per programme |
+| Reminders | "Me rappeler" on an upcoming programme: a notification 2 minutes before (up to 12 if exact alarms aren't allowed), a banner instead when the TV app is open; "Mes rappels" in Direct; synced between the household's devices |
+| Accueil | "Ma liste", "Ce soir à la TV" (favourite and recent channels), "Films en cours", "Séries en cours" (new episodes flagged, in the languages being watched), TMDB trends limited to the catalogue |
 | Player | libVLC (default on phones) or ExoPlayer (default on TV boxes), switchable during playback: French audio first, named tracks, outlined subtitles, Synchro, next episode, resume |
 | Downloads | Block engine with resume, queue, Wi-Fi only by default, offline playback |
-| Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste" and settings over the home Wi-Fi; "Sur la TV" plays a title on the TV from the phone |
+| Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste", favourite channels, reminders and settings over the home Wi-Fi; "Sur la TV" plays a title on the TV from the phone |
 | Android TV | Side menu, banner, remote navigation tuned for grids and rows, the app's own voice search (microphone permission asked on first use) |
 
-Not done yet: full EPG with reminders and recording, signed release APKs with
-an update check.
+Not done yet: recording, signed release APKs with an update check.
 
 ## Layout
 
@@ -69,7 +72,8 @@ types it. No server, no account, nothing goes to the Internet.
   Ethernet: nothing is announced or accepted on a mobile network, and
   connections from outside the local network (non-private addresses) are
   refused.
-- Downloads and player settings stay per device.
+- Downloads, player settings, recent channels and replay positions stay per
+  device.
 - **Removing a device** ("Oublier") only stops syncing with it here: it keeps
   the household key. To exclude a device for good, use "Quitter" on it.
 

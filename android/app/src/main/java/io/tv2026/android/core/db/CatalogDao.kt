@@ -228,6 +228,7 @@ abstract class CatalogDao(private val db: RoomDatabase) {
         deleteMyListRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteOrphanNewEpisodes()
         deleteLiveFavoritesRange(ProviderIds.first(provider), ProviderIds.last(provider))
+        deleteRemindersRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteLiveRecentRange(ProviderIds.first(provider), ProviderIds.last(provider))
         deleteGuide(provider)
     }
@@ -239,11 +240,18 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @Query("SELECT DISTINCT TRIM(epg_channel_id) FROM live_streams WHERE stream_id BETWEEN :first AND :last AND epg_channel_id IS NOT NULL AND TRIM(epg_channel_id) <> ''")
     abstract suspend fun epgChannelIds(first: Long, last: Long): List<String>
 
+    /** A provider's channels under these guide ids (several channels may share one). */
+    @Query("SELECT * FROM live_streams WHERE stream_id BETWEEN :first AND :last AND TRIM(epg_channel_id) IN (:ids) ORDER BY position")
+    abstract suspend fun liveByGuideIds(first: Long, last: Long, ids: List<String>): List<LiveStreamEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM live_streams WHERE stream_id BETWEEN :first AND :last AND has_archive = 1)")
     abstract suspend fun hasReplay(first: Long, last: Long): Boolean
 
     @Query("DELETE FROM live_favorites WHERE stream_id BETWEEN :first AND :last")
     protected abstract suspend fun deleteLiveFavoritesRange(first: Long, last: Long)
+
+    @Query("DELETE FROM reminders WHERE stream_id BETWEEN :first AND :last")
+    protected abstract suspend fun deleteRemindersRange(first: Long, last: Long)
 
     @Query("DELETE FROM live_recent WHERE stream_id BETWEEN :first AND :last")
     protected abstract suspend fun deleteLiveRecentRange(first: Long, last: Long)

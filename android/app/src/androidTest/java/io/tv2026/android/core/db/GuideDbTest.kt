@@ -50,3 +50,45 @@ class GuideQueriesTest {
         assertEquals(listOf(0L, 10L, 20L), dao.channel(0, "a").map { it.start })
     }
 }
+
+@RunWith(AndroidJUnit4::class)
+class GuideSearchTest {
+    private val db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext, AppDatabase::class.java).build()
+    @After fun close() = db.close()
+
+    private fun p(title: String, s: Long, provider: Int = 0) =
+        io.tv2026.android.core.epg.EpgProgrammeEntity(provider = provider, channel = "a", start = s, stop = s + 10, title = title, description = null)
+
+    @Test fun titlesFound_accentsIgnored_followsEachImport() = runBlocking {
+        val dao = db.guideDao()
+        dao.stage(listOf(p("Journal de 20h", 100), p("Été indien", 200), p("Le match Bruges-Anderlecht", 300)))
+        dao.publish(0)
+        dao.stage(listOf(p("Journal de la nuit", 100, provider = 1))); dao.publish(1)
+        fun q(text: String) = io.tv2026.android.core.epg.ProgrammeSearch.ftsQuery(text)!!
+        assertEquals(listOf("Journal de 20h"), dao.searchEnded(0, q("jour"), from = 0, now = 10_000).map { it.title })
+        assertEquals(listOf("Été indien"), dao.searchEnded(0, q("ete"), from = 0, now = 10_000).map { it.title })
+        assertEquals(listOf("Le match Bruges-Anderlecht"), dao.searchEnded(0, q("match bruges anderlecht"), from = 0, now = 10_000).map { it.title })
+        assertEquals("still to come", listOf("Journal de 20h"), dao.searchComing(0, q("jour"), now = 50).map { it.title })
+        // A new import replaces the index too.
+        dao.stage(listOf(p("Journal du soir", 400))); dao.publish(0)
+        assertEquals(listOf("Journal du soir"), dao.searchEnded(0, q("jour"), from = 0, now = 10_000).map { it.title })
+        assertEquals(emptyList<String>(), dao.searchEnded(0, q("indien"), from = 0, now = 10_000).map { it.title })
+    }
+
+    @Test fun manyOldMatches_stillFindWhatIsOnAndComing() = runBlocking {
+        val dao = db.guideDao()
+        val now = 1_000_000L
+        val old = (0 until 400).map { p("Journal $it", now - 100_000 + it * 10) }
+        dao.stage(old + p("Journal du soir", now + 500) + p("Journal en cours", now - 5).copy(stop = now + 5)); dao.publish(0)
+        val ch = io.tv2026.android.core.db.LiveStreamEntity(1, "A", "a", null, 1, "a", "1", hasArchive = false, position = 0)
+        val reader = io.tv2026.android.core.epg.GuideReader(dao, channels = { _, _ -> mapOf("a" to ch) })
+        assertEquals(listOf("Journal en cours", "Journal du soir"), reader.search(0, "journal", now).map { it.second.title })
+    }
+
+    @Test fun startingBetween_onTheseChannels() = runBlocking {
+        val dao = db.guideDao()
+        dao.stage(listOf(p("a1", 100), p("a2", 200), p("a3", 300), p("b", 150).copy(channel = "b"), p("c", 150).copy(channel = "c")))
+        dao.publish(0)
+        assertEquals(listOf("a2", "b"), dao.starting(0, listOf("a", "b"), from = 150, to = 300).map { it.title }.sorted())
+    }
+}

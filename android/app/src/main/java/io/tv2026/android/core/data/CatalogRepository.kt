@@ -355,6 +355,12 @@ class CatalogRepository(
         )
     }
 
+    /** A provider's channels by guide id (the first in list order when several share one). */
+    suspend fun channelsForGuide(provider: Int, ids: List<String>): Map<String, LiveStreamEntity> =
+        if (ids.isEmpty()) emptyMap()
+        else dao.liveByGuideIds(ProviderIds.first(provider), ProviderIds.last(provider), ids.take(900))
+            .groupBy { it.epgChannelId!!.trim() }.mapValues { it.value.first() }
+
     fun liveRows(list: LiveList): Flow<List<LiveStreamEntity>> = dao.liveRows(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = false))
 
     suspend fun liveIds(list: LiveList): List<Long> = dao.liveIds(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = true))

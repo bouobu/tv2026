@@ -10,6 +10,11 @@ import androidx.room.PrimaryKey
 import java.io.InputStream
 import kotlinx.coroutines.sync.withLock
 
+/** Title index of the guide (search): follows epg_programmes through Room's triggers. */
+@androidx.room.Fts4(contentEntity = EpgProgrammeEntity::class, tokenizer = androidx.room.FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "epg_fts")
+data class EpgFtsEntity(val title: String)
+
 @Entity(tableName = "epg_programmes", indices = [Index(value = ["provider", "channel", "start"])])
 data class EpgProgrammeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -131,6 +136,22 @@ abstract class GuideDao(private val db: androidx.room.RoomDatabase) : GuideStore
     /** What is on at [now] on these channels. */
     @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel IN (:channels) AND start <= :now AND stop > :now")
     abstract suspend fun onNow(provider: Int, channels: List<String>, now: Long): List<EpgProgrammeEntity>
+
+    /**
+     * Programmes whose title matches [q] (an FTS query, see ProgrammeSearch) still on or to
+     * come at [now], soonest first. Ordered before the limit: a common word matches far more
+     * programmes than are shown, mostly ended ones.
+     */
+    @Query("SELECT p.* FROM epg_programmes p JOIN epg_fts ON p.id = epg_fts.rowid WHERE epg_fts MATCH :q AND p.provider = :provider AND p.stop > :now ORDER BY p.start LIMIT :limit")
+    abstract suspend fun searchComing(provider: Int, q: String, now: Long, limit: Int = 200): List<EpgProgrammeEntity>
+
+    /** The same, ended between [from] and [now], latest first (for replay). */
+    @Query("SELECT p.* FROM epg_programmes p JOIN epg_fts ON p.id = epg_fts.rowid WHERE epg_fts MATCH :q AND p.provider = :provider AND p.stop <= :now AND p.start >= :from ORDER BY p.start DESC LIMIT :limit")
+    abstract suspend fun searchEnded(provider: Int, q: String, from: Long, now: Long, limit: Int = 100): List<EpgProgrammeEntity>
+
+    /** What starts between [from] and [to] on these channels ("Ce soir à la TV"). */
+    @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel IN (:channels) AND start >= :from AND start < :to ORDER BY start LIMIT :limit")
+    abstract suspend fun starting(provider: Int, channels: List<String>, from: Long, to: Long, limit: Int = 60): List<EpgProgrammeEntity>
 
     /** All of one channel's programmes kept, in order (its day list). */
     @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel = :channel ORDER BY start")

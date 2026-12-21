@@ -27,8 +27,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,6 +97,30 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
     val myList = myListOrNull ?: return
 
     val removeFocus = remember { mutableMapOf<String, FocusRequester>() }
+    // "Ce soir à la TV": what starts in the next hours on favourite and recent channels.
+    val tonight by androidx.compose.runtime.produceState(emptyList<Pair<io.tv2026.android.core.db.LiveStreamEntity, io.tv2026.android.core.epg.EpgProgrammeEntity>>()) {
+        while (true) {
+            value = runCatching {
+                val dao = container.database.liveDao()
+                val ids = (dao.favorites().map { it.streamId } + dao.recents().map { it.streamId }).distinct().take(40)
+                container.guideReader.tonight(ids.mapNotNull { container.catalog.live(it) }, System.currentTimeMillis() / 1000)
+            }.getOrDefault(emptyList())
+            kotlinx.coroutines.delay(5 * 60_000)
+        }
+    }
+    var sheet by remember { androidx.compose.runtime.mutableStateOf<Pair<io.tv2026.android.core.db.LiveStreamEntity, io.tv2026.android.core.epg.EpgProgrammeEntity>?>(null) }
+    val reminded = io.tv2026.android.ui.live.rememberReminderKeys()
+    val remind = io.tv2026.android.ui.live.rememberReminderToggle()
+    sheet?.let { (ch, p) ->
+        val live = { PlayerActivity.start(context, io.tv2026.android.core.player.PlayRequest(io.tv2026.android.core.player.PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon)) }
+        io.tv2026.android.ui.live.ProgrammeSheet(
+            ch, io.tv2026.android.core.epg.GuideLayout.Slot(p.start, p.stop, p), System.currentTimeMillis() / 1000,
+            onWatch = { sheet = null; live() }, onDismiss = { sheet = null },
+            onReplay = { prog -> sheet = null; scope.launch { runCatching { container.catalog.replayRequest(ch, prog) }.onSuccess { PlayerActivity.start(context, it) } } },
+            reminded = io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded,
+            onRemind = { prog -> sheet = null; remind(ch, prog) },
+        )
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -124,6 +150,14 @@ fun HomeScreen(onOpenMovie: (Long) -> Unit, onOpenSeries: (Long) -> Unit, onOpen
                         removeFocus = removeFocus.getOrPut(key) { FocusRequester() },
                         focusKey = key,
                     )
+                }
+            }
+        }
+
+        if (tonight.isNotEmpty()) item(key = "tonight") {
+            Row("Ce soir à la TV") {
+                items(tonight, key = { (ch, p) -> "t:${ch.streamId}:${p.start}" }) { (ch, p) ->
+                    TonightCard(ch, p, reminded = io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded) { sheet = ch to p }
                 }
             }
         }
@@ -342,4 +376,33 @@ class HomeViewModel(home: HomeRepository, newEpisodes: io.tv2026.android.core.da
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val movies: StateFlow<List<io.tv2026.android.core.db.VodStreamEntity>?> = home.trendingMovies.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val shows: StateFlow<List<io.tv2026.android.core.db.SeriesEntity>?> = home.trendingSeries.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+}
+
+/** A programme of "Ce soir à la TV": channel, time, title. */
+@Composable
+private fun TonightCard(
+    ch: io.tv2026.android.core.db.LiveStreamEntity,
+    p: io.tv2026.android.core.epg.EpgProgrammeEntity,
+    reminded: Boolean,
+    onOpen: () -> Unit,
+) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    val now = System.currentTimeMillis() / 1000
+    val time = if (p.start <= now) "En cours" else io.tv2026.android.ui.live.hhmm(p.start)
+    androidx.compose.material3.Surface(
+        shape = shape, color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.width(220.dp).tvFocus(shape, 1.05f).clickable(onClick = onOpen),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surface)) {
+                    if (ch.icon != null) coil.compose.AsyncImage(ch.icon, null, Modifier.fillMaxSize().padding(2.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                }
+                Text(ch.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (reminded) androidx.compose.material3.Icon(Icons.Default.Notifications, "Rappel prévu", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(time, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(p.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
 }

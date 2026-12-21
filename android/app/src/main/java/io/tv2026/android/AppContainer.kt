@@ -90,7 +90,18 @@ class AppContainer(context: Context) {
         appScope.launch { runCatching { newEpisodes.check() } }
     }
     /** Direct's programme guide (XMLTV), per provider. */
-    val guideReader = io.tv2026.android.core.epg.GuideReader(database.guideDao())
+    val guideReader = io.tv2026.android.core.epg.GuideReader(database.guideDao(), channels = { p, ids -> catalog.channelsForGuide(p, ids) })
+    /** Programme reminders; their alarms follow the table (local changes and synced ones). */
+    val reminders = io.tv2026.android.core.reminder.Reminders(
+        database.reminderDao(), io.tv2026.android.core.reminder.AndroidAlarms(context), now = { System.currentTimeMillis() / 1000 },
+    )
+    /** A reminder due while the app is on a TV screen: shown as a banner (see ReminderReceiver). */
+    val reminderAlert = kotlinx.coroutines.flow.MutableStateFlow<io.tv2026.android.core.reminder.ReminderEntity?>(null)
+    /** One of the app's screens is visible (kept by Tv2026App). */
+    @Volatile var onScreen = false
+    init {
+        appScope.launch { reminders.all.collect { runCatching { reminders.reconcile() } } }
+    }
     val guide = io.tv2026.android.core.epg.GuideRefresher(
         importer = io.tv2026.android.core.epg.GuideImporter(database.guideDao()),
         prefs = context.getSharedPreferences("guide_meta", Context.MODE_PRIVATE),

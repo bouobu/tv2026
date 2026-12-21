@@ -96,6 +96,7 @@ class SyncManager(
                 delete = { kind, id -> database.myListDao().delete(kind, id) },
                 ids = ids,
             ),
+            io.tv2026.android.core.reminder.ReminderSource(database.reminderDao(), ids),
             LiveFavSource(
                 all = { database.liveDao().favorites() },
                 put = { id, pos, at -> database.liveDao().upsertFavorites(listOf(io.tv2026.android.core.data.LiveFavoriteEntity(id, pos, at))) },
