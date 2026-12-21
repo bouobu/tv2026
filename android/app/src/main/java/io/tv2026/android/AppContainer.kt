@@ -81,6 +81,8 @@ class AppContainer(context: Context) {
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = {
+            cast.clearCaches()
+            appScope.launch { runCatching { myList.refreshGroups() } }
             genres.start()
             appScope.launch { runCatching { newEpisodes.check() } }
         },
@@ -90,6 +92,7 @@ class AppContainer(context: Context) {
     val sync = io.tv2026.android.core.sync.SyncManager(
         context, appScope, database, io.tv2026.android.core.sync.SyncPrefs(context),
         catalog, providerStore, settings, tmdbKey, updater = { updater }, myList = { myList },
+        localNetwork = network.local,
     )
 
     /** Downloads land in app-specific storage (no permission; removed with the app). */
@@ -106,6 +109,24 @@ class AppContainer(context: Context) {
         scope = appScope,
         log = { Log.i("tv2026.dl", it) },
     )
+
+    init {
+        // A provider removed (here, or on another device of the household): its unfinished
+        // downloads, genre lookups of titles gone, and the matches kept in memory go too.
+        appScope.launch {
+            var known = catalog.providers.value.map { it.id }.toSet()
+            catalog.providers.collect { list ->
+                val now = list.map { it.id }.toSet()
+                val gone = known - now
+                known = now
+                if (gone.isEmpty()) return@collect
+                for (p in gone) runCatching { downloads.dropProvider(p) }
+                cast.clearCaches()
+                runCatching { database.genreDao().prune() }
+            }
+        }
+        appScope.launch { tmdbKey.changes.collect { cast.clearCaches() } }
+    }
 
     private fun downloadHttp(): OkHttpClient =
         OkHttpClient.Builder()

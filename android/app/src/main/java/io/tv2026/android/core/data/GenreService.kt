@@ -24,7 +24,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -37,6 +39,8 @@ class GenreService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watch: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    /** Ended (until started again): a late progress sample must not post the notification again. */
+    @Volatile private var stopped = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,6 +53,7 @@ class GenreService : Service() {
             )
         }.isSuccess
         if (!started) { stopSelf(); return START_NOT_STICKY }
+        stopped = false
         acquireWakeLock()
         if (watch == null) watch = scope.launch { observe() }
         return START_NOT_STICKY
@@ -57,12 +62,18 @@ class GenreService : Service() {
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private suspend fun observe() {
         val g = (application as Tv2026App).container.genres
-        combine(g.active, g.progress) { a, p -> a to p }.debounce(1000).collect { (active, p) ->
+        val state = combine(g.active, g.progress) { a, p -> a to p }
+        // The progress changes many times a second: debounce never let a value through (the
+        // notification stayed without a count). At most one update a second; the end at once.
+        merge(state.filter { !it.first }, state.filter { it.first }.sample(1000)).collect { (active, p) ->
             if (!active) {
+                stopped = true
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return@collect
             }
+            // A sample taken just before the end must not post the notification again.
+            if (stopped) return@collect
             val parts = listOfNotNull(
                 p[CatalogKind.VOD]?.let { "Films ${count(it.done)} / ${count(it.total)}" },
                 p[CatalogKind.SERIES]?.let { "Séries ${count(it.done)} / ${count(it.total)}" },

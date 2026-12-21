@@ -1,0 +1,67 @@
+package io.tv2026.android.core.db
+
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The database of the first public version (v7, PR #100) brought up to the current one, data
+ * kept: every migration runs and the result matches the exported schema exactly.
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    private val name = "migration-test"
+
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test
+    fun v7_toLatest_keepsData() {
+        helper.createDatabase(name, 7).use { db ->
+            db.execSQL(
+                "INSERT INTO vod_streams (stream_id, name, search_name, container_extension, category_id, group_key) " +
+                    "VALUES (1, 'FR - Dune (2021)', 'dune', 'mkv', '5', 'dune|2021')",
+            )
+            db.execSQL(
+                "INSERT INTO series (series_id, name, search_name, category_id, group_key) " +
+                    "VALUES (2, 'FR - Dark', 'dark', '6', 'dark|')",
+            )
+            db.execSQL(
+                "INSERT INTO progress (kind, media_id, position_ms, duration_ms, title, updated_at, ext) " +
+                    "VALUES ('MOVIE', 1, 60000, 600000, 'Dune', 5, 'mkv')",
+            )
+            db.execSQL("INSERT INTO watched (kind, media_id, parent_id, watched_at) VALUES ('EPISODE', 21, 2, 6)")
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            name, LATEST, true,
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+        )
+        db.query("SELECT position_ms, finished FROM progress WHERE media_id = 1").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(60000L, c.getLong(0))
+            assertEquals(0, c.getInt(1))
+        }
+        db.query("SELECT COUNT(*) FROM watched").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM vod_streams").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        // Tables added on the way are there and empty.
+        for (t in listOf("my_list", "sync_records", "new_episodes", "genre_lookups")) {
+            db.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
+        }
+        db.close()
+
+        // And Room itself opens it (its own check of every table and index).
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .build().apply { openHelper.writableDatabase; close() }
+    }
+
+    private companion object { const val LATEST = 14 }
+}

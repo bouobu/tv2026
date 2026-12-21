@@ -1,5 +1,6 @@
 package io.tv2026.android.core.data
 
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.paging.Pager
@@ -51,6 +52,17 @@ class CatalogRepository(
     private val providerStore: ProviderStore,
     private val clientFactory: (XtreamCredentials) -> XtreamClient = { XtreamClient(it) },
 ) {
+    /**
+     * Held while a provider's rows are written or removed: an update that fetched a provider's
+     * list before it was removed can't write it back afterwards (it checks under this lock).
+     */
+    private val writes = kotlinx.coroutines.sync.Mutex()
+
+    /** Writes [p]'s rows, unless it was removed meanwhile. */
+    private suspend fun writeFor(p: Int, write: suspend () -> Unit) = writes.withLock {
+        if (providerStore.credentials(p) != null) write()
+    }
+
     private val _providers = MutableStateFlow(providerStore.list())
     val providers: StateFlow<List<ProviderInfo>> = _providers.asStateFlow()
 
@@ -96,7 +108,7 @@ class CatalogRepository(
         providerStore.remove(id)
         changed()
         withContext(Dispatchers.Default) {
-            dao.deleteProvider(id)
+            writes.withLock { dao.deleteProvider(id) }
             regroup(force = true)
         }
     }
@@ -120,7 +132,7 @@ class CatalogRepository(
         providerStore.save(id, name, XtreamCredentials(baseUrl, username, password))
         providerStore.setIdentity(id, identity)
         changed()
-        if (existing == null && _providers.value.size > 1) withContext(Dispatchers.Default) { regroup(force = true) }
+        // A new provider has no titles yet: the update that fetches them regroups.
         return existing == null
     }
 
@@ -209,7 +221,7 @@ class CatalogRepository(
             )
         }
         t.lap("group+map", rows.size)
-        dao.replaceVod(p, catRows, rows)
+        writeFor(p) { dao.replaceVod(p, catRows, rows) }
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
@@ -239,7 +251,7 @@ class CatalogRepository(
             )
         }
         t.lap("group+map", rows.size)
-        dao.replaceSeries(p, catRows, rows)
+        writeFor(p) { dao.replaceSeries(p, catRows, rows) }
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
@@ -296,7 +308,7 @@ class CatalogRepository(
             )
         }
         t.lap("map", rows.size)
-        dao.replaceLive(p, catRows, rows)
+        writeFor(p) { dao.replaceLive(p, catRows, rows) }
         t.lap("db", rows.size)
         RefreshResult(catRows.size, rows.size)
     } }
@@ -337,7 +349,10 @@ class CatalogRepository(
         val info = client(p).getSeriesInfo(ProviderIds.remote(id))
         return info.copy(
             seriesId = id,
-            seasons = info.seasons.map { s -> s.copy(episodes = s.episodes.map { it.copy(episodeId = ProviderIds.global(p, it.episodeId)) }) },
+            // An episode id too large for the app-wide id scheme is left out (as titles are).
+            seasons = info.seasons.map { s ->
+                s.copy(episodes = s.episodes.filter { ProviderIds.fits(it.episodeId) }.map { it.copy(episodeId = ProviderIds.global(p, it.episodeId)) })
+            },
         ).also { lastSeries = it }
     }
 

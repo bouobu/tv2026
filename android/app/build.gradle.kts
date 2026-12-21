@@ -16,7 +16,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Migration tests (androidTest) read the exported schemas.
+    sourceSets { getByName("androidTest").assets.srcDir("$projectDir/schemas") }
 
     buildTypes {
         release {
@@ -74,6 +77,9 @@ dependencies {
     implementation(libs.room.ktx)
     implementation(libs.room.paging)
     ksp(libs.room.compiler)
+    androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
     implementation(libs.okhttp)

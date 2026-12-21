@@ -252,7 +252,16 @@ abstract class CatalogDao(private val db: RoomDatabase) {
         // Its "en cours" cards could no longer play ("Vu" marks are kept: harmless, and back
         // in use if the same provider is added again under this number — it never is).
         deleteProgressRange(ProviderIds.first(provider), ProviderIds.last(provider))
+        // Its "Ma liste" entries (unplayable now) and the new-episode checks of titles gone.
+        deleteMyListRange(ProviderIds.first(provider), ProviderIds.last(provider))
+        deleteOrphanNewEpisodes()
     }
+
+    @Query("DELETE FROM my_list WHERE id BETWEEN :first AND :last")
+    protected abstract suspend fun deleteMyListRange(first: Long, last: Long)
+
+    @Query("DELETE FROM new_episodes WHERE group_key NOT IN (SELECT group_key FROM series)")
+    protected abstract suspend fun deleteOrphanNewEpisodes()
 
     @Query("DELETE FROM progress WHERE media_id BETWEEN :first AND :last")
     protected abstract suspend fun deleteProgressRange(first: Long, last: Long)

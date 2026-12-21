@@ -61,7 +61,9 @@ class NewEpisodesTest {
         override suspend fun progressIn(series: List<Long>) = progress.value.values.filter { it.parentId in series }
     }
 
-    private val newEpisodes = NewEpisodes(dao, progressDao, { info(it) }, now = { 1_000L })
+    /** Copies that don't answer (network). */
+    private val failing = mutableSetOf<Long>()
+    private val newEpisodes = NewEpisodes(dao, progressDao, { if (it in failing) throw java.io.IOException() else info(it) }, now = { 1_000L })
 
     @Test fun firstCheckOnlyRecords_thenFlagsWhatComesAfter() = runBlocking {
         // All 3 episodes watched, the card shows the last one, finished.
@@ -134,6 +136,23 @@ class NewEpisodesTest {
         episodes = 4; lastModified = 2
         newEpisodes.check()
         assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun copyNotAnswering_keepsItsEpisodes_andChecksAgain() = runBlocking {
+        twoCopies = true
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 702, 100, 1000, "Série", 5, "mp4", "S1 É2", SERIES, null))
+        newEpisodes.check()
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L, 804L), newEpisodes.unseen.first()[GROUP]!!.single().ids)
+        // The other copy times out on the next check: its id stays, and the check runs again.
+        failing += OTHER; lastModified = 3
+        newEpisodes.check()
+        assertEquals(listOf(704L, 804L), newEpisodes.unseen.first()[GROUP]!!.single().ids)
+        assertEquals(2L, rows.value[GROUP]!!.signature)
+        failing.clear()
+        newEpisodes.check()
+        assertEquals(3L, rows.value[GROUP]!!.signature)
     }
 
     @Test fun langsOf() {

@@ -91,3 +91,10 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
         db.execSQL("UPDATE new_episodes SET signature = -1")
     }
 }
+
+/** Actor pages and "Dans le même esprit" find titles by TMDB id: indexed instead of a full scan. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_genre_lookups_kind_tmdb_id` ON `genre_lookups` (`kind`, `tmdb_id`)")
+    }
+}

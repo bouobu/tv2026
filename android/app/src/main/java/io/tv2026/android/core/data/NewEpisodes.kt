@@ -114,12 +114,16 @@ class NewEpisodes(
         val currentIds = inLanguage.map { it.seriesId }.toHashSet()
         val infos = inLanguage.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
         if (infos.isEmpty()) return
+        // A copy didn't answer (network): what is known of it is kept as it is, and the check
+        // is done again next time (the signature isn't moved on).
+        val partial = infos.size < inLanguage.size
         val seen = (dao.watchedIn(ids) + progress.map { it.mediaId }).toHashSet()
         val all = infos.flatMap { info -> info.episodesInOrder().map { info to it } }
         val lastSeen = all.filter { it.second.episodeId in seen }.maxOfOrNull { position(it.second) } ?: 0
         val latest = all.maxOfOrNull { position(it.second) } ?: 0
         if (row == null) {
-            dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
+            // Where the series stands, from every copy: a partial view would flag old episodes later.
+            if (!partial) dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
             return
         }
         // Rows from before the language filter (signature reset by MIGRATION_12_13): their
@@ -134,11 +138,15 @@ class NewEpisodes(
         val fresh = freshGroups.map { it.first() }
         val episodeParent = all.associate { it.second.episodeId to it.first.seriesId }
         val kept = decode(row.entries).filter { e -> e.ids.none { it in seen } }
-            // Not in a copy kept any more (another language): dropped.
-            .mapNotNull { e -> e.ids.filter { episodeParent[it] in currentIds }.takeIf { it.isNotEmpty() }?.let { e.copy(ids = it) } }
+            // Not in a copy kept any more (another language): dropped. Unknown here because
+            // its copy didn't answer: kept.
+            .mapNotNull { e ->
+                e.ids.filter { id -> episodeParent[id]?.let { it in currentIds } ?: partial }
+                    .takeIf { it.isNotEmpty() }?.let { e.copy(ids = it) }
+            }
         val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
             .distinctBy { it.position }.sortedBy { it.position }
-        dao.upsert(NewEpisodesEntity(group, signature, maxOf(latest, known), encode(entries), now()))
+        dao.upsert(NewEpisodesEntity(group, if (partial) row.signature else signature, maxOf(latest, known), encode(entries), now()))
         if (fresh.isEmpty()) return
         // The series card ("Séries en cours") shows the first new episode, ready to play,
         // when it was finished or removed (one in progress stays as it is).

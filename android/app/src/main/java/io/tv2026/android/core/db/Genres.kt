@@ -41,7 +41,11 @@ data class TitleGenreEntity(
 )
 
 /** A title group already looked up on TMDB, found or not ([tmdbId] null = not found). */
-@Entity(tableName = "genre_lookups", primaryKeys = ["kind", "group_key"])
+@Entity(
+    tableName = "genre_lookups", primaryKeys = ["kind", "group_key"],
+    // Actor pages and related rows look titles up by TMDB id.
+    indices = [Index(value = ["kind", "tmdb_id"])],
+)
 data class GenreLookupEntity(
     val kind: CatalogKind,
     @ColumnInfo(name = "group_key") val groupKey: String,

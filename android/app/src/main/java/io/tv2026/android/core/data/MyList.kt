@@ -47,6 +47,17 @@ abstract class MyListDao {
 
     @Query("DELETE FROM my_list WHERE kind = :kind AND id = :id")
     abstract suspend fun delete(kind: CatalogKind, id: Long)
+
+    /**
+     * Group keys taken again from the catalogue: an entry synced before its title was loaded
+     * here has none, and an update may regroup titles.
+     */
+    @Query(
+        """UPDATE my_list SET group_key = COALESCE(CASE kind
+             WHEN 'VOD' THEN (SELECT group_key FROM vod_streams WHERE stream_id = my_list.id)
+             ELSE (SELECT group_key FROM series WHERE series_id = my_list.id) END, group_key)""",
+    )
+    abstract suspend fun refreshGroups()
 }
 
 data class MyListItem(val entry: MyListEntity, val versions: Int)
@@ -100,7 +111,10 @@ class MyList(private val dao: MyListDao, private val catalog: CatalogDao, privat
         }
     }
 
-    /** From another device: its group key is this device's own. */
+    /** After a catalogue update: see [MyListDao.refreshGroups]. */
+    suspend fun refreshGroups() = dao.refreshGroups()
+
+    /** From another device: its group key is this device's own (or '' until its title is loaded, see [refreshGroups]). */
     suspend fun put(kind: CatalogKind, id: Long, title: String, image: String?, addedAt: Long) {
         dao.upsert(MyListEntity(kind, id, title, image, group(kind, id), addedAt))
     }

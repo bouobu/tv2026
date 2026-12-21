@@ -36,6 +36,17 @@ class CastRepository(
      * gave on the detail page, if any; [providerCast]: its cast text ("A, B, C").
      */
     /** [cast] if already fetched (memory only): the row is drawn on the page's first frame. */
+    /**
+     * Forgets what was kept in memory: after a catalogue update, a provider removed or a TMDB
+     * key set, the titles matched (actor pages, related rows) may differ.
+     */
+    fun clearCaches() {
+        synchronized(castCache) { castCache.clear() }
+        synchronized(plotsCache) { plotsCache.clear() }
+        synchronized(titlesCache) { titlesCache.clear() }
+        synchronized(relatedCache) { relatedCache.clear() }
+    }
+
     fun castCached(kind: CatalogKind, id: Long): List<Actor>? = synchronized(castCache) { castCache["$kind:$id"] }
 
     suspend fun cast(kind: CatalogKind, id: Long, providerTmdb: Long?, providerCast: String?): List<Actor> {
