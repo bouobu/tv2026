@@ -244,10 +244,11 @@ class SyncNode(
         runCatching { engine.scan() }
         val invitation = Invitation(p.household.id, encode(p.household.key), store.device)
         val box = Gcm.seal(keys.enc, SyncJson.encodeToString(Invitation.serializer(), invitation).toByteArray())
-        io.writePlain(Msg("pair", c = encode(keys.serverConfirm()), box = encode(box)))
+        // In the household, with the new device known, before it gets the answer: it syncs at once.
         if (store.household()?.id != p.household.id) store.join(p.household)
         store.seen(joiner.dev, host, joiner.port)
         onPaired(joiner.dev)
+        io.writePlain(Msg("pair", c = encode(keys.serverConfirm()), box = encode(box)))
     }
 
     private fun closePairing(p: PairingHost) {

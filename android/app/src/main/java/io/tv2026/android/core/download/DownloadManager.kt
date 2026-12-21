@@ -261,7 +261,7 @@ class DownloadManager(
         acquiring.cancel()
         acquiring.join()
         // Handed over at the same moment as the kick: give it back.
-        if (!acquiring.isCancelled) lock.release(acquiring.getCompleted())
+        if (!acquiring.isCancelled) lock.release(acquiring.await())
         null
     }
 
