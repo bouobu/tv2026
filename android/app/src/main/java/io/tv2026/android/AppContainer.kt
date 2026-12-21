@@ -81,6 +81,7 @@ class AppContainer(context: Context) {
         appScope.launch { runCatching { newEpisodes.check() } }
     }
     /** Direct's programme guide (XMLTV), per provider. */
+    val guideReader = io.tv2026.android.core.epg.GuideReader(database.guideDao())
     val guide = io.tv2026.android.core.epg.GuideRefresher(
         importer = io.tv2026.android.core.epg.GuideImporter(database.guideDao()),
         prefs = context.getSharedPreferences("guide_meta", Context.MODE_PRIVATE),

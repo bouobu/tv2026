@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -98,7 +100,11 @@ import java.text.DateFormat
 import java.util.Date
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class LiveViewModel(private val repo: CatalogRepository, private val live: io.tv2026.android.core.data.LiveChannels) : ViewModel() {
+class LiveViewModel(
+    private val repo: CatalogRepository,
+    private val live: io.tv2026.android.core.data.LiveChannels,
+    val reader: io.tv2026.android.core.epg.GuideReader,
+) : ViewModel() {
     val category = MutableStateFlow<String?>(null)
     /** "Favoris" / "Récentes" in place of a category. */
     val special = MutableStateFlow<LiveSpecial?>(null)
@@ -120,6 +126,12 @@ class LiveViewModel(private val repo: CatalogRepository, private val live: io.tv
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveList())
     val channels: Flow<PagingData<LiveStreamEntity>> =
         list.flatMapLatest { repo.livePager(it) }.cachedIn(viewModelScope)
+    /** The list whole, for the guide grid (collected only while it shows). */
+    val rows: StateFlow<List<LiveStreamEntity>?> = list.flatMapLatest { repo.liveRows(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Whether the shown provider's guide has been imported. */
+    val hasGuide: StateFlow<Boolean?> = provider.flatMapLatest { reader.hasGuide(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val favoriteIds: StateFlow<Set<Long>> = live.favoriteIds.map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
@@ -140,7 +152,18 @@ class LiveViewModel(private val repo: CatalogRepository, private val live: io.tv
 @Composable
 fun LiveScreen() {
     val container = appContainer()
-    val vm: LiveViewModel = viewModel(factory = factory { LiveViewModel(container.catalog, container.liveChannels) })
+    val vm: LiveViewModel = viewModel(factory = factory { LiveViewModel(container.catalog, container.liveChannels, container.guideReader) })
+    // Epoch seconds, ticking each minute: what is on now, progress bars, the guide's now line.
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis() / 1000) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000 - System.currentTimeMillis() % 60_000)
+            value = System.currentTimeMillis() / 1000
+        }
+    }
+    var grid by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<Pair<LiveStreamEntity, io.tv2026.android.core.epg.GuideLayout.Slot>?>(null) }
+    var dayList by remember { mutableStateOf<LiveStreamEntity?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val special by vm.special.collectAsStateWithLifecycle()
     val favorites by vm.favoriteIds.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
@@ -150,6 +173,21 @@ fun LiveScreen() {
     val channels = vm.channels.collectAsLazyPagingItems()
     var open by remember { mutableStateOf<LiveStreamEntity?>(null) }
     val context = LocalContext.current
+    val tvMode = io.tv2026.android.ui.common.LocalTvMode.current
+    // Info: the local guide when there is one (TV: the programme on now; phone: the day
+    // list), else the provider's short EPG as before.
+    val info = { ch: LiveStreamEntity ->
+        scope.launch {
+            val t = System.currentTimeMillis() / 1000
+            val cur = vm.reader.now(ch, t)
+            when {
+                tvMode && cur != null -> sheet = ch to io.tv2026.android.core.epg.GuideLayout.Slot(cur.start, cur.stop, cur)
+                vm.reader.row(ch, t - 6 * 3600, t + 24 * 3600).isNotEmpty() -> dayList = ch
+                else -> open = ch
+            }
+        }
+        Unit
+    }
     val watch = { ch: LiveStreamEntity ->
         PlayerActivity.start(context, PlayRequest(PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon), vm.list.value)
     }
@@ -169,6 +207,13 @@ fun LiveScreen() {
                 Icon(Icons.Default.Clear, "Effacer")
             }
             VoiceSearchButton("Quelle chaîne ?") { vm.search.value = it }
+            // TV: the guide grid in place of the list (same filters).
+            if (tv) androidx.compose.material3.OutlinedButton(
+                onClick = { grid = !grid }, modifier = Modifier.padding(start = 8.dp).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f),
+            ) {
+                Icon(if (grid) Icons.AutoMirrored.Filled.List else Icons.Default.DateRange, null, Modifier.size(18.dp))
+                Text(if (grid) " Liste" else " Guide")
+            }
         }
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -220,6 +265,8 @@ fun LiveScreen() {
         val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading
         if (total == 0) {
             CenteredMessage("Aucune chaîne. Lancez « Tout mettre à jour » dans les Réglages.")
+        } else if (grid && tv) {
+            GuidePane(vm, now, onOpen = { ch, slot -> sheet = ch to slot })
         } else if (emptyList && special == LiveSpecial.FAVORITES && search.isBlank()) {
             CenteredMessage("Pas encore de favoris : appuyez sur l'étoile d'une chaîne pour l'ajouter ici.")
         } else if (emptyList && special == LiveSpecial.RECENTS && search.isBlank()) {
@@ -232,8 +279,11 @@ fun LiveScreen() {
             ) {
                 items(channels.itemCount, key = channels.itemKey { it.streamId }) { i ->
                     channels[i]?.let { ch ->
+                        val onNow by androidx.compose.runtime.produceState<io.tv2026.android.core.epg.EpgProgrammeEntity?>(null, ch.streamId, now) {
+                            value = vm.reader.now(ch, now)
+                        }
                         ChannelRow(
-                            ch, favorite = ch.streamId in favorites, onWatch = { watch(ch) }, onInfo = { open = ch },
+                            ch, onNow, now, favorite = ch.streamId in favorites, onWatch = { watch(ch) }, onInfo = { info(ch) },
                             onFavorite = { vm.toggleFavorite(ch.streamId) },
                             // Favoris: the user's order, changed here.
                             onMove = if (special == LiveSpecial.FAVORITES && search.isBlank()) ({ d -> vm.moveFavorite(ch.streamId, d) }) else null,
@@ -245,11 +295,49 @@ fun LiveScreen() {
         }
     }
     open?.let { ch -> EpgDialog(ch, vm, onWatch = { open = null; watch(ch) }, onDismiss = { open = null }) }
+    sheet?.let { (ch, slot) ->
+        ProgrammeSheet(
+            ch, slot, now, onWatch = { sheet = null; watch(ch) }, onDismiss = { sheet = null },
+            onDayList = { sheet = null; dayList = ch },
+        )
+    }
+    dayList?.let { ch -> ChannelDayList(ch, vm.reader, now, onWatch = { dayList = null; watch(ch) }, onDismiss = { dayList = null }) }
+}
+
+/** The grid, or why it is empty (guide not imported yet: offer to load it). */
+@Composable
+private fun GuidePane(vm: LiveViewModel, now: Long, onOpen: (LiveStreamEntity, io.tv2026.android.core.epg.GuideLayout.Slot) -> Unit) {
+    val container = appContainer()
+    val rows by vm.rows.collectAsStateWithLifecycle()
+    val hasGuide by vm.hasGuide.collectAsStateWithLifecycle()
+    val running by container.guide.running.collectAsStateWithLifecycle()
+    val list = rows
+    when {
+        list == null || hasGuide == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        hasGuide == false -> Column(
+            Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        ) {
+            Text(
+                if (running) "Chargement du guide des programmes…" else "Le guide des programmes n'est pas encore chargé.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (running) CircularProgressIndicator()
+            else androidx.compose.material3.Button(
+                onClick = { container.appScope.launch { runCatching { container.guide.refresh(force = true) } } },
+                modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f),
+            ) { Text("Charger le guide") }
+        }
+        list.isEmpty() -> CenteredMessage("Aucune chaîne dans cette liste.")
+        else -> GuideGrid(list, vm.reader, now, onOpen, Modifier.fillMaxSize())
+    }
 }
 
 @Composable
 private fun ChannelRow(
     ch: LiveStreamEntity,
+    onNow: io.tv2026.android.core.epg.EpgProgrammeEntity?,
+    now: Long,
     favorite: Boolean,
     onWatch: () -> Unit,
     onInfo: () -> Unit,
@@ -273,6 +361,17 @@ private fun ChannelRow(
         Column(Modifier.weight(1f)) {
             Text(ch.name, style = MaterialTheme.typography.bodyLarge)
             ch.number?.let { Text("Chaîne $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // From the local guide: no network call per row.
+            if (onNow != null) {
+                Text(
+                    onNow.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { io.tv2026.android.core.epg.GuideCursor.progress(onNow, now) },
+                    modifier = Modifier.fillMaxWidth(0.6f).padding(top = 3.dp),
+                )
+            }
         }
         if (ch.hasArchive) Text("Replay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (onMove != null) {

@@ -120,6 +120,22 @@ abstract class GuideDao(private val db: androidx.room.RoomDatabase) : GuideStore
     @Query("SELECT COUNT(*) FROM epg_programmes WHERE provider = :provider")
     abstract suspend fun count(provider: Int): Int
 
+    /** Whether the provider has a guide, followed as imports land. */
+    @Query("SELECT EXISTS(SELECT 1 FROM epg_programmes WHERE provider = :provider)")
+    abstract fun hasGuide(provider: Int): kotlinx.coroutines.flow.Flow<Boolean>
+
+    /** One channel's programmes overlapping [from]..[to], in order (a grid row). */
+    @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel = :channel AND stop > :from AND start < :to ORDER BY start")
+    abstract suspend fun programmes(provider: Int, channel: String, from: Long, to: Long): List<EpgProgrammeEntity>
+
+    /** What is on at [now] on these channels. */
+    @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel IN (:channels) AND start <= :now AND stop > :now")
+    abstract suspend fun onNow(provider: Int, channels: List<String>, now: Long): List<EpgProgrammeEntity>
+
+    /** All of one channel's programmes kept, in order (its day list). */
+    @Query("SELECT * FROM epg_programmes WHERE provider = :provider AND channel = :channel ORDER BY start")
+    abstract suspend fun channel(provider: Int, channel: String): List<EpgProgrammeEntity>
+
     companion object {
         val STAGING_COLUMNS = listOf("provider", "channel", "start", "stop", "title", "description")
     }
@@ -140,8 +156,16 @@ class GuideRefresher(
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     private val lock = kotlinx.coroutines.sync.Mutex()
+    private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** An import is under way (the guide screen says so). */
+    val running: kotlinx.coroutines.flow.StateFlow<Boolean> = _running
 
     suspend fun refresh(force: Boolean) = lock.withLock {
+        _running.value = true
+        try { refreshAll(force) } finally { _running.value = false }
+    }
+
+    private suspend fun refreshAll(force: Boolean) {
         for (p in providers()) {
             val key = "at_$p"
             if (!force && !Guide.stale(prefs.getLong(key, -1).takeIf { it >= 0 }, now())) continue

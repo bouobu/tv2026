@@ -178,6 +178,10 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @RawQuery(observedEntities = [LiveStreamEntity::class, io.tv2026.android.core.data.LiveFavoriteEntity::class, io.tv2026.android.core.data.LiveRecentEntity::class])
     abstract fun livePaging(query: SupportSQLiteQuery): PagingSource<Int, LiveStreamEntity>
 
+    /** A [LiveQuery] list whole (the guide grid's rows), followed. */
+    @RawQuery(observedEntities = [LiveStreamEntity::class, io.tv2026.android.core.data.LiveFavoriteEntity::class, io.tv2026.android.core.data.LiveRecentEntity::class])
+    abstract fun liveRows(query: SupportSQLiteQuery): Flow<List<LiveStreamEntity>>
+
     /** The ids of a [LiveQuery] list (built with idsOnly), for zapping. */
     @RawQuery
     abstract suspend fun liveIds(query: SupportSQLiteQuery): List<Long>

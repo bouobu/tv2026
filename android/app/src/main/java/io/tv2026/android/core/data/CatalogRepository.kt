@@ -338,6 +338,8 @@ class CatalogRepository(
         Pager(PAGING) { dao.livePaging(io.tv2026.android.core.db.LiveQuery.build(list)) }.flow
 
     /** The same list's channel ids, in order (the player zaps through them). */
+    fun liveRows(list: LiveList): Flow<List<LiveStreamEntity>> = dao.liveRows(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = false))
+
     suspend fun liveIds(list: LiveList): List<Long> = dao.liveIds(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = true))
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)
