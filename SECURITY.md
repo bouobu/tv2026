@@ -20,10 +20,12 @@ Points d'attention particuliers :
   processus de rendu.
 - **Client Android** : mots de passe et clé TMDB chiffrés par le Keystore
   Android ; journaux nettoyés des identifiants. La synchronisation *Appareils de
-  la maison* s'appaire par SPAKE2 (code à 6 chiffres, 5 essais, 5 minutes) puis
+  la maison* s'appaire par SPAKE2 (code à 6 chiffres, 5 essais au total, 5 minutes, usage unique) puis
   chiffre chaque connexion en AES-GCM avec des clés de session dérivées de la clé
-  du foyer ; elle ne fonctionne que sur le réseau local (DNS-SD, port 47820) et
-  seulement quand l'app est ouverte.
+  du foyer ; elle ne fonctionne que sur le réseau local (Wi-Fi ou Ethernet, adresses privées
+  seulement ; DNS-SD, port 47820) et seulement quand l'app est ouverte.
+  « Oublier » un appareil ne lui retire pas la clé du foyer : pour l'exclure
+  vraiment, utiliser « Quitter » sur cet appareil.
 - **Mises à jour de l'application** : distribuées via GitHub Releases
   (`electron-updater`). L'app ne fait que **détecter** les nouvelles versions ;
   le téléchargement puis l'installation (installeur NSIS **visible**) ne sont

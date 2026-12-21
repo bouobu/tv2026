@@ -42,8 +42,10 @@ Hard rules carried over from the desktop app (see `../ARCHITECTURE.md`):
 one connection per provider at a time; credentials never in Room or logs; never
 cache the redirected signed media URL; downloads must be resumable.
 
-Database: Room schema v13, with migrations from v1 and every schema exported in
-`app/schemas`.
+Database: Room schema v14, with migrations from v1 and every schema exported in
+`app/schemas`. `app/src/androidTest/.../MigrationTest` takes a v7 database (the
+first public version) to the latest one; it needs a device or emulator
+(`./gradlew connectedDebugAndroidTest`), so CI doesn't run it.
 
 ## Household sync
 
@@ -51,8 +53,9 @@ Réglages › Appareils de la maison. One device shows a 6-digit code, the other
 types it. No server, no account, nothing goes to the Internet.
 
 - **Pairing:** SPAKE2 in the RFC 3526 2048-bit group. Watching it reveals
-  nothing; taking part allows one code guess per attempt (5 attempts, then a new
-  code; codes last 5 minutes). It hands over a random 32-byte household key.
+  nothing; taking part allows one code guess per attempt (5 attempts in all,
+  counted even when tried at the same time, then the code is closed; codes last
+  5 minutes and serve once). It hands over a random 32-byte household key.
 - **Sessions:** each connection derives fresh keys from the household key and
   both sides' random numbers (AES-GCM, counter nonces): only household devices
   can talk, and old messages can't be replayed.
@@ -62,8 +65,13 @@ types it. No server, no account, nothing goes to the Internet.
 - **When:** only while the app is open. Changes go half a second after they
   happen (positions at most once a minute during playback), a device that
   appears is synced with at once, and a check runs every 5 minutes. Devices are
-  found with DNS-SD (`_tv2026._tcp`), port 47820.
+  found with DNS-SD (`_tv2026._tcp`), port 47820, and only on Wi-Fi or
+  Ethernet: nothing is announced or accepted on a mobile network, and
+  connections from outside the local network (non-private addresses) are
+  refused.
 - Downloads and player settings stay per device.
+- **Removing a device** ("Oublier") only stops syncing with it here: it keeps
+  the household key. To exclude a device for good, use "Quitter" on it.
 
 ## Build
 
