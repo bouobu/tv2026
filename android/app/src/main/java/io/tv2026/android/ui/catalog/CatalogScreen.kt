@@ -371,7 +371,7 @@ private fun FilterButton(
             var arriving by remember { mutableStateOf(true) }
             // +1: the French switch comes first.
             androidx.compose.foundation.layout.Column {
-            io.tv2026.android.ui.common.FilterSearchField(query, { query = it }, "Chercher un genre ou une catégorie")
+            io.tv2026.android.ui.common.FilterSearchField(query, { query = it })
             androidx.compose.foundation.lazy.LazyColumn(state = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex.coerceAtLeast(0))) {
                 if (!searching) item {
                     // A switch, not a choice: it stays on whatever else is picked, and the list stays open.
