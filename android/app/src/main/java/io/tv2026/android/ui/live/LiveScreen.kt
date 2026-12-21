@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import io.tv2026.android.ui.common.tvAboveChips
 import io.tv2026.android.ui.common.tvSelectedChip
@@ -145,6 +146,16 @@ class LiveViewModel(
 
     fun pickCategory(id: String?) { special.value = null; category.value = id }
     fun pickSpecial(s: LiveSpecial) { category.value = null; special.value = s }
+
+    init {
+        // Opens on "Favoris" when there are some (unless something was picked meanwhile).
+        viewModelScope.launch {
+            val list = repo.providers.first { it.isNotEmpty() }
+            val p = list.firstOrNull { it.main }?.id ?: list.first().id
+            val start = LiveList.startOn(live.favoriteIds.first(), p)
+            if (start != null && special.value == null && category.value == null && picked.value == null) special.value = start
+        }
+    }
     fun toggleFavorite(id: Long) { viewModelScope.launch { live.toggleFavorite(id) } }
     fun moveFavorite(id: Long, delta: Int) { viewModelScope.launch { live.moveFavorite(id, delta) } }
 

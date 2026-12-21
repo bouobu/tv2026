@@ -60,4 +60,10 @@ class LiveChannelsTest {
         assertEquals(LiveList(provider = 2, special = LiveSpecial.FAVORITES), LiveList.around(id, favorite = true))
         assertEquals(LiveList(provider = 2), LiveList.around(id, favorite = false))
     }
+
+    @Test fun direct_opensOnFavourites_whenTheProviderShownHasSome() {
+        assertEquals(LiveSpecial.FAVORITES, LiveList.startOn(listOf(ProviderIds.global(1, 5)), provider = 1))
+        assertEquals("none for this provider: Tout", null, LiveList.startOn(listOf(ProviderIds.global(2, 5)), provider = 1))
+        assertEquals(null, LiveList.startOn(emptyList(), provider = 0))
+    }
 }

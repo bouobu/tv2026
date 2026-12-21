@@ -173,6 +173,30 @@ class NewEpisodesTest {
         assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
     }
 
+    @Test fun recheck_movesACardTheOldRulePutInAnotherLanguage() = runBlocking {
+        // Watching in French (1–3 watched); the old rule put the card on the Arabic copy's
+        // episode 5. French has episode 4: the card goes there, ready to play.
+        twoCopies = true; labels = "FR" to "AR"; otherEpisodes = 5; episodes = 4
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 805, 0, 0, "Série", 6, "mp4", "S1 É5", OTHER, null))
+        dao.upsert(NewEpisodesEntity(GROUP, 1, 10005, "805:10005", 0))
+        newEpisodes.check(recheck = true)
+        val card = progress.value.values.single()
+        assertEquals(704L, card.mediaId)
+        assertEquals(SERIES, card.parentId)
+    }
+
+    @Test fun recheck_cardInAnotherLanguage_backToTheLastWatchedWhenNothingNew() = runBlocking {
+        twoCopies = true; labels = "FR" to "AR"; otherEpisodes = 5
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 805, 0, 0, "Série", 6, "mp4", "S1 É5", OTHER, null))
+        dao.upsert(NewEpisodesEntity(GROUP, 1, 10005, "805:10005", 0))
+        newEpisodes.check(recheck = true)
+        val card = progress.value.values.single()
+        assertEquals(703L, card.mediaId)
+        assertTrue("seen to the end, as before", card.finished)
+    }
+
     @Test fun copyNotAnswering_keepsItsEpisodes_andChecksAgain() = runBlocking {
         twoCopies = true
         progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 702, 100, 1000, "Série", 5, "mp4", "S1 É2", SERIES, null))

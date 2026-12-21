@@ -17,6 +17,10 @@ data class LiveList(
     val search: String = "",
 ) {
     companion object {
+        /** Direct opens on "Favoris" when the provider shown has some, else on "Tout". */
+        fun startOn(favorites: List<Long>, provider: Int): LiveSpecial? =
+            LiveSpecial.FAVORITES.takeIf { favorites.any { ProviderIds.provider(it) == provider } }
+
         /**
          * The list to zap through when a channel was opened from elsewhere (a reminder, "Ce
          * soir"): its provider's favourites if it is one, else all of that provider's channels.

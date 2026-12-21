@@ -92,8 +92,9 @@ class AppContainer(context: Context) {
             // Once after the language rule changed (the copy watched last): what the old one
             // stored is checked again, even with nothing new at the provider.
             val meta = context.getSharedPreferences("new_episodes", Context.MODE_PRIVATE)
-            val recheck = meta.getInt("rule", 1) < 2
-            runCatching { newEpisodes.check(recheck) }.onSuccess { if (recheck) meta.edit().putInt("rule", 2).apply() }
+            // 3: also moves a card the old rule left on another language's copy.
+            val recheck = meta.getInt("rule", 1) < 3
+            runCatching { newEpisodes.check(recheck) }.onSuccess { if (recheck) meta.edit().putInt("rule", 3).apply() }
         }
     }
     /** Direct's programme guide (XMLTV), per provider. */

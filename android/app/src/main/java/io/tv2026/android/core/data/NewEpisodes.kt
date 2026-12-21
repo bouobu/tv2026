@@ -151,6 +151,7 @@ class NewEpisodes(
         val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
             .distinctBy { it.position }.sortedBy { it.position }
         dao.upsert(NewEpisodesEntity(group, if (partial) row.signature else signature, maxOf(latest, known), encode(entries), now()))
+        if (!partial && moveCardOutOfLanguage(progress, currentIds, all, lastSeen)) return
         if (fresh.isEmpty()) return
         // The series card ("Séries en cours") shows the first new episode, ready to play,
         // when it was finished or removed (one in progress stays as it is).
@@ -164,6 +165,29 @@ class NewEpisodes(
                 ext = ep.containerExtension, subtitle = ep.label(), parentId = info.seriesId, image = info.cover,
             ),
         )
+    }
+
+    /**
+     * The series card ("Séries en cours") the app put, not started, on a copy in another
+     * language (the rule before the copy watched last): moved to this language's next
+     * episode, or back to the last one watched, seen to the end. True when it moved.
+     */
+    private suspend fun moveCardOutOfLanguage(
+        progress: List<ProgressEntity>, currentIds: Set<Long>, all: List<Pair<SeriesInfo, Episode>>, lastSeen: Int,
+    ): Boolean {
+        val card = progress.maxByOrNull { it.updatedAt } ?: return false
+        if (card.positionMs != 0L || card.durationMs != 0L || card.parentId == null || card.parentId in currentIds) return false
+        val next = all.filter { position(it.second) > lastSeen }.minByOrNull { position(it.second) }
+        val back = all.firstOrNull { position(it.second) == lastSeen }
+        progressDao.delete(MediaKind.EPISODE, card.mediaId)
+        val (info, ep) = next ?: back ?: return true
+        progressDao.upsert(
+            ProgressEntity(
+                MediaKind.EPISODE, ep.episodeId, 0, 0, info.name, card.updatedAt,
+                ext = ep.containerExtension, subtitle = ep.label(), parentId = info.seriesId, image = info.cover, finished = next == null,
+            ),
+        )
+        return true
     }
 
     companion object {
