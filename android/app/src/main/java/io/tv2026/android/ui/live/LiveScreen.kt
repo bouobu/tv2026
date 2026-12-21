@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -398,17 +399,30 @@ private fun ChannelRow(
     val rowFocus = remember { FocusRequester() }
     val firstButton = remember { FocusRequester() }
     val first = Modifier.focusRequester(firstButton).focusProperties { left = rowFocus }
+    // Phone: the name and the programme need the width; buttons are smaller and closer.
+    val tv = io.tv2026.android.ui.common.LocalTvMode.current
+    val button = if (tv) Modifier else Modifier.size(40.dp)
     Row(
         Modifier.fillMaxWidth().focusRequester(rowFocus).focusProperties { right = firstButton }
-            .tvFocus(zoom = 1f, selfOnly = true).clickable(onClick = onWatch).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .tvFocus(zoom = 1f, selfOnly = true).clickable(onClick = onWatch)
+            .padding(horizontal = if (tv) 12.dp else 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 4.dp),
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.size(if (tv) 48.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             if (ch.icon != null) AsyncImage(ch.icon, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
         }
-        Column(Modifier.weight(1f)) {
-            Text(ch.name, style = MaterialTheme.typography.bodyLarge)
-            ch.number?.let { Text("Chaîne $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.weight(1f).padding(start = if (tv) 0.dp else 6.dp)) {
+            Text(ch.name, style = MaterialTheme.typography.bodyLarge, maxLines = if (tv) Int.MAX_VALUE else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val sub = listOfNotNull(ch.number?.let { "Chaîne $it" }, if (ch.hasArchive && !tv) "Replay" else null)
+            if (sub.isNotEmpty()) Text(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    sub.forEachIndexed { i, t ->
+                        if (i > 0) append(" · ")
+                        if (t == "Replay") withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(t) } else append(t)
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            )
             // From the local guide: no network call per row.
             if (onNow != null) {
                 Text(
@@ -417,23 +431,29 @@ private fun ChannelRow(
                 )
                 androidx.compose.material3.LinearProgressIndicator(
                     progress = { io.tv2026.android.core.epg.GuideCursor.progress(onNow, now) },
-                    modifier = Modifier.fillMaxWidth(0.6f).padding(top = 3.dp),
+                    modifier = Modifier.fillMaxWidth(if (tv) 0.6f else 0.9f).padding(top = 3.dp),
                 )
             }
         }
-        if (ch.hasArchive) Text("Replay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (ch.hasArchive && tv) Text("Replay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (onMove != null) {
-            IconButton(onClick = { onMove(-1) }, modifier = first.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
-            IconButton(onClick = { onMove(+1) }, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+            if (tv) {
+                IconButton(onClick = { onMove(-1) }, modifier = first.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
+                IconButton(onClick = { onMove(+1) }, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+            } else Column {
+                // Stacked, one above the other: up moves up.
+                IconButton(onClick = { onMove(-1) }, modifier = first.size(width = 36.dp, height = 28.dp)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
+                IconButton(onClick = { onMove(+1) }, modifier = Modifier.size(width = 36.dp, height = 28.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
+            }
         }
-        IconButton(onClick = onFavorite, modifier = (if (onMove == null) first else Modifier).tvFocus(round, 1.1f)) {
+        IconButton(onClick = onFavorite, modifier = (if (onMove == null) first else Modifier).then(button).tvFocus(round, 1.1f)) {
             Icon(
                 if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
                 tint = if (favorite) Color(0xFFFBBF24) else LocalContentColor.current,
             )
         }
-        IconButton(onClick = onInfo, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.Info, "Programme") }
+        IconButton(onClick = onInfo, modifier = button.tvFocus(round, 1.1f)) { Icon(Icons.Default.Info, "Programme") }
     }
 }
 
