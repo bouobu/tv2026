@@ -338,6 +338,23 @@ class CatalogRepository(
         Pager(PAGING) { dao.livePaging(io.tv2026.android.core.db.LiveQuery.build(list)) }.flow
 
     /** The same list's channel ids, in order (the player zaps through them). */
+    private val replay = io.tv2026.android.core.epg.ReplayResolver(
+        table = { id -> clientFor(id).getFullEpg(ProviderIds.remote(id)) },
+        timezone = { p -> client(p).getAccountInfo().serverTimezone },
+    )
+
+    /** The catch-up of a guide programme of [ch], ready for the player. */
+    suspend fun replayRequest(ch: LiveStreamEntity, p: io.tv2026.android.core.epg.EpgProgrammeEntity): PlayRequest {
+        val text = replay.startText(ch.streamId, ProviderIds.provider(ch.streamId), p.start)
+        val minutes = ((p.stop - p.start + 59) / 60).toInt()
+        val day = io.tv2026.android.core.epg.GuideLayout.dayLabel(p.start, System.currentTimeMillis() / 1000)
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(p.start * 1000))
+        return PlayRequest(
+            PlayKind.REPLAY, ch.streamId, "ts", p.title, "${ch.name} · $day $time", image = ch.icon,
+            replayStart = p.start, startText = text, durationMin = minutes,
+        )
+    }
+
     fun liveRows(list: LiveList): Flow<List<LiveStreamEntity>> = dao.liveRows(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = false))
 
     suspend fun liveIds(list: LiveList): List<Long> = dao.liveIds(io.tv2026.android.core.db.LiveQuery.build(list, idsOnly = true))
@@ -384,6 +401,9 @@ class CatalogRepository(
             PlayKind.MOVIE -> c.buildMovieUrl(id, req.ext)
             PlayKind.EPISODE -> c.buildEpisodeUrl(id, req.ext)
             PlayKind.LIVE -> c.buildLiveUrl(id, req.ext.ifBlank { "ts" })
+            PlayKind.REPLAY -> c.buildTimeshiftUrl(
+                id, req.startText ?: throw IllegalArgumentException("replay without start"), (req.durationMin ?: 60).toDouble(),
+            )
         }
     }
 

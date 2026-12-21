@@ -22,6 +22,8 @@ data class RemotePlay(
 ) {
     companion object {
         fun of(req: PlayRequest, ids: Identities): RemotePlay? {
+            // A replay's start text isn't carried: the TV couldn't build its URL.
+            if (req.kind == PlayKind.REPLAY) return null
             val provider = ids.identity(ProviderIds.provider(req.id)) ?: return null
             val parent = req.parentId?.let { MediaKeys.ofParent(it, ids) ?: return null }
             return RemotePlay(req.kind.name, provider, ProviderIds.remote(req.id), req.ext, req.title, req.subtitle, parent, req.image)
@@ -34,7 +36,7 @@ data class RemotePlay(
         /** null: unreadable, or its provider isn't set up on this device. */
         fun request(body: String, ids: Identities): PlayRequest? {
             val p = runCatching { SyncJson.decodeFromString(serializer(), body) }.getOrNull() ?: return null
-            val kind = runCatching { PlayKind.valueOf(p.kind) }.getOrNull() ?: return null
+            val kind = runCatching { PlayKind.valueOf(p.kind) }.getOrNull()?.takeIf { it != PlayKind.REPLAY } ?: return null
             if (!ProviderIds.fits(p.remote)) return null
             // Goes into the stream URL: a plain extension only.
             if (!EXT.matches(p.ext)) return null

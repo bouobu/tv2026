@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class PlayKind { MOVIE, EPISODE, LIVE }
+enum class PlayKind { MOVIE, EPISODE, LIVE, REPLAY }
 
 /** What to play. Carries ids only: the credentialed URL is built at open time, never passed around. */
 data class PlayRequest(
@@ -30,6 +30,10 @@ data class PlayRequest(
     val parentId: Long? = null,
     /** Poster / cover for "Continuer à regarder". */
     val image: String? = null,
+    /** REPLAY: the programme's start (epoch s), its provider-local start text, its length. */
+    val replayStart: Long? = null,
+    val startText: String? = null,
+    val durationMin: Int? = null,
 ) {
     val isLive: Boolean get() = kind == PlayKind.LIVE
 }

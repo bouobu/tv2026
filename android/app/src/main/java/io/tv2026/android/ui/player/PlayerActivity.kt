@@ -55,13 +55,13 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
     val controller = PlaybackController(
         engine = engine,
         locks = container.connectionLocks,
-        progress = container.progress,
+        progress = container.playbackProgress,
         // A finished download plays from disk (offline, no provider connection).
         resolveUrl = { req ->
             val local = when (req.kind) {
                 PlayKind.MOVIE -> container.downloads.localFile(DownloadKind.MOVIE, req.id)
                 PlayKind.EPISODE -> container.downloads.localFile(DownloadKind.EPISODE, req.id)
-                PlayKind.LIVE -> null
+                PlayKind.LIVE, PlayKind.REPLAY -> null
             }
             local?.let { android.net.Uri.fromFile(it).toString() } ?: container.catalog.mediaUrl(req)
         },
@@ -296,6 +296,9 @@ class PlayerActivity : ComponentActivity() {
         private const val X_SUBTITLE = "subtitle"
         private const val X_PARENT = "parent"
         private const val X_IMAGE = "image"
+        private const val X_REPLAY_START = "replay_start"
+        private const val X_START_TEXT = "start_text"
+        private const val X_DURATION = "duration_min"
         private const val X_LIST = "list"
         private const val X_LIST_PROVIDER = "list_provider"
         private const val X_LIST_CATEGORY = "list_category"
@@ -313,6 +316,9 @@ class PlayerActivity : ComponentActivity() {
                     .putExtra(X_SUBTITLE, req.subtitle)
                     .putExtra(X_PARENT, req.parentId ?: -1L)
                     .putExtra(X_IMAGE, req.image)
+                    .putExtra(X_REPLAY_START, req.replayStart ?: -1L)
+                    .putExtra(X_START_TEXT, req.startText)
+                    .putExtra(X_DURATION, req.durationMin ?: -1)
                     .apply {
                         if (list != null) {
                             putExtra(X_LIST, true)
@@ -344,6 +350,9 @@ class PlayerActivity : ComponentActivity() {
                 kind, id, getStringExtra(X_EXT) ?: "", getStringExtra(X_TITLE) ?: "", getStringExtra(X_SUBTITLE),
                 parentId = getLongExtra(X_PARENT, -1).takeIf { it >= 0 },
                 image = getStringExtra(X_IMAGE),
+                replayStart = getLongExtra(X_REPLAY_START, -1).takeIf { it >= 0 },
+                startText = getStringExtra(X_START_TEXT),
+                durationMin = getIntExtra(X_DURATION, -1).takeIf { it > 0 },
             )
         }
     }

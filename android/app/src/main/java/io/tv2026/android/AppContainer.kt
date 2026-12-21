@@ -53,6 +53,15 @@ class AppContainer(context: Context) {
         },
         onStarted = myList::started,
     )
+    /** The player's resume points: replays kept per programme on this device, the rest as above. */
+    val playbackProgress = context.getSharedPreferences("replay_resume", Context.MODE_PRIVATE).let { prefs ->
+        io.tv2026.android.core.epg.ReplayAwareProgress(
+            progress,
+            get = { k -> prefs.getLong(k, -1).takeIf { it >= 0 } },
+            put = { k, v -> prefs.edit().putLong(k, v).apply() },
+            remove = { k -> prefs.edit().remove(k).apply() },
+        )
+    }
     val tmdbKey = TmdbKeyStore(context)
     /**
      * Debuggable builds only: a local fake TMDB for emulator tests (shared pref "dev" →

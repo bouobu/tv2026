@@ -280,7 +280,9 @@ private fun StatusLayer(ui: PlaybackUi, controller: PlaybackController, onClose:
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             ui.phase == Phase.FAILED -> Panel {
-                Text(ui.message ?: "Lecture impossible.", color = Color.White)
+                // A channel's replay flag is a promise the provider may not keep for every programme.
+                val replay = ui.request?.kind == io.tv2026.android.core.player.PlayKind.REPLAY
+                Text(if (replay) "Replay non disponible pour ce programme." else ui.message ?: "Lecture impossible.", color = Color.White)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = controller::retry, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Réessayer") }
                     OutlinedButton(onClick = onClose, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Fermer") }

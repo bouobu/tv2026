@@ -107,7 +107,7 @@ class MyList(private val dao: MyListDao, private val catalog: CatalogDao, privat
         when (req.kind) {
             PlayKind.MOVIE -> remove(CatalogKind.VOD, req.id)
             PlayKind.EPISODE -> req.parentId?.let { remove(CatalogKind.SERIES, it) }
-            PlayKind.LIVE -> Unit
+            PlayKind.LIVE, PlayKind.REPLAY -> Unit
         }
     }
 

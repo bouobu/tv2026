@@ -304,8 +304,12 @@ fun ProgrammeSheet(
     onWatch: () -> Unit,
     onDismiss: () -> Unit,
     onDayList: (() -> Unit)? = null,
+    /** Catch-up of this programme (from its start), when the channel offers it. */
+    onReplay: ((EpgProgrammeEntity) -> Unit)? = null,
 ) {
     val p = slot.programme
+    val offer = if (p != null && onReplay != null) io.tv2026.android.core.epg.Replay.offer(ch.hasArchive, p.start, p.stop, now)
+    else io.tv2026.android.core.epg.Replay.Offer.NONE
     val time = GuideLayout.phase(slot.start, slot.stop, now)
     val round = RoundedCornerShape(50)
     // TV: the remote starts on the main action, not on "Fermer".
@@ -316,9 +320,18 @@ fun ProgrammeSheet(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val watch = time == GuideLayout.Phase.NOW
+                val again = offer == io.tv2026.android.core.epg.Replay.Offer.REPLAY
                 if (onDayList != null) TextButton(
-                    onClick = onDayList, modifier = (if (watch) Modifier else Modifier.focusRequester(primary)).tvFocus(round, 1.05f),
+                    onClick = onDayList, modifier = (if (watch || again) Modifier else Modifier.focusRequester(primary)).tvFocus(round, 1.05f),
                 ) { Text("Toute la journée") }
+                if (offer == io.tv2026.android.core.epg.Replay.Offer.RESTART) {
+                    TextButton(onClick = { onReplay?.invoke(p!!) }, modifier = Modifier.tvFocus(round, 1.05f)) { Text("Depuis le début") }
+                }
+                if (again) {
+                    Button(onClick = { onReplay?.invoke(p!!) }, modifier = Modifier.focusRequester(primary).tvFocus(round, 1.05f)) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text(" Revoir")
+                    }
+                }
                 if (watch) {
                     Button(onClick = onWatch, modifier = Modifier.focusRequester(primary).tvFocus(round, 1.05f)) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text(" Regarder")
@@ -360,6 +373,7 @@ fun ChannelDayList(
     now: Long,
     onWatch: () -> Unit,
     onDismiss: () -> Unit,
+    onReplay: ((EpgProgrammeEntity) -> Unit)? = null,
 ) {
     val programmes by produceState<List<EpgProgrammeEntity>?>(null, ch.streamId) { value = reader.day(ch) }
     var sheet by remember { mutableStateOf<GuideLayout.Slot?>(null) }
@@ -389,7 +403,12 @@ fun ChannelDayList(
             }
         }
     }
-    sheet?.let { s -> ProgrammeSheet(ch, s, now, onWatch = { sheet = null; onWatch() }, onDismiss = { sheet = null }) }
+    sheet?.let { s ->
+        ProgrammeSheet(
+            ch, s, now, onWatch = { sheet = null; onWatch() }, onDismiss = { sheet = null },
+            onReplay = onReplay?.let { r -> { p: EpgProgrammeEntity -> sheet = null; r(p) } },
+        )
+    }
 }
 
 /** Rows of the day list: a heading per day, then its programmes. */

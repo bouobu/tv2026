@@ -174,6 +174,14 @@ fun LiveScreen() {
     var open by remember { mutableStateOf<LiveStreamEntity?>(null) }
     val context = LocalContext.current
     val tvMode = io.tv2026.android.ui.common.LocalTvMode.current
+    val replay = { ch: LiveStreamEntity, p: io.tv2026.android.core.epg.EpgProgrammeEntity ->
+        scope.launch {
+            runCatching { container.catalog.replayRequest(ch, p) }
+                .onSuccess { PlayerActivity.start(context, it) }
+                .onFailure { android.widget.Toast.makeText(context, "Replay non disponible pour ce programme.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+        Unit
+    }
     // Info: the local guide when there is one (TV: the programme on now; phone: the day
     // list), else the provider's short EPG as before.
     val info = { ch: LiveStreamEntity ->
@@ -299,9 +307,12 @@ fun LiveScreen() {
         ProgrammeSheet(
             ch, slot, now, onWatch = { sheet = null; watch(ch) }, onDismiss = { sheet = null },
             onDayList = { sheet = null; dayList = ch },
+            onReplay = { p -> sheet = null; replay(ch, p) },
         )
     }
-    dayList?.let { ch -> ChannelDayList(ch, vm.reader, now, onWatch = { dayList = null; watch(ch) }, onDismiss = { dayList = null }) }
+    dayList?.let { ch ->
+        ChannelDayList(ch, vm.reader, now, onWatch = { dayList = null; watch(ch) }, onDismiss = { dayList = null }, onReplay = { p -> replay(ch, p) })
+    }
 }
 
 /** The grid, or why it is empty (guide not imported yet: offer to load it). */

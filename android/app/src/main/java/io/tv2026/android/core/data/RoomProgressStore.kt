@@ -72,5 +72,5 @@ class RoomProgressStore(
 private fun PlayRequest.mediaKind(): MediaKind? = when (kind) {
     PlayKind.MOVIE -> MediaKind.MOVIE
     PlayKind.EPISODE -> MediaKind.EPISODE
-    PlayKind.LIVE -> null
+    PlayKind.LIVE, PlayKind.REPLAY -> null
 }
