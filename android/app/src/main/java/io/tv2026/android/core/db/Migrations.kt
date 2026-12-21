@@ -106,3 +106,14 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `live_recent` (`stream_id` INTEGER NOT NULL, `watched_at` INTEGER NOT NULL, PRIMARY KEY(`stream_id`))")
     }
 }
+
+/** Direct: the programme guide (XMLTV), and its staging table while one downloads. */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (t in listOf("epg_programmes", "epg_staging")) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `$t` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `provider` INTEGER NOT NULL, `channel` TEXT NOT NULL, `start` INTEGER NOT NULL, `stop` INTEGER NOT NULL, `title` TEXT NOT NULL, `description` TEXT)")
+        }
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_epg_programmes_provider_channel_start` ON `epg_programmes` (`provider`, `channel`, `start`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_epg_staging_provider` ON `epg_staging` (`provider`)")
+    }
+}

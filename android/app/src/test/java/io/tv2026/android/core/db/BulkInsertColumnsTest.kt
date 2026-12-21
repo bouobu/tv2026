@@ -24,4 +24,7 @@ class BulkInsertColumnsTest {
     @Test fun vodColumnsMatchTheSchema() = assertEquals(roomColumns("vod_streams"), CatalogDao.VOD_COLUMNS)
     @Test fun seriesColumnsMatchTheSchema() = assertEquals(roomColumns("series"), CatalogDao.SERIES_COLUMNS)
     @Test fun liveColumnsMatchTheSchema() = assertEquals(roomColumns("live_streams"), CatalogDao.LIVE_COLUMNS)
+    // The id is left to SQLite (autoincrement).
+    @Test fun guideStagingColumnsMatchTheSchema() =
+        assertEquals(roomColumns("epg_staging") - "id", io.tv2026.android.core.epg.GuideDao.STAGING_COLUMNS)
 }

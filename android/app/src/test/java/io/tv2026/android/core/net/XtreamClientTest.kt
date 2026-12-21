@@ -264,4 +264,21 @@ class XtreamClientTest {
         assertEquals(2021, extractYear("Film (2021)", null))
         assertNull(extractYear("Film 1234", null))
     }
+
+    // ---------------------------------------------------------------- xmltv
+
+    @Test
+    fun xmltv_isStreamed_withCredentialsInTheQuery() {
+        enqueue(200, "<tv></tv>")
+        val body = client.openXmltv().use { it.readBytes().decodeToString() }
+        assertEquals("<tv></tv>", body)
+        val req = server.takeRequest()
+        assertEquals("/xmltv.php?username=user&password=pass", req.path)
+    }
+
+    @Test
+    fun xmltv_authFailure_isReported() = runTest {
+        enqueue(403, "")
+        expectKind(XtreamErrorKind.AUTH_FAILED) { client.openXmltv().close() }
+    }
 }

@@ -23,8 +23,10 @@ import io.tv2026.android.core.download.DownloadEntity
         io.tv2026.android.core.data.MyListEntity::class,
         io.tv2026.android.core.data.LiveFavoriteEntity::class,
         io.tv2026.android.core.data.LiveRecentEntity::class,
+        io.tv2026.android.core.epg.EpgProgrammeEntity::class,
+        io.tv2026.android.core.epg.EpgStagingEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
@@ -39,9 +41,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncDao(): io.tv2026.android.core.sync.SyncDao
     abstract fun myListDao(): io.tv2026.android.core.data.MyListDao
     abstract fun liveDao(): io.tv2026.android.core.data.LiveDao
+    abstract fun guideDao(): io.tv2026.android.core.epg.GuideDao
 
     companion object {
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "tv2026.db").addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "tv2026.db").addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build()
     }
 }

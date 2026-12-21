@@ -80,9 +80,23 @@ class AppContainer(context: Context) {
         // MIGRATION_12_13) does this ask the provider, so new episodes are right at once.
         appScope.launch { runCatching { newEpisodes.check() } }
     }
+    /** Direct's programme guide (XMLTV), per provider. */
+    val guide = io.tv2026.android.core.epg.GuideRefresher(
+        importer = io.tv2026.android.core.epg.GuideImporter(database.guideDao()),
+        prefs = context.getSharedPreferences("guide_meta", Context.MODE_PRIVATE),
+        providers = { catalog.providers.value.map { it.id } },
+        channels = catalog::guideChannels,
+        source = catalog::openGuide,
+        log = { Log.i("tv2026.guide", it) },
+    )
+    init {
+        // Once a day, when the app opens (a little after start, not to slow it down).
+        appScope.launch { kotlinx.coroutines.delay(10_000); runCatching { guide.refresh(force = false) } }
+    }
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
         afterUpdate = {
+            appScope.launch { runCatching { guide.refresh(force = true) } }
             cast.clearCaches()
             appScope.launch { runCatching { myList.refreshGroups() } }
             genres.start()

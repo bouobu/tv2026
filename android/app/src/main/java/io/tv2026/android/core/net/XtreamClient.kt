@@ -278,6 +278,17 @@ class XtreamClient(
             .build().toString()
 
     /**
+     * The provider's whole guide (`xmltv.php`), as a stream the caller reads and closes:
+     * blocking, to call off the main thread. Tens of MB: never read into memory.
+     */
+    fun openXmltv(): java.io.InputStream {
+        val url = buildXmltvUrl()
+        val res = execute(url)
+        val body = res.body ?: run { res.close(); throw interrupted(IOException("empty body"), url) }
+        return body.byteStream()
+    }
+
+    /**
      * Catch-up URL: `/timeshift/U/P/{minutes}/{YYYY-MM-DD:HH-MM}/{id}.ts`. [startText]
      * is the guide's own provider-local `start`, passed through untouched.
      */

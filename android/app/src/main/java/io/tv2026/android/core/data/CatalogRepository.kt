@@ -342,6 +342,13 @@ class CatalogRepository(
 
     suspend fun vod(id: Long): VodStreamEntity? = dao.vod(id)
     suspend fun live(id: Long): LiveStreamEntity? = dao.live(id)
+
+    /** A provider's channels' guide ids, and whether any has replay (see GuideRefresher). */
+    suspend fun guideChannels(p: Int): Pair<Set<String>, Boolean> =
+        dao.epgChannelIds(ProviderIds.first(p), ProviderIds.last(p)).toSet() to dao.hasReplay(ProviderIds.first(p), ProviderIds.last(p))
+
+    /** The provider's XMLTV guide, streamed (blocking). */
+    fun openGuide(p: Int): java.io.InputStream = client(p).openXmltv()
     suspend fun vodInfo(id: Long): VodInfo =
         clientFor(id).getVodInfo(ProviderIds.remote(id)).copy(streamId = id)
 
