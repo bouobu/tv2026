@@ -370,7 +370,14 @@ fun Modifier.tvGridItem(
  */
 class TvChipRow {
     internal val selected = androidx.compose.ui.focus.FocusRequester()
-    internal var selectedShown = false
+    /**
+     * Selected chips on screen. A count, not a flag: when the selection moves, the new chip
+     * arrives before the old one leaves, and a flag cleared by the old one hid the new one.
+     */
+    private var shown = 0
+    internal val selectedShown get() = shown > 0
+    internal fun selectedEntered() { shown++ }
+    internal fun selectedLeft() { shown = (shown - 1).coerceAtLeast(0) }
 }
 
 @Composable
@@ -389,7 +396,7 @@ fun Modifier.tvAboveChips(row: TvChipRow): Modifier =
 @Composable
 fun Modifier.tvSelectedChip(row: TvChipRow, selected: Boolean): Modifier {
     if (!selected) return this
-    androidx.compose.runtime.DisposableEffect(row) { row.selectedShown = true; onDispose { row.selectedShown = false } }
+    androidx.compose.runtime.DisposableEffect(row) { row.selectedEntered(); onDispose { row.selectedLeft() } }
     return this.focusRequester(row.selected)
 }
 
