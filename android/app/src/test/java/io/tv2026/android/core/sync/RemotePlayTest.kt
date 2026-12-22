@@ -55,10 +55,18 @@ class RemotePlayTest {
         assertEquals(false, ProviderSource.validUrl("http://"))
     }
 
-    @Test fun replay_notSentToTheTv() {
-        // Its start text is not carried: the TV would build a broken catch-up URL.
-        val req = PlayRequest(PlayKind.REPLAY, ProviderIds.global(3, 9), "ts", "Journal", replayStart = 1_797_883_200L, startText = "2026-12-21 21:00:00", durationMin = 30)
-        assertNull(RemotePlay.of(req, phone))
+    @Test fun replay_playsTheSameProgrammeOnTheTv() {
+        val req = PlayRequest(PlayKind.REPLAY, ProviderIds.global(3, 9), "ts", "Journal", "Solo TV", image = "https://img.example/c.png",
+            replayStart = 1_797_883_200L, startText = "2026-12-21:21-00", durationMin = 30)
+        val body = RemotePlay.encode(RemotePlay.of(req, phone)!!)
+        assertEquals(req.copy(id = ProviderIds.global(1, 9)), RemotePlay.request(body, tv))
+    }
+
+    @Test fun replay_withoutItsTimesOrWithOddOnes_refused() {
+        // The start text goes into the catch-up URL: digits and separators only.
         assertNull(RemotePlay.request("""{"kind":"REPLAY","provider":"acc","remote":9,"ext":"ts","title":"Journal"}""", tv))
+        assertNull(RemotePlay.request("""{"kind":"REPLAY","provider":"acc","remote":9,"ext":"ts","title":"J","start":1797883200,"startText":"../x?a=1","minutes":30}""", tv))
+        assertNull(RemotePlay.request("""{"kind":"REPLAY","provider":"acc","remote":9,"ext":"ts","title":"J","start":1797883200,"startText":"2026-12-21:21-00","minutes":0}""", tv))
+        assertNull(RemotePlay.of(PlayRequest(PlayKind.REPLAY, ProviderIds.global(3, 9), "ts", "Journal"), phone))
     }
 }

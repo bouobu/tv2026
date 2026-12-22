@@ -123,7 +123,7 @@ fun GuideGrid(
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     val channelWidth = if (tv) 200.dp else 120.dp
     // Phone: taller rows, the titles get more lines (no detail strip there).
-    val rowHeight = if (tv) 64.dp else 76.dp
+    val rowHeight = when { tv -> 64.dp; io.tv2026.android.ui.common.compactHeight() -> 60.dp; else -> 76.dp }
 
     LaunchedEffect(row, channels) {
         val info = list.layoutInfo
@@ -419,6 +419,11 @@ fun ProgrammeSheet(
                     LinearProgressIndicator(progress = { GuideCursor.progress(p, now) }, modifier = Modifier.fillMaxWidth())
                 }
                 if (time == GuideLayout.Phase.NOW) io.tv2026.android.ui.common.OnTvButton { livePlayRequest(ch) }
+                // An ended programme the channel keeps: its replay on the TV.
+                if (p != null && offer == io.tv2026.android.core.epg.Replay.Offer.REPLAY) {
+                    val catalog = io.tv2026.android.ui.common.appContainer().catalog
+                    io.tv2026.android.ui.common.OnTvButton { catalog.replayRequest(ch, p) }
+                }
                 when {
                     p == null -> Text("Pas d'information pour ce créneau.", style = MaterialTheme.typography.bodyMedium)
                     p.description != null -> Text(

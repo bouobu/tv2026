@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * resumes where this device is. The TV must have the app open.
  */
 @Composable
-fun OnTvButton(request: () -> PlayRequest) {
+fun OnTvButton(request: suspend () -> PlayRequest) {
     if (LocalTvMode.current) return
     val sync = appContainer().sync
     val peers by sync.prefs.peers.collectAsStateWithLifecycle()

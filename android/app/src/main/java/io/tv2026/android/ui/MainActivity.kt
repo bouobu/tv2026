@@ -1,5 +1,6 @@
 package io.tv2026.android.ui
 
+import io.tv2026.android.ui.common.compactHeight
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.mutableIntStateOf
 import io.tv2026.android.ui.common.LocalPageFocus
@@ -360,6 +361,26 @@ private fun AppRoot(openRequest: MutableState<String?>) {
                     BackHandler(enabled = onTab && pageHasFocus && currentTab != null) {
                         runCatching { tabFocus.getValue(currentTab!!).requestFocus() }
                     }
+                }
+            }
+        } else if (onTab && compactHeight()) {
+            // Phone in landscape: the tabs on the side, the height left to the page (a bottom
+            // bar took a fifth of it: two rows of the guide).
+            Scaffold { padding ->
+                Row(Modifier.fillMaxSize().padding(padding)) {
+                    NavigationRail {
+                        Spacer(Modifier.weight(1f))
+                        Tab.entries.forEach { tab ->
+                            NavigationRailItem(
+                                selected = isCurrent(tab),
+                                onClick = { if (tab == currentTab) enterCurrent++ else goTo(tab) },
+                                icon = { Icon(tab.icon, null) },
+                                label = { Text(tab.label, maxLines = 1, softWrap = false) },
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    host(Modifier.weight(1f).fillMaxHeight())
                 }
             }
         } else {

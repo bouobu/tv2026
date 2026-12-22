@@ -1,5 +1,6 @@
 package io.tv2026.android.ui.live
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.focus.focusProperties
 import io.tv2026.android.core.data.LiveList
 import io.tv2026.android.core.data.LiveSpecial
@@ -266,6 +267,27 @@ fun LiveScreen() {
             }
             if (tv) viewButton()
         }
+        val compact = !tv && io.tv2026.android.ui.common.compactHeight()
+        // Favoris, Récentes, Tout: under the field, or beside it on a phone in landscape.
+        val chipRow: @androidx.compose.runtime.Composable (Modifier) -> Unit = { modifier ->
+            LazyRow(modifier.tvChipRow(chips), contentPadding = if (io.tv2026.android.ui.common.LocalTvMode.current) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val chipShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                item {
+                    val on = special == LiveSpecial.FAVORITES
+                    FilterChip(on, { vm.pickSpecial(LiveSpecial.FAVORITES) }, { Text("Favoris") },
+                        leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
+                        modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+                }
+                item {
+                    val on = special == LiveSpecial.RECENTS
+                    FilterChip(on, { vm.pickSpecial(LiveSpecial.RECENTS) }, { Text("Récentes") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+                }
+                item {
+                    val on = special == null && selected == null
+                    FilterChip(on, { vm.pickCategory(null) }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
+                }
+            }
+        }
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +295,7 @@ fun LiveScreen() {
             OutlinedTextField(
                 search, { vm.search.value = it },
                 Modifier.weight(1f).focusRequester(searchFocus).tvAboveChips(if (several) providerChips else chips).tvTextField(searchField), readOnly = searchField.readOnly,
-                singleLine = true, keyboardOptions = tvKeyboard(), placeholder = { Text("Rechercher une chaîne") },
+                singleLine = true, keyboardOptions = tvKeyboard(), placeholder = { Text(if (tv) "Rechercher une chaîne" else "Rechercher", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 // On TV the buttons sit next to the field, where the remote can reach them.
                 trailingIcon = if (tv) null else ({ androidx.compose.foundation.layout.Row { searchActions() } }),
@@ -281,6 +303,7 @@ fun LiveScreen() {
             if (tv) searchActions()
             // Phone: outside the field, already full of buttons.
             else viewButton()
+            if (compact) chipRow(Modifier.widthIn(max = 360.dp))
         }
         if (several) {
             // Several providers: Direct shows one at a time (channels are not merged).
@@ -294,23 +317,7 @@ fun LiveScreen() {
                 }
             }
         }
-        LazyRow(Modifier.tvChipRow(chips), contentPadding = if (io.tv2026.android.ui.common.LocalTvMode.current) PaddingValues(horizontal = 12.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val chipShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-            item {
-                val on = special == LiveSpecial.FAVORITES
-                FilterChip(on, { vm.pickSpecial(LiveSpecial.FAVORITES) }, { Text("Favoris") },
-                    leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
-            }
-            item {
-                val on = special == LiveSpecial.RECENTS
-                FilterChip(on, { vm.pickSpecial(LiveSpecial.RECENTS) }, { Text("Récentes") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
-            }
-            item {
-                val on = special == null && selected == null
-                FilterChip(on, { vm.pickCategory(null) }, { Text("Tout") }, modifier = Modifier.tvSelectedChip(chips, on).tvFocus(chipShape, 1.05f))
-            }
-        }
+        if (!compact) chipRow(Modifier)
         if (special == null) categories.firstOrNull { it.categoryId == selected }?.let { c ->
             Text(
                 "Filtre : ${c.categoryName}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,

@@ -62,3 +62,7 @@ fun formatDuration(secs: Long?): String? {
     val m = (secs % 3600) / 60
     return if (h > 0) "${h} h ${"%02d".format(m)}" else "$m min"
 }
+
+/** Phone in landscape (a phone is under 480 dp high then): the layouts save height. */
+@androidx.compose.runtime.Composable
+fun compactHeight(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
