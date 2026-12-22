@@ -154,8 +154,9 @@ private fun PlayButtons(resumeMs: Long?, onPlay: () -> Unit, seen: Boolean = fal
 fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef) -> Unit, onOpenTitle: (io.tv2026.android.core.db.CatalogKind, Long) -> Unit = { _, _ -> }) {
     val repo = appContainer().catalog
     val versions by remember(streamId) { repo.vodVersions(streamId) }.collectAsStateWithLifecycle(emptyList())
-    // Starts on the copy that was tapped (the preferred one of the grid's filter).
+    // Starts on the copy last watched, else the one that was tapped (the grid filter's preferred).
     var selected by rememberSaveable(streamId) { mutableLongStateOf(streamId) }
+    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.VOD, streamId, versions.map { it.streamId }) { selected = it }
     val load = rememberLoad(selected) { repo.vodInfo(selected) }
     val title = versions.firstOrNull()?.displayName?.takeIf { it.isNotEmpty() } ?: (load as? Load.Ready)?.data?.name ?: ""
     DetailScaffold(title, onBack) { mod ->
@@ -326,6 +327,7 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
     val repo = appContainer().catalog
     val versions by remember(seriesId) { repo.seriesVersions(seriesId) }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable(seriesId) { mutableLongStateOf(seriesId) }
+    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.SERIES, seriesId, versions.map { it.seriesId }) { selected = it }
     val load = rememberLoad(selected) { repo.seriesInfo(selected) }
     val title = versions.firstOrNull()?.displayName?.takeIf { it.isNotEmpty() } ?: (load as? Load.Ready)?.data?.name ?: ""
     DetailScaffold(title, onBack) { mod ->
@@ -556,5 +558,20 @@ private fun Poster(url: String?, modifier: Modifier) {
 internal fun Meta(parts: List<String>) {
     if (parts.isNotEmpty()) {
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Once the title's copies are known: the version last watched (its memory, synced), unless one
+ * was already picked on this page. Done once per page (not again after a rotation).
+ */
+@Composable
+private fun RestoreWatchedVersion(kind: io.tv2026.android.core.db.CatalogKind, key: Long, copies: List<Long>, onRestore: (Long) -> Unit) {
+    val choices = appContainer().titleChoices
+    var done by rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(key, copies.isNotEmpty()) {
+        if (done || copies.isEmpty()) return@LaunchedEffect
+        done = true
+        runCatching { choices.latestOf(kind, copies) }.getOrNull()?.let(onRestore)
     }
 }
