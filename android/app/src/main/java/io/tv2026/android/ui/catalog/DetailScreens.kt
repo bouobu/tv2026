@@ -156,7 +156,8 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef
     val versions by remember(streamId) { repo.vodVersions(streamId) }.collectAsStateWithLifecycle(emptyList())
     // Starts on the copy last watched, else the one that was tapped (the grid filter's preferred).
     var selected by rememberSaveable(streamId) { mutableLongStateOf(streamId) }
-    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.VOD, streamId, versions.map { it.streamId }) { selected = it }
+    val picked = rememberSaveable(streamId) { androidx.compose.runtime.mutableStateOf(false) }
+    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.VOD, versions.map { it.streamId }, picked) { selected = it }
     val load = rememberLoad(selected) { repo.vodInfo(selected) }
     val title = versions.firstOrNull()?.displayName?.takeIf { it.isNotEmpty() } ?: (load as? Load.Ready)?.data?.name ?: ""
     DetailScaffold(title, onBack) { mod ->
@@ -164,7 +165,7 @@ fun MovieDetailScreen(streamId: Long, onBack: () -> Unit, onOpenActor: (ActorRef
             VersionPicker(
                 versions.map { VersionOption(it.streamId, it.versionLabel, it.containerExtension, it.name, sourceOf(it.streamId)) },
                 selected,
-            ) { selected = it }
+            ) { selected = it; picked.value = true }
             val body = Modifier.weight(1f)
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
@@ -327,7 +328,8 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
     val repo = appContainer().catalog
     val versions by remember(seriesId) { repo.seriesVersions(seriesId) }.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable(seriesId) { mutableLongStateOf(seriesId) }
-    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.SERIES, seriesId, versions.map { it.seriesId }) { selected = it }
+    val picked = rememberSaveable(seriesId) { androidx.compose.runtime.mutableStateOf(false) }
+    RestoreWatchedVersion(io.tv2026.android.core.db.CatalogKind.SERIES, versions.map { it.seriesId }, picked) { selected = it }
     val load = rememberLoad(selected) { repo.seriesInfo(selected) }
     val title = versions.firstOrNull()?.displayName?.takeIf { it.isNotEmpty() } ?: (load as? Load.Ready)?.data?.name ?: ""
     DetailScaffold(title, onBack) { mod ->
@@ -335,7 +337,7 @@ fun SeriesDetailScreen(seriesId: Long, onBack: () -> Unit, onOpenActor: (ActorRe
             VersionPicker(
                 versions.map { VersionOption(it.seriesId, it.versionLabel, null, it.name, sourceOf(it.seriesId)) },
                 selected,
-            ) { selected = it }
+            ) { selected = it; picked.value = true }
             val body = Modifier.weight(1f)
             when (load) {
                 Load.Loading -> CenteredMessage("Chargement…", body, loading = true)
@@ -562,16 +564,23 @@ internal fun Meta(parts: List<String>) {
 }
 
 /**
- * Once the title's copies are known: the version last watched (its memory, synced), unless one
- * was already picked on this page. Done once per page (not again after a rotation).
+ * Once the title's copies are known: the version last watched (its memory, synced). [picked]:
+ * a version already chosen on this page (by hand, or restored) — then nothing changes. Marked
+ * only once the lookup is done, so a rotation meanwhile simply looks again.
  */
 @Composable
-private fun RestoreWatchedVersion(kind: io.tv2026.android.core.db.CatalogKind, key: Long, copies: List<Long>, onRestore: (Long) -> Unit) {
+private fun RestoreWatchedVersion(
+    kind: io.tv2026.android.core.db.CatalogKind,
+    copies: List<Long>,
+    picked: androidx.compose.runtime.MutableState<Boolean>,
+    onRestore: (Long) -> Unit,
+) {
     val choices = appContainer().titleChoices
-    var done by rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(key, copies.isNotEmpty()) {
-        if (done || copies.isEmpty()) return@LaunchedEffect
-        done = true
-        runCatching { choices.latestOf(kind, copies) }.getOrNull()?.let(onRestore)
+    androidx.compose.runtime.LaunchedEffect(copies.isNotEmpty()) {
+        if (picked.value || copies.isEmpty()) return@LaunchedEffect
+        val id = runCatching { choices.latestOf(kind, copies) }.getOrNull()
+        if (picked.value) return@LaunchedEffect
+        picked.value = true
+        id?.let(onRestore)
     }
 }

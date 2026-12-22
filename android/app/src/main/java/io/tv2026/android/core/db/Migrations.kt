@@ -142,7 +142,8 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS `title_choices` (`kind` TEXT NOT NULL, `copy_id` INTEGER NOT NULL, `subtitle` TEXT, " +
-                "`audio` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`kind`, `copy_id`))",
+                "`audio` TEXT, `updated_at` INTEGER NOT NULL, `subtitle_at` INTEGER NOT NULL DEFAULT 0, " +
+                "`audio_at` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`kind`, `copy_id`))",
         )
     }
 }

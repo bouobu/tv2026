@@ -251,4 +251,23 @@ class PlaybackControllerTest {
         assertEquals(listOf("sub 4", "sub -1", "audio 0"), engine.selected)
         assertEquals(listOf("played 42", "chose en|English null", "chose off null", "chose null fr|Français"), titles.log)
     }
+
+    @Test
+    fun afterReload_titleChoiceAppliedAgain_butAHandPickWins() = runTest {
+        val titles = MemTitles(Remembered("fr", null))
+        val c = PlaybackController(engine, locks, progress, resolveUrl = { "http://p/x" }, scope = backgroundScope, titles = titles)
+        c.open(movie); runCurrent()
+        engine.emit(tracks); runCurrent()
+        c.reload(); runCurrent()
+        engine.emit(tracks); runCurrent()
+        assertEquals("put back after the reload", listOf("sub 7", "sub 7"), engine.selected)
+
+        // A track picked by hand with no language: not remembered, but kept through a reload.
+        engine.selected.clear()
+        engine.emit { it.copy(subtitleTracks = it.subtitleTracks + Track(9, "Piste 3")) }; runCurrent()
+        c.chooseSubtitle(9); runCurrent()
+        c.reload(); runCurrent()
+        engine.emit { tracks(it).copy(subtitleTracks = tracks(it).subtitleTracks + Track(9, "Piste 3")) }; runCurrent()
+        assertEquals(listOf("sub 9", "sub 9"), engine.selected)
+    }
 }

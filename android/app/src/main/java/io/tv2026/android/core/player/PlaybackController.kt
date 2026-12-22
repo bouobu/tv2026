@@ -99,6 +99,9 @@ class PlaybackController(
     private var remembered: Remembered? = null
     private var subtitleApplied = false
     private var audioApplied = false
+    /** Tracks picked by hand in this video: kept through a reload or reconnect (same file, same ids). */
+    private var handSubtitle: Int? = null
+    private var handAudio: Int? = null
 
     fun open(req: PlayRequest) = open(req, nextEpisode = false)
 
@@ -119,6 +122,7 @@ class PlaybackController(
                 if (network) token = locks.forMedia(req.id).also { lock = it }.acquire(LockHolder.PLAYBACK)
                 internal.update { it.copy(phase = Phase.STARTING) }
                 remembered = titles?.let { t -> runCatching { t.played(req); t.choice(req) }.getOrNull() }
+                handSubtitle = null; handAudio = null
                 val resumeMs = if (req.isLive) 0L else progress.get(req) ?: 0L
                 lastPositionMs = resumeMs
                 val src = MediaSource(url, isLive = req.isLive, isNetwork = network)
@@ -237,16 +241,17 @@ class PlaybackController(
 
     /** The title's subtitles / audio, once each list of tracks is known (not recorded again). */
     private fun applyRemembered(s: EngineSnapshot) {
-        val r = remembered ?: return
+        if (remembered == null && handSubtitle == null && handAudio == null) return
         if (s.state != EngineState.PLAYING) return
-        val apply = TitleTracks.apply(s, r)
-        if (!subtitleApplied && s.subtitleTracks.isNotEmpty()) { subtitleApplied = true; apply.subtitle?.let(engine::selectSubtitle) }
-        if (!audioApplied && s.audioTracks.isNotEmpty()) { audioApplied = true; apply.audio?.let(engine::selectAudio) }
+        val apply = TitleTracks.apply(s, remembered)
+        if (!subtitleApplied && s.subtitleTracks.isNotEmpty()) { subtitleApplied = true; (handSubtitle ?: apply.subtitle)?.let(engine::selectSubtitle) }
+        if (!audioApplied && s.audioTracks.isNotEmpty()) { audioApplied = true; (handAudio ?: apply.audio)?.let(engine::selectAudio) }
     }
 
     /** Subtitles picked in the player: selected, and remembered for the title (by language). */
     fun chooseSubtitle(trackId: Int) {
         engine.selectSubtitle(trackId)
+        handSubtitle = trackId
         val lang = if (trackId < 0) TrackChoice.OFF
         else engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(subtitle = lang)
@@ -255,6 +260,7 @@ class PlaybackController(
     /** Audio picked in the player: selected, and remembered for the title (by language). */
     fun chooseAudio(trackId: Int) {
         engine.selectAudio(trackId)
+        handAudio = trackId
         val lang = engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(audio = lang)
     }

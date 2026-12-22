@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 19,
-    "identityHash": "13c2c14702c6d4223814da6f7fe85129",
+    "identityHash": "2831fa3b22214ea16f76380a926d8d25",
     "entities": [
       {
         "tableName": "categories",
@@ -1092,7 +1092,7 @@
       },
       {
         "tableName": "title_choices",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `copy_id` INTEGER NOT NULL, `subtitle` TEXT, `audio` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`kind`, `copy_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `copy_id` INTEGER NOT NULL, `subtitle` TEXT, `audio` TEXT, `updated_at` INTEGER NOT NULL, `subtitle_at` INTEGER NOT NULL DEFAULT 0, `audio_at` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`kind`, `copy_id`))",
         "fields": [
           {
             "fieldPath": "kind",
@@ -1123,6 +1123,20 @@
             "columnName": "updated_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "subtitleAt",
+            "columnName": "subtitle_at",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "audioAt",
+            "columnName": "audio_at",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1417,7 +1431,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '13c2c14702c6d4223814da6f7fe85129')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2831fa3b22214ea16f76380a926d8d25')"
     ]
   }
 }

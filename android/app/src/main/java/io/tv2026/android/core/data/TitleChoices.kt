@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.Query
 import androidx.room.Upsert
 import io.tv2026.android.core.db.CatalogKind
+import kotlinx.coroutines.sync.withLock
 import io.tv2026.android.core.player.PlayRequest
 import io.tv2026.android.core.player.Remembered
 import io.tv2026.android.core.player.TitleMemory
@@ -14,8 +15,9 @@ import io.tv2026.android.core.player.titleCopy
 /**
  * What a film or series was last watched with: the copy (its version), the subtitles (a
  * language, [io.tv2026.android.core.player.TrackChoice.OFF], or null: never chosen) and the
- * audio language (null: never picked by hand). One row per copy played; the title's memory is
- * the latest row among its copies.
+ * audio language (null: never picked by hand). One row per copy played. The title's memory: the
+ * copy played last, and each language as last chosen ([subtitleAt], [audioAt]), whichever copy
+ * or device it was chosen on.
  */
 @Entity(tableName = "title_choices", primaryKeys = ["kind", "copy_id"])
 data class TitleChoiceEntity(
@@ -24,6 +26,8 @@ data class TitleChoiceEntity(
     val subtitle: String?,
     val audio: String?,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "subtitle_at", defaultValue = "0") val subtitleAt: Long = 0,
+    @ColumnInfo(name = "audio_at", defaultValue = "0") val audioAt: Long = 0,
 )
 
 interface TitleChoiceStore {
@@ -47,27 +51,46 @@ abstract class TitleChoiceDao : TitleChoiceStore {
 }
 
 class TitleChoices(private val store: TitleChoiceStore, private val now: () -> Long = System::currentTimeMillis) {
-    /** The title's memory: the latest row among [copies]. */
-    suspend fun of(kind: CatalogKind, copies: List<Long>): TitleChoiceEntity? =
-        store.rows(kind, copies.distinct()).maxByOrNull { it.updatedAt }
+    /** One change at a time: a pick and the next episode starting must not undo each other. */
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    /** The title's memory among [copies]: the copy played last, each language as last chosen. */
+    suspend fun of(kind: CatalogKind, copies: List<Long>): TitleChoiceEntity? = merged(store.rows(kind, copies.distinct()))
+
+    private fun merged(rows: List<TitleChoiceEntity>): TitleChoiceEntity? {
+        val last = rows.maxByOrNull { it.updatedAt } ?: return null
+        val sub = rows.filter { it.subtitle != null }.maxByOrNull { it.subtitleAt }
+        val audio = rows.filter { it.audio != null }.maxByOrNull { it.audioAt }
+        return last.copy(subtitle = sub?.subtitle, subtitleAt = sub?.subtitleAt ?: 0, audio = audio?.audio, audioAt = audio?.audioAt ?: 0)
+    }
 
     /** The version last watched among [copies] (those the catalogue still has). */
     suspend fun latestOf(kind: CatalogKind, copies: List<Long>): Long? = of(kind, copies)?.copyId
 
-    /** [copyId] starts playing: it becomes the title's version, with the title's languages. */
-    suspend fun played(kind: CatalogKind, copyId: Long, copies: List<Long>) {
-        val prev = of(kind, copies + copyId)
-        store.upsert(TitleChoiceEntity(kind, copyId, prev?.subtitle, prev?.audio, now()))
+    /** [copyId] starts playing: it becomes the title's version. */
+    suspend fun played(kind: CatalogKind, copyId: Long, copies: List<Long>) = lock.withLock {
+        val rows = store.rows(kind, (copies + copyId).distinct())
+        val cur = rows.firstOrNull { it.copyId == copyId } ?: TitleChoiceEntity(kind, copyId, null, null, 0)
+        store.upsert(cur.copy(updatedAt = stamp(rows)))
     }
 
-    suspend fun setSubtitle(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { it.copy(subtitle = lang) }
+    suspend fun setSubtitle(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { row, t -> row.copy(subtitle = lang, subtitleAt = t) }
 
-    suspend fun setAudio(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { it.copy(audio = lang) }
+    suspend fun setAudio(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { row, t -> row.copy(audio = lang, audioAt = t) }
 
-    private suspend fun update(kind: CatalogKind, copyId: Long, change: (TitleChoiceEntity) -> TitleChoiceEntity) {
-        val cur = store.rows(kind, listOf(copyId)).firstOrNull() ?: TitleChoiceEntity(kind, copyId, null, null, 0)
-        store.upsert(change(cur).copy(updatedAt = now()))
+    private suspend fun update(kind: CatalogKind, copyId: Long, change: (TitleChoiceEntity, Long) -> TitleChoiceEntity) = lock.withLock {
+        val rows = store.rows(kind, listOf(copyId))
+        val cur = rows.firstOrNull() ?: TitleChoiceEntity(kind, copyId, null, null, 0)
+        val t = stamp(rows)
+        store.upsert(change(cur, t).copy(updatedAt = maxOf(cur.updatedAt, t)))
     }
+
+    /**
+     * Now, but after anything already held for the title: a choice made here is the newest even
+     * when another device's clock runs ahead.
+     */
+    private fun stamp(rows: List<TitleChoiceEntity>): Long =
+        maxOf(now(), (rows.maxOfOrNull { maxOf(it.updatedAt, it.subtitleAt, it.audioAt) } ?: 0) + 1)
 }
 
 /** The player's view of [TitleChoices]: a request's title, with all its copies ([copies]). */

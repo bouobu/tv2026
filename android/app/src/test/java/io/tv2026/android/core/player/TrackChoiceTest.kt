@@ -40,4 +40,21 @@ class TrackChoiceTest {
     @Test fun noLanguageTag_matchesByName() {
         assertEquals(4, TrackChoice.pick(listOf(Track(2, "Piste 1"), Track(4, "Français")), "fr"))
     }
+
+    @Test fun otherLanguages_rememberedToo() {
+        assertEquals("sv", TrackChoice.norm("swe"))
+        assertEquals("pl", TrackChoice.norm("Polish"))
+        // Unknown but a plain code: kept as is (matches the same code in the next file).
+        assertEquals("xho", TrackChoice.norm("xho"))
+        assertEquals(2, TrackChoice.pick(listOf(Track(1, "A", "zul"), Track(2, "B", "xho")), "xho"))
+        for (none in listOf("und", "mul", "zxx", "qaa", "")) assertNull(none, TrackChoice.norm(none))
+    }
+
+    @Test fun shortNames_inTrackNames() {
+        assertEquals("fr", TrackChoice.langOf(Track(2, "VFF 5.1")))
+        assertEquals("fr", TrackChoice.langOf(Track(2, "VFQ")))
+        assertEquals("en", TrackChoice.langOf(Track(3, "Piste 1 [eng]")))
+        // Two-letter words stay ignored ("de", "it" are also ordinary words).
+        assertNull(TrackChoice.langOf(Track(4, "Piste de 1")))
+    }
 }

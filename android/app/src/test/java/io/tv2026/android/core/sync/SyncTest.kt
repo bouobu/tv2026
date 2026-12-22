@@ -256,6 +256,32 @@ class SyncTest {
         assertTrue(engine.scan())
         assertEquals("password", engine.since(0).first.single { it.type == SyncTypes.PROVIDER }.value)
     }
+    @Test fun titleChoice_waitsForItsProvider_thenApplied() = runBlocking {
+        val kind = io.tv2026.android.core.db.CatalogKind.SERIES
+        val row = io.tv2026.android.core.data.TitleChoiceEntity(kind, io.tv2026.android.core.data.ProviderIds.global(3, 712), "fr|Français", null, 50, 40, 0)
+        var tvHasIt = false
+        val phoneIds = object : Identities {
+            override fun identity(provider: Int) = if (provider == 3) "acc" else null
+            override fun idOf(identity: String) = if (identity == "acc") 3 else null
+        }
+        val tvIds = object : Identities {
+            override fun identity(provider: Int) = if (tvHasIt && provider == 1) "acc" else null
+            override fun idOf(identity: String) = if (tvHasIt && identity == "acc") 1 else null
+        }
+        val got = mutableListOf<io.tv2026.android.core.data.TitleChoiceEntity>()
+        var clock = 1000L
+        val box = object : SyncEngine.ValueBox { override fun seal(plain: String) = plain; override fun open(sealed: String) = sealed }
+        val phone = SyncEngine(FakeSyncDao(), listOf(TitleChoiceSource({ listOf(row) }, { }, { _, _ -> }, phoneIds)), { "phone" }, { clock++ }, box)
+        val tv = SyncEngine(FakeSyncDao(), listOf(TitleChoiceSource({ got.toList() }, { got += it }, { _, _ -> }, tvIds)), { "tv" }, { clock++ }, box)
+
+        phone.scan()
+        tv.merge(phone.since(0).first)
+        assertTrue("its provider isn't set up on the TV yet", got.isEmpty())
+        assertFalse("a waiting choice isn't sent back as removed", tv.scan())
+        tvHasIt = true
+        tv.retryPending()
+        assertEquals(listOf(row.copy(copyId = io.tv2026.android.core.data.ProviderIds.global(1, 712))), got)
+    }
 }
 
 private class FakeProgressDao(val written: MutableList<ProgressEntity>) : io.tv2026.android.core.db.ProgressDao() {
@@ -269,4 +295,5 @@ private class FakeProgressDao(val written: MutableList<ProgressEntity>) : io.tv2
     override fun observeWatchedEpisodes(seriesId: Long) = throw UnsupportedOperationException()
     override suspend fun deleteSeriesEpisodes(seriesId: Long) {}
     override suspend fun deleteOlderEpisodes(seriesId: Long, before: Long) {}
+
 }

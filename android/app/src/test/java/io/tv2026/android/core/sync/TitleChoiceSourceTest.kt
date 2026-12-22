@@ -17,7 +17,7 @@ class TitleChoiceSourceTest {
 
     @Test fun phoneToTv_sameCopyAndLanguages_andRemoval() = runBlocking {
         val phone = TitleChoiceSource(
-            all = { listOf(TitleChoiceEntity(CatalogKind.SERIES, ProviderIds.global(3, 712), "fr", null, 50)) },
+            all = { listOf(TitleChoiceEntity(CatalogKind.SERIES, ProviderIds.global(3, 712), "fr", null, 50, subtitleAt = 40, audioAt = 0)) },
             put = { }, delete = { _, _ -> }, ids = ids(3),
         )
         val snap = phone.snapshot()
@@ -27,7 +27,7 @@ class TitleChoiceSourceTest {
         val tv = TitleChoiceSource(all = { emptyList() }, put = { got += it }, delete = { k, id -> got += "del $k $id" }, ids = ids(1))
         assertTrue(tv.apply("S|acc|712", snap.values.single().value))
         assertTrue(tv.apply("S|acc|712", null))
-        assertEquals(listOf<Any>(TitleChoiceEntity(CatalogKind.SERIES, ProviderIds.global(1, 712), "fr", null, 50), "del SERIES ${ProviderIds.global(1, 712)}"), got)
+        assertEquals(listOf<Any>(TitleChoiceEntity(CatalogKind.SERIES, ProviderIds.global(1, 712), "fr", null, 50, subtitleAt = 40, audioAt = 0), "del SERIES ${ProviderIds.global(1, 712)}"), got)
     }
 
     @Test fun source_unknownProvider_notApplied() = runBlocking {
