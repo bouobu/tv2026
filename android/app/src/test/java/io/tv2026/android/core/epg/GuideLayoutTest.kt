@@ -67,4 +67,10 @@ class GuideLayoutTest {
         assertEquals("gap: nothing on, next known", null to p(200, 300), GuideLayout.nowAndNext(listOf(p(0, 100), p(200, 300)), 150))
         assertEquals(null to null, GuideLayout.nowAndNext(emptyList(), 150))
     }
+
+    @Test fun shortProgramme_titleOnTwoLinesWithoutTimes() {
+        // A 10-minute programme is ~50 dp wide on TV: the time line pushed the title out.
+        assertEquals(GuideLayout.CellText(titleLines = 2, times = false), GuideLayout.cellText(50f))
+        assertEquals(GuideLayout.CellText(titleLines = 1, times = true), GuideLayout.cellText(200f))
+    }
 }

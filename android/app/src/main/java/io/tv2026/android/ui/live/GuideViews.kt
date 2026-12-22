@@ -176,6 +176,13 @@ fun GuideGrid(
             TimeRuler(pos.origin, Modifier.weight(1f).fillMaxHeight())
         }
         HorizontalDivider()
+        // TV: the programme under the cursor in full (a short one's cell can't hold its title).
+        if (tv) {
+            val ch = channels.getOrNull(row)
+            val slot = slots()?.let { GuideCursor.slotAt(it, pos.time) }
+            GuideDetail(ch, slot, Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp, vertical = 6.dp))
+            HorizontalDivider()
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = list, userScrollEnabled = !tv) {
                 itemsIndexed(channels, key = { _, ch -> ch.streamId }) { i, ch ->
@@ -270,6 +277,7 @@ private fun GuideRow(
                 val on = cursor && slot == at
                 val airing = slot.start <= now && now < slot.stop
                 val shape = RoundedCornerShape(4.dp)
+                val text = GuideLayout.cellText(with(density) { cell.width.toDp() }.value)
                 Box(
                     Modifier.offset { IntOffset(cell.x.roundToInt(), 0) }
                         .width(with(density) { cell.width.toDp() }).fillMaxHeight().padding(1.dp).clip(shape)
@@ -282,7 +290,7 @@ private fun GuideRow(
                         )
                         .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.onPrimary, shape) else Modifier)
                         .then(if (onTap != null) Modifier.clickable { onTap(slot) } else Modifier)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = if (text.times) 6.dp else 3.dp, vertical = 4.dp),
                 ) {
                     val color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     Column {
@@ -290,15 +298,37 @@ private fun GuideRow(
                             if (p != null && io.tv2026.android.core.reminder.Reminders.key(ch.streamId, p.start) in reminded) {
                                 Icon(Icons.Default.Notifications, "Rappel prévu", Modifier.size(14.dp).padding(end = 2.dp), tint = color)
                             }
-                            Text(p?.title ?: "Pas d'information", style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p?.title ?: "Pas d'information", style = MaterialTheme.typography.bodySmall, color = color, maxLines = text.titleLines, overflow = TextOverflow.Ellipsis)
                         }
-                        if (p != null) Text(
+                        if (p != null && text.times) Text(
                             "${hhmm(p.start)} – ${hhmm(p.stop)}", style = MaterialTheme.typography.labelSmall,
                             color = color.copy(alpha = 0.75f), maxLines = 1,
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/** The selected programme of the grid: title, channel, times, the start of its description. */
+@Composable
+private fun GuideDetail(ch: LiveStreamEntity?, slot: GuideLayout.Slot?, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.Center) {
+        if (ch == null || slot == null) return@Column
+        val p = slot.programme
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                p?.title ?: "Pas d'information", Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "  ${ch.name} · ${hhmm(slot.start)} – ${hhmm(slot.stop)}",
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false,
+            )
+        }
+        p?.description?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
