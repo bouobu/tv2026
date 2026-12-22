@@ -237,6 +237,14 @@ fun LiveScreen() {
         val provider by vm.provider.collectAsStateWithLifecycle()
         val several = providers.size > 1
         val tv = io.tv2026.android.ui.common.LocalTvMode.current
+        // The guide grid in place of the list (same filters): an icon, as "Trier" in Films and Séries.
+        val viewButton: @androidx.compose.runtime.Composable () -> Unit = {
+            androidx.compose.material3.IconButton(
+                onClick = { grid = !grid }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.1f),
+            ) {
+                Icon(if (grid) Icons.AutoMirrored.Filled.List else Icons.Default.DateRange, if (grid) "Liste" else "Guide")
+            }
+        }
         val searchActions: @androidx.compose.runtime.Composable () -> Unit = {
             if (search.isNotEmpty()) androidx.compose.material3.IconButton(onClick = {
                 // The button goes away: the focus to the field rather than the side menu.
@@ -256,13 +264,7 @@ fun LiveScreen() {
                     Icon(Icons.Default.Notifications, "Mes rappels")
                 }
             }
-            // TV: the guide grid in place of the list (same filters).
-            if (tv) androidx.compose.material3.OutlinedButton(
-                onClick = { grid = !grid }, modifier = Modifier.padding(start = 8.dp).tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f),
-            ) {
-                Icon(if (grid) Icons.AutoMirrored.Filled.List else Icons.Default.DateRange, null, Modifier.size(18.dp))
-                Text(if (grid) " Liste" else " Guide")
-            }
+            if (tv) viewButton()
         }
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -277,6 +279,8 @@ fun LiveScreen() {
                 trailingIcon = if (tv) null else ({ androidx.compose.foundation.layout.Row { searchActions() } }),
             )
             if (tv) searchActions()
+            // Phone: outside the field, already full of buttons.
+            else viewButton()
         }
         if (several) {
             // Several providers: Direct shows one at a time (channels are not merged).
@@ -317,7 +321,7 @@ fun LiveScreen() {
         val emptyList = channels.itemCount == 0 && channels.loadState.refresh is androidx.paging.LoadState.NotLoading && found.isEmpty()
         if (total == 0) {
             CenteredMessage("Aucune chaîne. Lancez « Tout mettre à jour » dans les Réglages.")
-        } else if (grid && tv) {
+        } else if (grid) {
             GuidePane(vm, now, reminded, onOpen = { ch, slot -> sheet = ch to slot })
         } else if (emptyList && special == LiveSpecial.FAVORITES && search.isBlank()) {
             CenteredMessage("Pas encore de favoris : appuyez sur l'étoile d'une chaîne pour l'ajouter ici.")

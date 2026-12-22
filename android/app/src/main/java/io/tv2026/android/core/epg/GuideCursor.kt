@@ -16,7 +16,15 @@ object GuideCursor {
     fun slotAt(slots: List<GuideLayout.Slot>, t: Long): GuideLayout.Slot? = slots.firstOrNull { t >= it.start && t < it.stop }
 
     /** To the next programme; null at [limit] (the end of the guide). */
-    fun right(slots: List<GuideLayout.Slot>, at: Pos, span: Long, limit: Long): Pos? {
+    /** Touch: the window moved by [halfHours], between [from] and the window ending at [to]. */
+    fun swipe(at: Pos, halfHours: Int, span: Long, from: Long, to: Long): Pos {
+        val min = GuideLayout.floorHalfHour(from)
+        val max = maxOf(min, GuideLayout.floorHalfHour(to - span))
+        val origin = (GuideLayout.floorHalfHour(at.origin) + halfHours * HALF_HOUR).coerceIn(min, max)
+        return Pos(origin, origin)
+    }
+
+        fun right(slots: List<GuideLayout.Slot>, at: Pos, span: Long, limit: Long): Pos? {
         val cur = slotAt(slots, at.time) ?: return null
         val t = cur.stop
         if (t >= limit) return null

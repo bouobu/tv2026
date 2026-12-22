@@ -1,5 +1,7 @@
 package io.tv2026.android.ui.live
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -128,6 +130,19 @@ fun GuideGrid(
     }
 
     fun slots() = channels.getOrNull(row)?.let { loaded[it.streamId] }
+    // Phone: a swipe sideways moves the hours (the remote does it on TV).
+    var gridWidth by remember { mutableIntStateOf(0) }
+    val swipe = if (tv) Modifier else Modifier.pointerInput(channels) {
+        var dragged = 0f
+        detectHorizontalDragGestures(onDragStart = { dragged = 0f }) { change, dx ->
+            change.consume()
+            dragged += dx
+            val step = (gridWidth - channelWidth.toPx()) * 1_800f / SPAN
+            if (step <= 0f) return@detectHorizontalDragGestures
+            val n = (-dragged / step).toInt()
+            if (n != 0) { dragged += n * step; pos = GuideCursor.swipe(pos, n, SPAN, limitFrom, limitTo) }
+        }
+    }
     val atHome = row == 0 && pos.origin == home.origin && pos.time in home.origin until home.origin + SPAN
 
     Column(
@@ -183,7 +198,7 @@ fun GuideGrid(
             GuideDetail(ch, slot, Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp, vertical = 6.dp))
             HorizontalDivider()
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridWidth = it.width }.then(swipe)) {
             LazyColumn(Modifier.fillMaxSize(), state = list, userScrollEnabled = !tv) {
                 itemsIndexed(channels, key = { _, ch -> ch.streamId }) { i, ch ->
                     LaunchedEffect(ch.streamId, rangeFrom, rangeTo) {

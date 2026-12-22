@@ -44,4 +44,14 @@ class GuideCursorTest {
         assertEquals(0.25f, GuideCursor.progress(prog(o, o + h), o + 900), 0.001f)
         assertEquals(1f, GuideCursor.progress(prog(o, o + h), o + 2 * h), 0.001f)
     }
+
+    @Test fun swipe_movesTheWindowByHalfHours_withinTheGuide() {
+        val h = 1_800L
+        val at = GuideCursor.Pos(10 * h + 60, 10 * h)
+        // Two half-hours later: the cursor follows the window's start.
+        assertEquals(GuideCursor.Pos(12 * h, 12 * h), GuideCursor.swipe(at, 2, span = 4 * h, from = 0, to = 40 * h))
+        // Not before the oldest programme kept, nor past the last (the window ends there).
+        assertEquals(GuideCursor.Pos(4 * h, 4 * h), GuideCursor.swipe(at, -9, span = 4 * h, from = 4 * h, to = 40 * h))
+        assertEquals(GuideCursor.Pos(36 * h, 36 * h), GuideCursor.swipe(at, 50, span = 4 * h, from = 0, to = 40 * h))
+    }
 }
