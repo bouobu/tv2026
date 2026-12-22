@@ -64,7 +64,8 @@ enum class PlayerKind(val label: String) {
     EXO("ExoPlayer"),
 }
 
-data class Track(val id: Int, val name: String)
+/** [lang]: the language the file gives the track (any spelling), when it gives one. */
+data class Track(val id: Int, val name: String, val lang: String? = null)
 
 data class EngineSnapshot(
     val state: EngineState = EngineState.IDLE,

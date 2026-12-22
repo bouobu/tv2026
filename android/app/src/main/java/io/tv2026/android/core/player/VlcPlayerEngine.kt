@@ -163,7 +163,7 @@ class VlcPlayerEngine(context: Context) : PlayerEngine {
                         codec = TrackNames.codecFromFourcc(t.codec),
                     )
                 }
-                Track(d.id, name)
+                Track(d.id, name, t?.language?.takeIf { it.isNotBlank() })
             }
         _snapshot.update {
             it.copy(

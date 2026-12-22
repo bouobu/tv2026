@@ -282,9 +282,9 @@ class ExoPlayerEngine(context: Context) : PlayerEngine {
         textRefs = text
         _snapshot.update {
             it.copy(
-                audioTracks = audio.mapIndexed { n, (g, i) -> Track(n, describe(g.getTrackFormat(i), n, audio = true)) },
+                audioTracks = audio.mapIndexed { n, (g, i) -> g.getTrackFormat(i).let { f -> Track(n, describe(f, n, audio = true), f.language) } },
                 audioTrack = audioSel,
-                subtitleTracks = text.mapIndexed { n, (g, i) -> Track(n, describe(g.getTrackFormat(i), n, audio = false)) },
+                subtitleTracks = text.mapIndexed { n, (g, i) -> g.getTrackFormat(i).let { f -> Track(n, describe(f, n, audio = false), f.language) } },
                 subtitleTrack = textSel,
             )
         }
