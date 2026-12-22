@@ -335,7 +335,7 @@ fun LiveScreen() {
                             value = vm.reader.now(ch, now)
                         }
                         ChannelRow(
-                            ch, onNow, now, favorite = ch.streamId in favorites, onWatch = { watch(ch) }, onInfo = { info(ch) },
+                            ch, onNow, now, favorite = ch.streamId in favorites, onWatch = { watch(ch) }, onInfo = { info(ch) }, onReplay = { dayList = ch },
                             onFavorite = { vm.toggleFavorite(ch.streamId) },
                             // Favoris: the user's order, changed here.
                             onMove = if (special == LiveSpecial.FAVORITES && search.isBlank()) ({ d -> vm.moveFavorite(ch.streamId, d) }) else null,
@@ -416,6 +416,8 @@ private fun ChannelRow(
     onInfo: () -> Unit,
     onFavorite: () -> Unit,
     onMove: ((Int) -> Unit)?,
+    /** TV, channel with replay: its programmes, the ended ones to watch again. */
+    onReplay: () -> Unit = {},
 ) {
     val round = androidx.compose.foundation.shape.RoundedCornerShape(50)
     // The buttons sit inside the (focusable) row, so no direction reaches them on their own:
@@ -459,10 +461,14 @@ private fun ChannelRow(
                 )
             }
         }
-        if (ch.hasArchive && tv) Text("Replay", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        val replayButton = ch.hasArchive && tv
+        // A button on TV (the remote reaches it): first right of the channel.
+        if (replayButton) TextButton(onClick = onReplay, modifier = first.tvFocus(round, 1.05f)) {
+            Text("Replay", style = MaterialTheme.typography.labelLarge)
+        }
         if (onMove != null) {
             if (tv) {
-                IconButton(onClick = { onMove(-1) }, modifier = first.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
+                IconButton(onClick = { onMove(-1) }, modifier = (if (replayButton) Modifier else first).tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowUp, "Monter") }
                 IconButton(onClick = { onMove(+1) }, modifier = Modifier.tvFocus(round, 1.1f)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
             } else Column {
                 // Stacked, one above the other: up moves up.
@@ -470,7 +476,7 @@ private fun ChannelRow(
                 IconButton(onClick = { onMove(+1) }, modifier = Modifier.size(width = 36.dp, height = 28.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Descendre") }
             }
         }
-        IconButton(onClick = onFavorite, modifier = (if (onMove == null) first else Modifier).then(button).tvFocus(round, 1.1f)) {
+        IconButton(onClick = onFavorite, modifier = (if (onMove == null && !replayButton) first else Modifier).then(button).tvFocus(round, 1.1f)) {
             Icon(
                 if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
