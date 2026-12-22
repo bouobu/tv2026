@@ -1,5 +1,6 @@
 package io.tv2026.android.ui.player
 
+import io.tv2026.android.core.data.memory
 import io.tv2026.android.core.player.isBluetoothOutput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -69,6 +70,10 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
         },
         scope = viewModelScope,
         persistScope = container.appScope,
+        titles = container.titleChoices.memory { kind, id ->
+            if (kind == io.tv2026.android.core.db.CatalogKind.SERIES) container.database.catalogDao().seriesCopyIds(id)
+            else container.database.catalogDao().vodCopyIds(id)
+        },
     )
 
     /**

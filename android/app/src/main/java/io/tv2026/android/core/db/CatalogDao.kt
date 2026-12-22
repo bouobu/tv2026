@@ -86,6 +86,10 @@ abstract class CatalogDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM vod_streams WHERE group_key = (SELECT group_key FROM vod_streams WHERE stream_id = :id) AND group_key != '' ORDER BY is_primary DESC, version_rank DESC, (stream_id >> 40) = :main DESC, stream_id")
     abstract fun vodVersions(id: Long, main: Int): Flow<List<VodStreamEntity>>
 
+    /** Ids of all copies of the film [id] (itself included, even ungrouped). */
+    @Query("SELECT stream_id FROM vod_streams WHERE stream_id = :id OR (group_key != '' AND group_key = (SELECT group_key FROM vod_streams WHERE stream_id = :id))")
+    abstract suspend fun vodCopyIds(id: Long): List<Long>
+
     @Query("SELECT stream_id AS id, name, year, category_id, tmdb_id FROM vod_streams")
     abstract suspend fun vodGroupingRows(): List<GroupingRow>
 

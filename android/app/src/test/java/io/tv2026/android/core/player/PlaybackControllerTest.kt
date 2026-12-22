@@ -37,8 +37,9 @@ private class FakeEngine : PlayerEngine {
     override fun pause() = emit { it.copy(state = EngineState.PAUSED) }
     override fun seekTo(ms: Long) = emit { it.copy(positionMs = ms) }
     override fun stop() { stops++; emit { it.copy(state = EngineState.IDLE) } }
-    override fun selectAudio(trackId: Int) = Unit
-    override fun selectSubtitle(trackId: Int) = Unit
+    val selected = mutableListOf<String>()
+    override fun selectAudio(trackId: Int) { selected += "audio $trackId" }
+    override fun selectSubtitle(trackId: Int) { selected += "sub $trackId" }
     var lastScale: VideoScale? = null
     var released = false
     override fun setScale(scale: VideoScale) { lastScale = scale }
@@ -51,6 +52,13 @@ private class MemProgress : ProgressStore {
     override suspend fun get(req: PlayRequest) = saved[req.id]?.first
     override suspend fun save(req: PlayRequest, positionMs: Long, durationMs: Long) { saved[req.id] = positionMs to durationMs }
     override suspend fun clear(req: PlayRequest) { saved.remove(req.id) }
+}
+
+private class MemTitles(var remembered: Remembered?) : TitleMemory {
+    val log = mutableListOf<String>()
+    override suspend fun played(req: PlayRequest) { log += "played ${req.id}" }
+    override suspend fun choice(req: PlayRequest) = remembered
+    override suspend fun chose(req: PlayRequest, subtitle: String?, audio: String?) { log += "chose $subtitle $audio" }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -212,5 +220,35 @@ class PlaybackControllerTest {
         assertFalse("same kind is a no-op", sw.switchTo(PlayerKind.EXO))
         exo.emit { it.copy(state = EngineState.PLAYING, positionMs = 760_000) }; runCurrent()
         assertEquals(760_000L, c.state.value.engine.positionMs)
+    }
+
+    private val tracks = { s: EngineSnapshot -> s.copy(
+        state = EngineState.PLAYING,
+        audioTracks = listOf(Track(0, "Français", "fre")),
+        subtitleTracks = listOf(Track(4, "English", "eng"), Track(7, "Français", "fre")),
+    ) }
+
+    @Test
+    fun autoApply_doesNotRecord() = runTest {
+        val titles = MemTitles(Remembered("fr", null))
+        val c = PlaybackController(engine, locks, progress, resolveUrl = { "http://p/x" }, scope = backgroundScope, titles = titles)
+        c.open(movie); runCurrent()
+        engine.emit(tracks); runCurrent()
+        engine.emit { it.copy(positionMs = 5_000) }; runCurrent()
+        assertEquals("applied once", listOf("sub 7"), engine.selected)
+        assertEquals("only the copy played is recorded", listOf("played 42"), titles.log)
+    }
+
+    @Test
+    fun choosingInThePlayer_recordsTheLanguage() = runTest {
+        val titles = MemTitles(null)
+        val c = PlaybackController(engine, locks, progress, resolveUrl = { "http://p/x" }, scope = backgroundScope, titles = titles)
+        c.open(movie); runCurrent()
+        engine.emit(tracks); runCurrent()
+        c.chooseSubtitle(4); runCurrent()
+        c.chooseSubtitle(-1); runCurrent()
+        c.chooseAudio(0); runCurrent()
+        assertEquals(listOf("sub 4", "sub -1", "audio 0"), engine.selected)
+        assertEquals(listOf("played 42", "chose en null", "chose off null", "chose null fr"), titles.log)
     }
 }

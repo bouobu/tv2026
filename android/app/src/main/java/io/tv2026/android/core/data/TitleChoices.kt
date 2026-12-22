@@ -6,6 +6,10 @@ import androidx.room.Entity
 import androidx.room.Query
 import androidx.room.Upsert
 import io.tv2026.android.core.db.CatalogKind
+import io.tv2026.android.core.player.PlayRequest
+import io.tv2026.android.core.player.Remembered
+import io.tv2026.android.core.player.TitleMemory
+import io.tv2026.android.core.player.titleCopy
 
 /**
  * What a film or series was last watched with: the copy (its version), the subtitles (a
@@ -63,5 +67,24 @@ class TitleChoices(private val store: TitleChoiceStore, private val now: () -> L
     private suspend fun update(kind: CatalogKind, copyId: Long, change: (TitleChoiceEntity) -> TitleChoiceEntity) {
         val cur = store.rows(kind, listOf(copyId)).firstOrNull() ?: TitleChoiceEntity(kind, copyId, null, null, 0)
         store.upsert(change(cur).copy(updatedAt = now()))
+    }
+}
+
+/** The player's view of [TitleChoices]: a request's title, with all its copies ([copies]). */
+fun TitleChoices.memory(copies: suspend (CatalogKind, Long) -> List<Long>): TitleMemory = object : TitleMemory {
+    override suspend fun played(req: PlayRequest) {
+        val (kind, id) = req.titleCopy() ?: return
+        played(kind, id, copies(kind, id))
+    }
+
+    override suspend fun choice(req: PlayRequest): Remembered? {
+        val (kind, id) = req.titleCopy() ?: return null
+        return of(kind, copies(kind, id) + id)?.let { Remembered(it.subtitle, it.audio) }
+    }
+
+    override suspend fun chose(req: PlayRequest, subtitle: String?, audio: String?) {
+        val (kind, id) = req.titleCopy() ?: return
+        subtitle?.let { setSubtitle(kind, id, it) }
+        audio?.let { setAudio(kind, id, it) }
     }
 }

@@ -78,6 +78,8 @@ class PlaybackController(
     private val scope: CoroutineScope,
     /** Outlives [scope] so the final progress save survives the screen closing. */
     private val persistScope: CoroutineScope = scope,
+    /** What each film / series was watched with (version, subtitles, audio). */
+    private val titles: TitleMemory? = null,
 ) {
     private val internal = MutableStateFlow(PlaybackUi())
     val state: StateFlow<PlaybackUi> =
@@ -93,6 +95,10 @@ class PlaybackController(
     private var saveJob: Job? = null
     private var lastPositionMs = 0L
     private var lastDurationMs = 0L
+    /** The title's languages, put back once per opening (the file's tracks are listed late). */
+    private var remembered: Remembered? = null
+    private var subtitleApplied = false
+    private var audioApplied = false
 
     fun open(req: PlayRequest) = open(req, nextEpisode = false)
 
@@ -112,10 +118,12 @@ class PlaybackController(
                 val network = url.startsWith("http://", true) || url.startsWith("https://", true)
                 if (network) token = locks.forMedia(req.id).also { lock = it }.acquire(LockHolder.PLAYBACK)
                 internal.update { it.copy(phase = Phase.STARTING) }
+                remembered = titles?.let { t -> runCatching { t.played(req); t.choice(req) }.getOrNull() }
                 val resumeMs = if (req.isLive) 0L else progress.get(req) ?: 0L
                 lastPositionMs = resumeMs
                 val src = MediaSource(url, isLive = req.isLive, isNetwork = network)
                 source = src
+                subtitleApplied = false; audioApplied = false
                 engine.open(src, resumeMs)
                 internal.update { it.copy(resumedFromMs = resumeMs) }
                 watch(req)
@@ -167,6 +175,7 @@ class PlaybackController(
         val req = internal.value.request ?: return
         if (internal.value.phase == Phase.ENDED || internal.value.phase == Phase.FAILED) { retry(); return }
         val pos = maxOf(lastPositionMs, engine.snapshot.value.positionMs)
+        subtitleApplied = false; audioApplied = false
         engine.open(src, if (req.isLive) 0 else pos)
         internal.update { it.copy(phase = Phase.STARTING, resumedFromMs = 0) }
     }
@@ -202,6 +211,7 @@ class PlaybackController(
             engine.snapshot.collect { s ->
                 if (s.positionMs > 0) lastPositionMs = s.positionMs
                 if (s.durationMs > 0) lastDurationMs = s.durationMs
+                applyRemembered(s)
                 when (s.state) {
                     EngineState.PLAYING -> internal.update {
                         if (it.phase != Phase.ACTIVE) it.copy(phase = Phase.ACTIVE, message = null) else it
@@ -225,6 +235,37 @@ class PlaybackController(
         }
     }
 
+    /** The title's subtitles / audio, once each list of tracks is known (not recorded again). */
+    private fun applyRemembered(s: EngineSnapshot) {
+        val r = remembered ?: return
+        if (s.state != EngineState.PLAYING) return
+        val apply = TitleTracks.apply(s, r)
+        if (!subtitleApplied && s.subtitleTracks.isNotEmpty()) { subtitleApplied = true; apply.subtitle?.let(engine::selectSubtitle) }
+        if (!audioApplied && s.audioTracks.isNotEmpty()) { audioApplied = true; apply.audio?.let(engine::selectAudio) }
+    }
+
+    /** Subtitles picked in the player: selected, and remembered for the title (by language). */
+    fun chooseSubtitle(trackId: Int) {
+        engine.selectSubtitle(trackId)
+        val lang = if (trackId < 0) TrackChoice.OFF
+        else engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::langOf) ?: return
+        remember(subtitle = lang)
+    }
+
+    /** Audio picked in the player: selected, and remembered for the title (by language). */
+    fun chooseAudio(trackId: Int) {
+        engine.selectAudio(trackId)
+        val lang = engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::langOf) ?: return
+        remember(audio = lang)
+    }
+
+    private fun remember(subtitle: String? = null, audio: String? = null) {
+        val req = internal.value.request ?: return
+        val t = titles ?: return
+        remembered = (remembered ?: Remembered(null, null)).let { it.copy(subtitle = subtitle ?: it.subtitle, audio = audio ?: it.audio) }
+        persistScope.launch { runCatching { t.chose(req, subtitle, audio) } }
+    }
+
     private fun reconnect(req: PlayRequest) {
         val src = source ?: return
         // The snapshot can repeat ERROR/ENDED while other fields change: one attempt at a time.
@@ -238,6 +279,7 @@ class PlaybackController(
         scope.launch {
             delay(RECONNECT_DELAY_MS * attempt)
             if (internal.value.phase != Phase.RECONNECTING || source !== src) return@launch
+            subtitleApplied = false; audioApplied = false
             engine.open(src, if (req.isLive) 0 else lastPositionMs)
             internal.update { it.copy(phase = Phase.STARTING) }
             // Reset the counter once playback has held for a while.

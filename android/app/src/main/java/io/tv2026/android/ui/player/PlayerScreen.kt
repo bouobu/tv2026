@@ -241,9 +241,9 @@ fun PlayerScreen(
 
     when (dialog) {
         TrackDialog.AUDIO -> TrackPicker("Piste audio", ui.engine.audioTracks, ui.engine.audioTrack, allowOff = false,
-            onPick = { engine.selectAudio(it); dialog = null }, onDismiss = { dialog = null })
+            onPick = { controller.chooseAudio(it); dialog = null }, onDismiss = { dialog = null })
         TrackDialog.SUBTITLES -> TrackPicker("Sous-titres", ui.engine.subtitleTracks, ui.engine.subtitleTrack, allowOff = true,
-            onPick = { engine.selectSubtitle(it); dialog = null }, onDismiss = { dialog = null })
+            onPick = { controller.chooseSubtitle(it); dialog = null }, onDismiss = { dialog = null })
         TrackDialog.FORMAT -> TrackPicker("Format de l'image", VideoScale.entries.map { Track(it.ordinal, it.label) },
             ui.engine.scale.ordinal, allowOff = false,
             onPick = { engine.setScale(VideoScale.entries[it]); dialog = null }, onDismiss = { dialog = null })
