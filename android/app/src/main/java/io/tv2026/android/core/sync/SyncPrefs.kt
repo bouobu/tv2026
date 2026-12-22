@@ -36,9 +36,11 @@ class SyncPrefs(private val context: Context) : NodeStore {
     init {
         // A version that syncs something new: what the others sent before was partly skipped
         // here (unknown then) — ask them for everything again (merging it twice changes nothing).
-        if (prefs.getInt(K_FORMAT, 0) != FORMAT) {
+        // (Follows the list of kinds itself: a number to raise by hand was forgotten once, and
+        // favourite channels sent to a box still on the version before never came.)
+        if (SyncTypes.resendNeeded(prefs.getString(K_TYPES, null))) {
             prefs.edit().apply { prefs.all.keys.filter { it.startsWith("cursor_") }.forEach { remove(it) } }
-                .putInt(K_FORMAT, FORMAT).apply()
+                .putString(K_TYPES, SyncTypes.signature()).remove(K_FORMAT).apply()
         }
     }
 
@@ -145,8 +147,9 @@ class SyncPrefs(private val context: Context) : NodeStore {
         const val K_PEERS = "peers"
         const val K_EPOCH = "epoch"
         const val K_BOX = "boxKeyEnc"
+        /** Before [K_TYPES]: a number (2 = up to "Ma liste"). */
         const val K_FORMAT = "format"
+        const val K_TYPES = "types"
         /** Raise when a new kind of record is synced (2: "Ma liste"). */
-        const val FORMAT = 2
     }
 }

@@ -138,4 +138,17 @@ object SyncTypes {
     const val MY_LIST = "mylist"
     const val LIVE_FAVORITE = "livefav"
     const val REMINDER = "reminder"
+
+    /** Every kind synced (a test checks none is left out). */
+    val ALL: List<String> = listOf(PROVIDER, SETTING, PROGRESS, WATCHED, MY_LIST, LIVE_FAVORITE, REMINDER)
+
+    /** The kinds this version syncs, as kept by [SyncPrefs]. */
+    fun signature(): String = ALL.sorted().joinToString(",")
+
+    /**
+     * A kind synced now that wasn't when [stored] was kept: what the others sent before was
+     * skipped here (unknown then), so they are asked for everything again.
+     */
+    fun resendNeeded(stored: String?): Boolean =
+        stored == null || !stored.split(',').toSet().containsAll(ALL)
 }
