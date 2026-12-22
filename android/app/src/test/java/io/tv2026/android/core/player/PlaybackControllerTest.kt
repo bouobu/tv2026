@@ -249,6 +249,6 @@ class PlaybackControllerTest {
         c.chooseSubtitle(-1); runCurrent()
         c.chooseAudio(0); runCurrent()
         assertEquals(listOf("sub 4", "sub -1", "audio 0"), engine.selected)
-        assertEquals(listOf("played 42", "chose en null", "chose off null", "chose null fr"), titles.log)
+        assertEquals(listOf("played 42", "chose en|English null", "chose off null", "chose null fr|Français"), titles.log)
     }
 }

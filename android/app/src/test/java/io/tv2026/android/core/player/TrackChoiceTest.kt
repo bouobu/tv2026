@@ -11,9 +11,23 @@ class TrackChoiceTest {
         assertNull(TrackChoice.norm("und"))
     }
 
-    @Test fun pick_firstTrackOfTheLanguage() {
+    @Test fun pick_fullTrackNotTheForcedOne() {
+        // MULTi releases list "forced" French first: a full pick must stay full next episode.
         val t = listOf(Track(3, "English", "eng"), Track(5, "Français · forcés", "fre"), Track(6, "Français", "fre"))
-        assertEquals(5, TrackChoice.pick(t, "fr"))
+        assertEquals(6, TrackChoice.pick(t, TrackChoice.remember(Track(9, "Français", "fre"))))
+        assertEquals(5, TrackChoice.pick(t, TrackChoice.remember(Track(9, "Français · forcés", "fre"))))
+        // Only a language known (older choice): the full track.
+        assertEquals(6, TrackChoice.pick(t, "fr"))
+    }
+
+    @Test fun pick_sameVariant_byItsName() {
+        val t = listOf(Track(0, "Français VFQ · 5.1 · E-AC3", "fre"), Track(1, "Français VFF · 5.1 · E-AC3", "fre"))
+        assertEquals(1, TrackChoice.pick(t, TrackChoice.remember(Track(4, "Français VFF · 2.0 · AAC", "fra"))))
+    }
+
+    @Test fun remember_isTheLanguageAndTheName() {
+        assertEquals("fr|Français · forcés", TrackChoice.remember(Track(5, "Français · forcés", "fre")))
+        assertNull(TrackChoice.remember(Track(2, "Piste 1")))
     }
 
     @Test fun pick_offAndMissing() {

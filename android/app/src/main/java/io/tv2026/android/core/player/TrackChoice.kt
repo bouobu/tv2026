@@ -36,11 +36,31 @@ object TrackChoice {
     fun langOf(track: Track): String? =
         norm(track.lang) ?: plain(track.name).split(Regex("[^a-z]+")).firstNotNullOfOrNull { w -> NAMES[w]?.takeIf { w.length > 3 } }
 
-    /** Track to select for [choice]: its id, -1 for off (or language absent), null = never chosen. */
+    /** What is kept of a track picked by hand: "<language>|<its name>"; null if its language is unknown. */
+    fun remember(track: Track): String? = langOf(track)?.let { "$it|${track.name}" }
+
+    private fun forced(name: String) = plain(name).contains("forc")
+    private fun words(name: String) = plain(name).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+
+    /**
+     * Track to select for [choice] ("fr", or "fr|Français VFF · 5.1" from [remember]): its id, -1
+     * for off (or language absent), null = never chosen. Among the language's tracks: the same
+     * name, else the same kind (forced or full: a full pick never lands on "forced"), else the
+     * name sharing most words (VFF / VFQ…), first one on a tie.
+     */
     fun pick(tracks: List<Track>, choice: String?): Int? {
         if (choice == null) return null
         if (choice == OFF) return -1
-        val want = norm(choice) ?: choice
-        return tracks.firstOrNull { langOf(it) == want }?.id ?: -1
+        val lang = choice.substringBefore('|').let { norm(it) ?: it }
+        val name = choice.substringAfter('|', "")
+        val same = tracks.filter { langOf(it) == lang }
+        if (same.isEmpty()) return -1
+        val wantForced = name.isNotEmpty() && forced(name)
+        val want = words(name)
+        return same.maxBy { t ->
+            (if (name.isNotEmpty() && t.name == name) 1000 else 0) +
+                (if (forced(t.name) == wantForced) 100 else 0) +
+                words(t.name).intersect(want).size
+        }.id
     }
 }

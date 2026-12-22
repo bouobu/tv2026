@@ -248,14 +248,14 @@ class PlaybackController(
     fun chooseSubtitle(trackId: Int) {
         engine.selectSubtitle(trackId)
         val lang = if (trackId < 0) TrackChoice.OFF
-        else engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::langOf) ?: return
+        else engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(subtitle = lang)
     }
 
     /** Audio picked in the player: selected, and remembered for the title (by language). */
     fun chooseAudio(trackId: Int) {
         engine.selectAudio(trackId)
-        val lang = engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::langOf) ?: return
+        val lang = engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(audio = lang)
     }
 
