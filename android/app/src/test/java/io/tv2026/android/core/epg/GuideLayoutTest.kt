@@ -73,4 +73,10 @@ class GuideLayoutTest {
         assertEquals(GuideLayout.CellText(titleLines = 2, times = false), GuideLayout.cellText(50f))
         assertEquals(GuideLayout.CellText(titleLines = 1, times = true), GuideLayout.cellText(200f))
     }
+
+    @Test fun phoneRows_tallerForLongTitles() {
+        // Phone: no detail strip (no cursor), the row itself gives the title more lines.
+        assertEquals(GuideLayout.CellText(titleLines = 3, times = false), GuideLayout.cellText(50f, tall = true))
+        assertEquals(GuideLayout.CellText(titleLines = 2, times = true), GuideLayout.cellText(200f, tall = true))
+    }
 }

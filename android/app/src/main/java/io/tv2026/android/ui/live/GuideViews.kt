@@ -84,6 +84,11 @@ private const val SPAN = 2 * HOUR
 private const val RANGE = 6 * HOUR
 
 private val clock: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
+/** A channel played live (here, or on the TV with "Sur la TV"). */
+internal fun livePlayRequest(ch: LiveStreamEntity) = io.tv2026.android.core.player.PlayRequest(
+    io.tv2026.android.core.player.PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon,
+)
+
 internal fun hhmm(t: Long): String = clock.format(Date(t * 1000))
 
 /**
@@ -117,7 +122,8 @@ fun GuideGrid(
     val list = rememberLazyListState()
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     val channelWidth = if (tv) 200.dp else 120.dp
-    val rowHeight = if (tv) 64.dp else 56.dp
+    // Phone: taller rows, the titles get more lines (no detail strip there).
+    val rowHeight = if (tv) 64.dp else 76.dp
 
     LaunchedEffect(row, channels) {
         val info = list.layoutInfo
@@ -279,7 +285,7 @@ private fun GuideRow(
             }
             Column(Modifier.weight(1f)) {
                 ch.number?.let { Text("$it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text(ch.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ch.name, style = MaterialTheme.typography.bodySmall, maxLines = if (io.tv2026.android.ui.common.LocalTvMode.current) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { width = it.width }) {
@@ -292,7 +298,7 @@ private fun GuideRow(
                 val on = cursor && slot == at
                 val airing = slot.start <= now && now < slot.stop
                 val shape = RoundedCornerShape(4.dp)
-                val text = GuideLayout.cellText(with(density) { cell.width.toDp() }.value)
+                val text = GuideLayout.cellText(with(density) { cell.width.toDp() }.value, tall = !io.tv2026.android.ui.common.LocalTvMode.current)
                 Box(
                     Modifier.offset { IntOffset(cell.x.roundToInt(), 0) }
                         .width(with(density) { cell.width.toDp() }).fillMaxHeight().padding(1.dp).clip(shape)
@@ -412,6 +418,7 @@ fun ProgrammeSheet(
                 if (p != null && time == GuideLayout.Phase.NOW) {
                     LinearProgressIndicator(progress = { GuideCursor.progress(p, now) }, modifier = Modifier.fillMaxWidth())
                 }
+                if (time == GuideLayout.Phase.NOW) io.tv2026.android.ui.common.OnTvButton { livePlayRequest(ch) }
                 when {
                     p == null -> Text("Pas d'information pour ce créneau.", style = MaterialTheme.typography.bodyMedium)
                     p.description != null -> Text(
@@ -453,6 +460,8 @@ fun ChannelDayList(
                         if (ch.icon != null) AsyncImage(ch.icon, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
                     }
                     Text(ch.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Phone, a TV in the household: the channel played there (as in Films and Séries).
+                    io.tv2026.android.ui.common.OnTvButton { livePlayRequest(ch) }
                     Button(onClick = onWatch, modifier = Modifier.tvFocus(RoundedCornerShape(50), 1.05f)) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text(" Regarder")
                     }

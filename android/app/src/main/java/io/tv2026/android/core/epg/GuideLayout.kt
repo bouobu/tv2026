@@ -32,7 +32,10 @@ object GuideLayout {
     /** What a guide cell shows: a narrow one (short programme) gives its room to the title. */
     data class CellText(val titleLines: Int, val times: Boolean)
 
-    fun cellText(widthDp: Float): CellText = if (widthDp < NARROW_DP) CellText(2, false) else CellText(1, true)
+    fun cellText(widthDp: Float, tall: Boolean = false): CellText {
+        val extra = if (tall) 1 else 0
+        return if (widthDp < NARROW_DP) CellText(2 + extra, false) else CellText(1 + extra, true)
+    }
 
     private const val NARROW_DP = 110f
 

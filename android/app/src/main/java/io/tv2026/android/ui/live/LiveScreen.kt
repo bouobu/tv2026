@@ -224,7 +224,7 @@ fun LiveScreen() {
         Unit
     }
     val watch = { ch: LiveStreamEntity ->
-        PlayerActivity.start(context, PlayRequest(PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon), vm.list.value)
+        PlayerActivity.start(context, livePlayRequest(ch), vm.list.value)
     }
 
     Column(Modifier.fillMaxSize()) {
