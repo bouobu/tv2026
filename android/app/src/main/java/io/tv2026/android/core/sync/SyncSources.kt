@@ -210,3 +210,36 @@ class LiveFavSource(
         return true
     }
 }
+
+/** What each film / series was last watched with (version, subtitles, audio), as "Ma liste". */
+class TitleChoiceSource(
+    private val all: suspend () -> List<io.tv2026.android.core.data.TitleChoiceEntity>,
+    private val put: suspend (io.tv2026.android.core.data.TitleChoiceEntity) -> Unit,
+    private val delete: suspend (io.tv2026.android.core.db.CatalogKind, Long) -> Unit,
+    private val ids: Identities,
+) : SyncSource {
+    override val type = SyncTypes.TITLE_CHOICE
+
+    @Serializable
+    internal data class Value(val sub: String? = null, val audio: String? = null, val at: Long)
+
+    override suspend fun snapshot(): Map<String, SyncSource.Local> = buildMap {
+        for (e in all()) {
+            val letter = when (e.kind) { io.tv2026.android.core.db.CatalogKind.VOD -> "V"; io.tv2026.android.core.db.CatalogKind.SERIES -> "S"; else -> continue }
+            val identity = ids.identity(ProviderIds.provider(e.copyId)) ?: continue
+            put("$letter|$identity|${ProviderIds.remote(e.copyId)}", SyncSource.Local(SyncJson.encodeToString(Value.serializer(), Value(e.subtitle, e.audio, e.updatedAt)), e.updatedAt))
+        }
+    }
+
+    override suspend fun apply(key: String, value: String?): Boolean {
+        val parts = key.split('|')
+        if (parts.size != 3) return false
+        val kind = when (parts[0]) { "V" -> io.tv2026.android.core.db.CatalogKind.VOD; "S" -> io.tv2026.android.core.db.CatalogKind.SERIES; else -> return false }
+        val remote = parts[2].toLongOrNull()?.takeIf { ProviderIds.fits(it) } ?: return false
+        val id = ids.idOf(parts[1])?.let { ProviderIds.global(it, remote) } ?: return false
+        if (value == null) { delete(kind, id); return true }
+        val v = SyncJson.decodeFromString(Value.serializer(), value)
+        put(io.tv2026.android.core.data.TitleChoiceEntity(kind, id, v.sub, v.audio, v.at))
+        return true
+    }
+}

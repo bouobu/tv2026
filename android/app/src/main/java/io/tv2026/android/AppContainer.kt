@@ -44,6 +44,7 @@ class AppContainer(context: Context) {
     val catalog = CatalogRepository(database.catalogDao(), providerStore)
     /** "Ma liste": films and series put aside, first in Accueil. */
     val myList = io.tv2026.android.core.data.MyList(database.myListDao(), database.catalogDao())
+    val titleChoices = io.tv2026.android.core.data.TitleChoices(database.titleChoiceDao())
     /** Direct: favourite channels and channels watched lately. */
     val liveChannels = io.tv2026.android.core.data.LiveChannels(database.liveDao())
     val progress = RoomProgressStore(

@@ -41,7 +41,7 @@ class MigrationTest {
 
         val db = helper.runMigrationsAndValidate(
             name, LATEST, true,
-            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
+            MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
         )
         db.query("SELECT position_ms, finished FROM progress WHERE media_id = 1").use { c ->
             assertTrue(c.moveToFirst())
@@ -51,7 +51,7 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM watched").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         db.query("SELECT COUNT(*) FROM vod_streams").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
         // Tables added on the way are there and empty.
-        for (t in listOf("my_list", "sync_records", "new_episodes", "genre_lookups", "live_favorites", "live_recent", "epg_programmes", "epg_staging", "reminders", "epg_fts")) {
+        for (t in listOf("my_list", "sync_records", "new_episodes", "genre_lookups", "live_favorites", "live_recent", "epg_programmes", "epg_staging", "reminders", "epg_fts", "title_choices")) {
             db.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
         }
         db.close()
@@ -59,11 +59,11 @@ class MigrationTest {
         // And Room itself opens it (its own check of every table and index).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+            .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
             .build().apply { openHelper.writableDatabase; close() }
     }
 
-    private companion object { const val LATEST = 18 }
+    private companion object { const val LATEST = 19 }
 
     @Test
     fun v17_to18_indexesTheGuideAlreadyThere_andFollowsChanges() {
@@ -78,5 +78,17 @@ class MigrationTest {
             db.execSQL("DELETE FROM epg_programmes")
             assertEquals(0, found("televise*") + found("meteo*"))
         }
+    }
+
+    @Test
+    fun v18_to19_keepsWhatWasThere_andRemembersChoices() {
+        helper.createDatabase(name, 18).use { db ->
+            db.execSQL("INSERT INTO my_list (kind, id, title, image, group_key, added_at) VALUES ('SERIES', 2, 'Dark', NULL, 'dark|', 5)")
+        }
+        val db = helper.runMigrationsAndValidate(name, 19, true, MIGRATION_18_19)
+        db.query("SELECT COUNT(*) FROM my_list").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        db.execSQL("INSERT INTO title_choices (kind, copy_id, subtitle, audio, updated_at) VALUES ('SERIES', 2, 'fr', NULL, 7)")
+        db.query("SELECT subtitle FROM title_choices WHERE copy_id = 2").use { c -> assertTrue(c.moveToFirst()); assertEquals("fr", c.getString(0)) }
+        db.close()
     }
 }

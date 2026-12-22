@@ -136,3 +136,13 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
         db.execSQL("INSERT INTO `epg_fts`(`epg_fts`) VALUES('rebuild')")
     }
 }
+
+/** v19: what each film / series was last watched with (version, subtitles, audio). */
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `title_choices` (`kind` TEXT NOT NULL, `copy_id` INTEGER NOT NULL, `subtitle` TEXT, " +
+                "`audio` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`kind`, `copy_id`))",
+        )
+    }
+}

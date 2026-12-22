@@ -138,9 +138,10 @@ object SyncTypes {
     const val MY_LIST = "mylist"
     const val LIVE_FAVORITE = "livefav"
     const val REMINDER = "reminder"
+    const val TITLE_CHOICE = "titlechoice"
 
     /** Every kind synced (a test checks none is left out). */
-    val ALL: List<String> = listOf(PROVIDER, SETTING, PROGRESS, WATCHED, MY_LIST, LIVE_FAVORITE, REMINDER)
+    val ALL: List<String> = listOf(PROVIDER, SETTING, PROGRESS, WATCHED, MY_LIST, LIVE_FAVORITE, REMINDER, TITLE_CHOICE)
 
     /** The kinds this version syncs, as kept by [SyncPrefs]. */
     fun signature(): String = ALL.sorted().joinToString(",")

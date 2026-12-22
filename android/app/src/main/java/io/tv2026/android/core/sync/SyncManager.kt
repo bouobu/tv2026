@@ -97,6 +97,12 @@ class SyncManager(
                 ids = ids,
             ),
             io.tv2026.android.core.reminder.ReminderSource(database.reminderDao(), ids),
+            TitleChoiceSource(
+                all = { database.titleChoiceDao().all() },
+                put = { database.titleChoiceDao().upsert(it) },
+                delete = { kind, id -> database.titleChoiceDao().delete(kind, id) },
+                ids = ids,
+            ),
             LiveFavSource(
                 all = { database.liveDao().favorites() },
                 put = { id, pos, at -> database.liveDao().upsertFavorites(listOf(io.tv2026.android.core.data.LiveFavoriteEntity(id, pos, at))) },
@@ -405,4 +411,4 @@ class SyncManager(
 }
 
 /** Room tables whose changes are sent at once (the others: their own flows, or the 5-minute check). */
-internal val CHANGE_TABLES = arrayOf("progress", "watched", "my_list", "live_favorites", "reminders")
+internal val CHANGE_TABLES = arrayOf("progress", "watched", "my_list", "live_favorites", "reminders", "title_choices")
