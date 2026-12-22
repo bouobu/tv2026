@@ -150,8 +150,9 @@ class SyncManager(
     @Volatile private var lastScanAt = 0L
 
     init {
-        // Local changes: positions and "Vu" (Room), providers and settings (their flows).
-        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("progress", "watched", "my_list")) {
+        // Local changes: positions, "Vu", "Ma liste", favourite channels, reminders (Room);
+        // providers and settings (their flows).
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(CHANGE_TABLES) {
             override fun onInvalidated(tables: Set<String>) = requestScan(slow = true)
         })
         scope.launch {
@@ -402,3 +403,6 @@ class SyncManager(
         const val MAX_PAIR_TRIES = 3
     }
 }
+
+/** Room tables whose changes are sent at once (the others: their own flows, or the 5-minute check). */
+internal val CHANGE_TABLES = arrayOf("progress", "watched", "my_list", "live_favorites", "reminders")
