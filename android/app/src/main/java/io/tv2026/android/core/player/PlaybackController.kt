@@ -100,8 +100,21 @@ class PlaybackController(
     private var subtitleApplied = false
     private var audioApplied = false
     /** Tracks picked by hand in this video: kept through a reload or reconnect (same file, same ids). */
-    private var handSubtitle: Int? = null
-    private var handAudio: Int? = null
+    private var handSubtitle: HandPick? = null
+    private var handAudio: HandPick? = null
+
+    /**
+     * A track picked by hand. Its [id] holds for the engine it was picked on; after a switch
+     * of engine ([stale]: VLC and ExoPlayer number tracks differently) it is found again by
+     * its [name], the same on both.
+     */
+    private class HandPick(val id: Int, val name: String?, val stale: Boolean = false) {
+        fun on(tracks: List<Track>): Int? = when {
+            id < 0 -> -1
+            !stale -> id
+            else -> tracks.firstOrNull { it.name == name }?.id
+        }
+    }
 
     fun open(req: PlayRequest) = open(req, nextEpisode = false)
 
@@ -180,6 +193,9 @@ class PlaybackController(
         if (internal.value.phase == Phase.ENDED || internal.value.phase == Phase.FAILED) { retry(); return }
         val pos = maxOf(lastPositionMs, engine.snapshot.value.positionMs)
         subtitleApplied = false; audioApplied = false
+        // The other engine's track numbers mean nothing here.
+        handSubtitle = handSubtitle?.let { HandPick(it.id, it.name, stale = true) }
+        handAudio = handAudio?.let { HandPick(it.id, it.name, stale = true) }
         engine.open(src, if (req.isLive) 0 else pos)
         internal.update { it.copy(phase = Phase.STARTING, resumedFromMs = 0) }
     }
@@ -244,14 +260,24 @@ class PlaybackController(
         if (remembered == null && handSubtitle == null && handAudio == null) return
         if (s.state != EngineState.PLAYING) return
         val apply = TitleTracks.apply(s, remembered)
-        if (!subtitleApplied && s.subtitleTracks.isNotEmpty()) { subtitleApplied = true; (handSubtitle ?: apply.subtitle)?.let(engine::selectSubtitle) }
-        if (!audioApplied && s.audioTracks.isNotEmpty()) { audioApplied = true; (handAudio ?: apply.audio)?.let(engine::selectAudio) }
+        if (!subtitleApplied && s.subtitleTracks.isNotEmpty()) {
+            subtitleApplied = true
+            val id = handSubtitle?.on(s.subtitleTracks)
+            handSubtitle = id?.let { HandPick(it, handSubtitle?.name) }
+            (id ?: apply.subtitle)?.let(engine::selectSubtitle)
+        }
+        if (!audioApplied && s.audioTracks.isNotEmpty()) {
+            audioApplied = true
+            val id = handAudio?.on(s.audioTracks)?.takeIf { it >= 0 }
+            handAudio = id?.let { HandPick(it, handAudio?.name) }
+            (id ?: apply.audio)?.let(engine::selectAudio)
+        }
     }
 
     /** Subtitles picked in the player: selected, and remembered for the title (by language). */
     fun chooseSubtitle(trackId: Int) {
         engine.selectSubtitle(trackId)
-        handSubtitle = trackId
+        handSubtitle = HandPick(trackId, engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.name)
         val lang = if (trackId < 0) TrackChoice.OFF
         else engine.snapshot.value.subtitleTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(subtitle = lang)
@@ -260,7 +286,7 @@ class PlaybackController(
     /** Audio picked in the player: selected, and remembered for the title (by language). */
     fun chooseAudio(trackId: Int) {
         engine.selectAudio(trackId)
-        handAudio = trackId
+        handAudio = HandPick(trackId, engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.name)
         val lang = engine.snapshot.value.audioTracks.firstOrNull { it.id == trackId }?.let(TrackChoice::remember) ?: return
         remember(audio = lang)
     }

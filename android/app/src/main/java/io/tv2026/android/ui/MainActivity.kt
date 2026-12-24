@@ -1,5 +1,7 @@
 package io.tv2026.android.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
 import io.tv2026.android.ui.common.compactHeight
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.mutableIntStateOf
@@ -368,17 +370,22 @@ private fun AppRoot(openRequest: MutableState<String?>) {
             // bar took a fifth of it: two rows of the guide).
             Scaffold { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    NavigationRail {
-                        Spacer(Modifier.weight(1f))
-                        Tab.entries.forEach { tab ->
-                            NavigationRailItem(
-                                selected = isCurrent(tab),
-                                onClick = { if (tab == currentTab) enterCurrent++ else goTo(tab) },
-                                icon = { Icon(tab.icon, null) },
-                                label = { Text(tab.label, maxLines = 1, softWrap = false) },
-                            )
+                    // The Scaffold already keeps clear of the system bars (insets once, not twice);
+                    // six tabs don't fit every phone's height: the rail scrolls, centred when it fits.
+                    NavigationRail(windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) {
+                        Column(
+                            Modifier.fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Tab.entries.forEach { tab ->
+                                NavigationRailItem(
+                                    selected = isCurrent(tab),
+                                    onClick = { if (tab == currentTab) enterCurrent++ else goTo(tab) },
+                                    icon = { Icon(tab.icon, null) },
+                                    label = { Text(tab.label, maxLines = 1, softWrap = false) },
+                                )
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
                     }
                     host(Modifier.weight(1f).fillMaxHeight())
                 }

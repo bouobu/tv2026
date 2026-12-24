@@ -270,4 +270,26 @@ class PlaybackControllerTest {
         engine.emit { tracks(it).copy(subtitleTracks = tracks(it).subtitleTracks + Track(9, "Piste 3")) }; runCurrent()
         assertEquals(listOf("sub 9", "sub 9"), engine.selected)
     }
+
+    @Test
+    fun engineSwitch_handPickFoundAgainByName_notByItsOldNumber() = runTest {
+        // VLC numbers tracks by stream id (4, 7, 9), ExoPlayer 0, 1, 2: a number kept across the
+        // switch would pick another track, or none.
+        val titles = MemTitles(null)
+        val c = PlaybackController(engine, locks, progress, resolveUrl = { "http://p/x" }, scope = backgroundScope, titles = titles)
+        c.open(movie); runCurrent()
+        engine.emit { tracks(it).copy(subtitleTracks = tracks(it).subtitleTracks + Track(9, "Piste 3")) }; runCurrent()
+        c.chooseSubtitle(9); runCurrent()
+        engine.selected.clear()
+        c.reload(); runCurrent()
+        engine.emit { it.copy(state = EngineState.PLAYING, subtitleTracks = listOf(Track(0, "English", "eng"), Track(1, "Français", "fre"), Track(2, "Piste 3"))) }; runCurrent()
+        assertEquals(listOf("sub 2"), engine.selected)
+
+        // "Désactivés" stays off on the other engine too.
+        c.chooseSubtitle(-1); runCurrent()
+        engine.selected.clear()
+        c.reload(); runCurrent()
+        engine.emit { it.copy(state = EngineState.PLAYING, subtitleTracks = listOf(Track(4, "English", "eng"))) }; runCurrent()
+        assertEquals(listOf("sub -1"), engine.selected)
+    }
 }
