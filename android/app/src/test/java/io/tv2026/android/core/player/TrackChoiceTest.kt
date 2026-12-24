@@ -57,4 +57,25 @@ class TrackChoiceTest {
         // Two-letter words stay ignored ("de", "it" are also ordinary words).
         assertNull(TrackChoice.langOf(Track(4, "Piste de 1")))
     }
+
+    @Test fun pick_forcedAndFull_neverStandInForEachOther() {
+        // "Forced" French picked over French audio: an episode with full French only gets none,
+        // not full subtitles over French speech.
+        val forced = TrackChoice.remember(Track(5, "Français · forcés", "fre"))
+        assertEquals(-1, TrackChoice.pick(listOf(Track(1, "English", "eng"), Track(2, "Français", "fre")), forced))
+        val full = TrackChoice.remember(Track(6, "Français", "fre"))
+        assertEquals(-1, TrackChoice.pick(listOf(Track(2, "Français · forcés", "fre")), full))
+        // A choice kept as a bare language (its name unknown) takes what there is, full first.
+        assertEquals(2, TrackChoice.pick(listOf(Track(2, "Français · forcés", "fre")), "fr"))
+        assertEquals(3, TrackChoice.pick(listOf(Track(2, "Français · forcés", "fre"), Track(3, "Français", "fre")), "fr"))
+    }
+
+    @Test fun pick_variantCountsMoreThanCodecAndChannels() {
+        val want = TrackChoice.remember(Track(1, "Français VFF · E-AC3 5.1", "fre"))
+        val t = listOf(Track(7, "Français VFQ · E-AC3 5.1", "fre"), Track(8, "Français VFF · AAC 2.0", "fre"))
+        assertEquals(8, TrackChoice.pick(t, want))
+        // Same variant on both: the codec then decides.
+        val two = listOf(Track(4, "Français VFF · AAC 2.0", "fre"), Track(5, "Français VFF · E-AC3 5.1", "fre"))
+        assertEquals(5, TrackChoice.pick(two, want))
+    }
 }

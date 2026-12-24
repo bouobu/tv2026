@@ -66,9 +66,11 @@ object TrackChoice {
 
     /**
      * Track to select for [choice] ("fr", or "fr|Français VFF · 5.1" from [remember]): its id, -1
-     * for off (or language absent), null = never chosen. Among the language's tracks: the same
-     * name, else the same kind (forced or full: a full pick never lands on "forced"), else the
-     * name sharing most words (VFF / VFQ…), first one on a tie.
+     * for off (or language absent), null = never chosen. Among the language's tracks of the same
+     * kind (forced or full never stand in for each other: full subtitles over French speech, or
+     * "forced" ones for someone who reads them all, are worse than none): the same name, else the
+     * same variant (VFF / VFQ…), else the name sharing most words, first one on a tie. A bare
+     * language (name unknown) takes what there is, full first.
      */
     fun pick(tracks: List<Track>, choice: String?): Int? {
         if (choice == null) return null
@@ -78,11 +80,26 @@ object TrackChoice {
         val same = tracks.filter { langOf(it) == lang }
         if (same.isEmpty()) return -1
         val wantForced = name.isNotEmpty() && forced(name)
+        val kind = if (name.isEmpty()) same else same.filter { forced(it.name) == wantForced }
+        if (kind.isEmpty()) return -1
         val want = words(name)
-        return same.maxBy { t ->
-            (if (name.isNotEmpty() && t.name == name) 1000 else 0) +
-                (if (forced(t.name) == wantForced) 100 else 0) +
-                words(t.name).intersect(want).size
+        return kind.maxBy { t ->
+            val shared = words(t.name).intersect(want)
+            val technical = shared.count(::technical)
+            (if (name.isNotEmpty() && t.name == name) 10_000 else 0) +
+                (if (forced(t.name) == wantForced) 1_000 else 0) +
+                100 * shared.count { it in VARIANTS } +
+                10 * (shared.size - technical) +
+                // Codec and channels only settle a tie between otherwise equal names.
+                minOf(technical, 9)
         }.id
     }
+
+    /** Which dub or version a track is: what tells two tracks of one language apart. */
+    private val VARIANTS = setOf("vff", "vfq", "vfi", "vf", "vf2", "vo", "vof", "ad", "sdh", "cc")
+    private val CODECS = setOf(
+        "aac", "ac3", "eac3", "e", "ac", "dts", "hd", "ma", "truehd", "atmos", "opus", "mp3", "mp2", "flac", "pcm", "vorbis",
+        "stereo", "mono", "surround", "ch", "srt", "ass", "ssa", "pgs", "vobsub", "dvb", "subrip", "webvtt",
+    )
+    private fun technical(word: String) = word in CODECS || word.any { it.isDigit() } && word !in VARIANTS
 }

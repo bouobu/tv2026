@@ -60,4 +60,31 @@ class ZapperTest {
         z.step(+1); advanceTimeBy(301); runCurrent()
         assertEquals(listOf(2L), opened)
     }
+
+    @Test fun somethingElseOpened_aZapStillWaitingIsDropped() = runTest {
+        // A film sent from the phone ("Sur la TV") just after a press: the channel zapped to
+        // must not open over it 300 ms later.
+        val z = zapper()
+        z.step(+1); advanceTimeBy(100)
+        z.stop()
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(emptyList<Long>(), opened)
+        assertEquals(null, z.target.value)
+
+        z.step(+1); advanceTimeBy(1_000); runCurrent()
+        assertEquals("no ring any more: nothing to zap to", emptyList<Long>(), opened)
+    }
+
+    @Test fun anotherChannelOpenedFromOutside_startsAfresh() = runTest {
+        val z = zapper()
+        z.step(+1); advanceTimeBy(401); runCurrent()
+        assertEquals(true, z.hasPrevious.value)
+        z.step(+1); advanceTimeBy(100)
+        z.start(ChannelRing(listOf(7L, 8L)), current = 7)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals("the zap under way is dropped", listOf(2L), opened)
+        assertEquals("the previous channel belonged to the other list", false, z.hasPrevious.value)
+        z.previous(); advanceTimeBy(1_000); runCurrent()
+        assertEquals(listOf(2L), opened)
+    }
 }

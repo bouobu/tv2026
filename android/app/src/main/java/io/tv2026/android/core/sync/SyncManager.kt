@@ -57,6 +57,7 @@ class SyncManager(
     private val tmdbKey: TmdbKeyStore,
     private val updater: () -> CatalogUpdater,
     private val myList: () -> io.tv2026.android.core.data.MyList,
+    private val titleChoices: () -> io.tv2026.android.core.data.TitleChoices,
     /** A Wi-Fi or Ethernet network is up: sync never runs over mobile data. */
     private val localNetwork: StateFlow<Boolean>,
 ) {
@@ -99,8 +100,9 @@ class SyncManager(
             io.tv2026.android.core.reminder.ReminderSource(database.reminderDao(), ids),
             TitleChoiceSource(
                 all = { database.titleChoiceDao().all() },
-                put = { database.titleChoiceDao().upsert(it) },
-                delete = { kind, id -> database.titleChoiceDao().delete(kind, id) },
+                // Through the repository: one change at a time with the player's own.
+                put = { titleChoices().synced(it) },
+                delete = { kind, id -> titleChoices().removed(kind, id) },
                 ids = ids,
             ),
             LiveFavSource(

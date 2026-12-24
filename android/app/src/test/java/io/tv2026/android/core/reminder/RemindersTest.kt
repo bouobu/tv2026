@@ -1,5 +1,6 @@
 package io.tv2026.android.core.reminder
 
+import kotlinx.coroutines.async
 import io.tv2026.android.core.data.ProviderIds
 import io.tv2026.android.core.sync.Identities
 import kotlinx.coroutines.flow.Flow
@@ -119,5 +120,26 @@ class RemindersTest {
         assertEquals(emptyList<ReminderEntity>(), tvDao.all())
         assertFalse("provider not here", tv.apply("other|9|$t", snap.values.single().value))
         assertFalse("bad key", tv.apply("acc|9", snap.values.single().value))
+    }
+
+    @Test fun doubleTap_setsThenRemoves() = runBlocking {
+        // A slow database: both taps used to read "not set" and set it.
+        val slow = object : ReminderDao by dao { override suspend fun all() = dao.all().also { kotlinx.coroutines.yield() } }
+        val r = Reminders(slow, alarms, now = { now }, fired = fired)
+        listOf(async { r.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h) }, async { r.toggle(5, "Solo TV", "Journal", t + h, t + 2 * h) }).forEach { it.await() }
+        assertEquals(emptyList<ReminderEntity>(), dao.all())
+    }
+
+    @Test fun sync_impossibleTimes_refused_longTextsCut() = runBlocking {
+        val tvDao = FakeReminderDao()
+        val tv = ReminderSource(tvDao, ids(0))
+        fun value(stop: Long, ch: String = "Solo TV") = """{"stop":$stop,"ch":"$ch","title":"Journal","at":50}"""
+        // A start that overflows once in milliseconds; an end before the start; a week-long programme.
+        assertTrue(runCatching { tv.apply("acc|9|${Long.MAX_VALUE / 2}", value(Long.MAX_VALUE)) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { tv.apply("acc|9|$t", value(t - 1)) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { tv.apply("acc|9|$t", value(t + 8 * 86_400)) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(emptyList<ReminderEntity>(), tvDao.all())
+        assertTrue(tv.apply("acc|9|$t", value(t + h, "x".repeat(5_000))))
+        assertEquals(200, tvDao.all().single().channelName.length)
     }
 }

@@ -15,6 +15,7 @@ class TitleChoicesTest {
         /** A slow database: reads let other work run before the write. */
         override suspend fun rows(kind: CatalogKind, ids: List<Long>) = ids.mapNotNull { rows[kind to it] }.also { yield(); delay(5) }
         override suspend fun upsert(row: TitleChoiceEntity) { rows[row.kind to row.copyId] = row }
+        override suspend fun delete(kind: CatalogKind, id: Long) { rows.remove(kind to id) }
     }
     private var t = 0L
     private val store = Store()
@@ -71,5 +72,29 @@ class TitleChoicesTest {
         val next = async { choices.played(S, 10, listOf(10)) }
         pick.await(); next.await()
         assertEquals("fr", choices.of(S, listOf(10))?.subtitle)
+    }
+
+    @Test fun pickHere_newest_evenIfAnotherCopyHoldsALaterDate() = runBlocking {
+        // Another device (clock ahead) chose on copy 10; this one is watching copy 11.
+        store.upsert(TitleChoiceEntity(S, 10, "fr", null, updatedAt = 5_000, subtitleAt = 5_000, audioAt = 0))
+        store.upsert(TitleChoiceEntity(S, 11, null, null, updatedAt = 6_000))
+        choices.setSubtitle(S, 11, "en", listOf(10, 11))
+        assertEquals("en", choices.of(S, listOf(10, 11))?.subtitle)
+    }
+
+    @Test fun fromAnotherDevice_duringAPick_bothKept() = runBlocking {
+        choices.played(S, 10, listOf(10))
+        val pick = async { choices.setSubtitle(S, 10, "fr", listOf(10)) }
+        val sync = async { choices.synced(TitleChoiceEntity(S, 10, null, "en", updatedAt = 1, subtitleAt = 0, audioAt = 1)) }
+        pick.await(); sync.await()
+        val c = choices.of(S, listOf(10))!!
+        assertEquals("fr", c.subtitle); assertEquals("en", c.audio)
+    }
+
+    @Test fun fromAnotherDevice_olderLanguage_doesNotReplaceANewerOne() = runBlocking {
+        store.upsert(TitleChoiceEntity(S, 10, "fr", "fr", updatedAt = 50, subtitleAt = 50, audioAt = 20))
+        choices.synced(TitleChoiceEntity(S, 10, "en", "en", updatedAt = 60, subtitleAt = 30, audioAt = 60))
+        val c = choices.of(S, listOf(10))!!
+        assertEquals("fr", c.subtitle); assertEquals("en", c.audio); assertEquals(60L, c.updatedAt)
     }
 }

@@ -162,6 +162,13 @@ class ExoPlayerEngine(context: Context) : PlayerEngine {
         failed = false
         readyOnce = false
         _snapshot.update { EngineSnapshot(state = EngineState.OPENING, scale = it.scale) }
+        // The last video's picks don't carry over (subtitles turned off there would stay off
+        // here): each video starts from the defaults, then gets its own choice.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .build()
         player.setMediaItem(MediaItem.fromUri(source.uri), startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true

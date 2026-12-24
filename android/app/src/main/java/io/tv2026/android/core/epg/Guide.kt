@@ -54,7 +54,14 @@ class GuideImporter(private val store: GuideStore, private val batch: Int = 2_00
     /** What an import did: programmes kept; ms reading + staging, ms swapping in. */
     data class Result(val kept: Int, val readMs: Long, val publishMs: Long, val stageMs: Long = 0)
 
-    suspend fun import(provider: Int, input: InputStream, channels: Set<String>, from: Long, to: Long): Result {
+    /**
+     * [commit] runs the final swap, or returns false without running it when the provider was
+     * removed meanwhile (its guide must not come back): nothing is then left staged.
+     */
+    suspend fun import(
+        provider: Int, input: InputStream, channels: Set<String>, from: Long, to: Long,
+        commit: suspend (suspend () -> Unit) -> Boolean = { it(); true },
+    ): Result {
         store.clearStaging(provider)
         val t0 = System.currentTimeMillis()
         var kept = 0
@@ -74,11 +81,15 @@ class GuideImporter(private val store: GuideStore, private val batch: Int = 2_00
             }
             if (rows.isNotEmpty()) flush(rows.toList())
         } catch (e: Throwable) {
-            store.clearStaging(provider)
+            // Also when cancelled (the app closing mid-import): nothing half-read is left staged.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { store.clearStaging(provider) }
             throw e
         }
         val t1 = System.currentTimeMillis()
-        store.publish(provider)
+        if (!commit { store.publish(provider) }) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { store.clearStaging(provider) }
+            kept = 0
+        }
         return Result(kept, t1 - t0 - stageMs, System.currentTimeMillis() - t1, stageMs)
     }
 }
@@ -177,6 +188,8 @@ class GuideRefresher(
     private val log: (String) -> Unit = {},
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
     private val allowed: () -> Boolean = { true },
+    /** Runs the write if the provider is still set up, under the catalogue's write lock. */
+    private val ifKept: suspend (Int, suspend () -> Unit) -> Boolean = { _, write -> write(); true },
 ) {
     private val lock = kotlinx.coroutines.sync.Mutex()
     private val _running = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -203,10 +216,11 @@ class GuideRefresher(
             val started = System.currentTimeMillis()
             runCatching {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    source(p).use { importer.import(p, it, ids, from, to) }
+                    source(p).use { importer.import(p, it, ids, from, to, commit = { write -> ifKept(p, write) }) }
                 }
             }.onSuccess { r ->
-                prefs.edit().putLong(key, now()).apply()
+                // Not for a provider removed meanwhile: its number may serve again.
+                if (p in providers()) prefs.edit().putLong(key, now()).apply()
                 log("guide p$p: ${r.kept} programmes in ${System.currentTimeMillis() - started} ms (download+read ${r.readMs} ms, stage ${r.stageMs} ms, swap ${r.publishMs} ms)")
             }.onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e

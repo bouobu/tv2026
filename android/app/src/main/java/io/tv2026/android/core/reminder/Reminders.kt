@@ -60,11 +60,11 @@ class Reminders(
     val all: Flow<List<ReminderEntity>> = dao.observe()
 
     /** Sets the reminder, or removes it if set; true when it is now set. */
-    suspend fun toggle(streamId: Long, channel: String, title: String, start: Long, stop: Long): Boolean {
+    suspend fun toggle(streamId: Long, channel: String, title: String, start: Long, stop: Long): Boolean = lock.withLock {
         val set = dao.all().any { it.streamId == streamId && it.start == start }
         if (set) dao.delete(streamId, start)
         else dao.upsert(ReminderEntity(streamId, start, stop, channel, title, now()))
-        return !set
+        !set
     }
 
     suspend fun remove(r: ReminderEntity) = dao.delete(r.streamId, r.start)
@@ -124,6 +124,13 @@ class ReminderSource(private val dao: ReminderDao, private val ids: Identities) 
     @kotlinx.serialization.Serializable
     internal data class Value(val stop: Long, val ch: String, val title: String, val at: Long)
 
+    private companion object {
+        /** Year 3000, in epoch seconds. */
+        const val MAX_TIME = 32_503_680_000L
+        const val MAX_LENGTH = 2 * 86_400L
+        const val MAX_TEXT = 200
+    }
+
     override suspend fun snapshot(): Map<String, SyncSource.Local> = buildMap {
         for (r in dao.all()) {
             val identity = ids.identity(ProviderIds.provider(r.streamId)) ?: continue
@@ -142,7 +149,10 @@ class ReminderSource(private val dao: ReminderDao, private val ids: Identities) 
         val id = ids.idOf(parts[0])?.let { ProviderIds.global(it, remote) } ?: return false
         if (value == null) { dao.delete(id, start); return true }
         val v = io.tv2026.android.core.sync.SyncJson.decodeFromString(Value.serializer(), value)
-        dao.upsert(ReminderEntity(id, start, v.stop, v.ch, v.title, v.at))
+        // From the network: times an alarm can be set for (no overflow once in milliseconds),
+        // texts of a size a notification can show. Anything else is unreadable, not waiting.
+        require(start in 1..MAX_TIME && v.stop > start && v.stop - start <= MAX_LENGTH) { "reminder times" }
+        dao.upsert(ReminderEntity(id, start, v.stop, v.ch.take(MAX_TEXT), v.title.take(MAX_TEXT), v.at.coerceIn(0, MAX_TIME * 1000)))
         return true
     }
 }

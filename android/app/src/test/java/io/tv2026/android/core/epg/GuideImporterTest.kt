@@ -68,4 +68,17 @@ class GuideImporterTest {
         assertEquals(true, Guide.stale(lastAt = now - 21 * 3600, now = now))
         assertEquals("clock moved back", true, Guide.stale(lastAt = now + 3600, now = now))
     }
+
+    @Test fun providerRemovedMeanwhile_nothingPublished_nothingLeftStaged() = runBlocking {
+        // The provider was removed while its guide was downloading: writing it now would bring
+        // back a guide for a provider that is gone.
+        val store = FakeGuideStore()
+        val input = xml(prog("a", "20261221000000", "20261221010000", "in"))
+        GuideImporter(store).import(
+            provider = 2, input = input, channels = setOf("a"), from = 1_797_811_200L, to = 1_797_811_200L + 86_400,
+            commit = { false },
+        )
+        assertEquals(emptyMap<Int, List<EpgProgrammeEntity>>(), store.published)
+        assertEquals(emptyList<EpgProgrammeEntity>(), store.staging)
+    }
 }

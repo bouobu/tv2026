@@ -282,6 +282,24 @@ class SyncTest {
         tv.retryPending()
         assertEquals(listOf(row.copy(copyId = io.tv2026.android.core.data.ProviderIds.global(1, 712))), got)
     }
+
+    @Test fun unreadableRecord_ignored_notKeptWaiting() = runBlocking {
+        val tvIds = object : Identities {
+            override fun identity(provider: Int) = if (provider == 1) "acc" else null
+            override fun idOf(identity: String) = if (identity == "acc") 1 else null
+        }
+        val got = mutableListOf<io.tv2026.android.core.data.TitleChoiceEntity>()
+        var clock = 1000L
+        val box = object : SyncEngine.ValueBox { override fun seal(plain: String) = plain; override fun open(sealed: String) = sealed }
+        val dao = FakeSyncDao()
+        val tv = SyncEngine(dao, listOf(TitleChoiceSource({ got.toList() }, { got += it }, { _, _ -> }, tvIds)), { "tv" }, { clock++ }, box)
+        tv.merge(listOf(SyncRecord(SyncTypes.TITLE_CHOICE, "S|acc|712", "{\"sub\":", 50, "phone")))
+        assertTrue(got.isEmpty())
+        assertEquals("nothing kept to retry for ever", emptyList<SyncRecordEntity>(), dao.rows.values.toList())
+        // A readable one for the same key still goes in afterwards.
+        tv.merge(listOf(SyncRecord(SyncTypes.TITLE_CHOICE, "S|acc|712", "{\"sub\":\"fr\",\"at\":60}", 60, "phone")))
+        assertEquals(listOf("fr"), got.map { it.subtitle })
+    }
 }
 
 private class FakeProgressDao(val written: MutableList<ProgressEntity>) : io.tv2026.android.core.db.ProgressDao() {

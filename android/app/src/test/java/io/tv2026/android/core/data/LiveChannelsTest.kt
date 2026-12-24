@@ -1,5 +1,6 @@
 package io.tv2026.android.core.data
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -65,5 +66,13 @@ class LiveChannelsTest {
         assertEquals(LiveSpecial.FAVORITES, LiveList.startOn(listOf(ProviderIds.global(1, 5)), provider = 1))
         assertEquals("none for this provider: Tout", null, LiveList.startOn(listOf(ProviderIds.global(2, 5)), provider = 1))
         assertEquals(null, LiveList.startOn(emptyList(), provider = 0))
+    }
+
+    @Test fun twoAddedAtOnce_eachItsOwnPlace() = runBlocking {
+        // A slow database: both used to read "nothing yet" and take place 0.
+        val slow = object : LiveDao by dao { override suspend fun favorites() = dao.favorites().also { kotlinx.coroutines.yield() } }
+        val l = LiveChannels(slow, now = { clock++ })
+        listOf(async { l.toggleFavorite(p0(1)) }, async { l.toggleFavorite(p0(2)) }).forEach { it.await() }
+        assertEquals(listOf(0, 1), dao.favorites().map { it.position })
     }
 }

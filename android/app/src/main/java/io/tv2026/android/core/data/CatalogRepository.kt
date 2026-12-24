@@ -63,6 +63,11 @@ class CatalogRepository(
         if (providerStore.credentials(p) != null) write()
     }
 
+    /** The same for a provider's other data (its guide): false when it was removed meanwhile. */
+    suspend fun writeIfKept(p: Int, write: suspend () -> Unit): Boolean = writes.withLock {
+        (providerStore.credentials(p) != null).also { if (it) write() }
+    }
+
     private val _providers = MutableStateFlow(providerStore.list())
     val providers: StateFlow<List<ProviderInfo>> = _providers.asStateFlow()
 
@@ -111,6 +116,8 @@ class CatalogRepository(
             writes.withLock { dao.deleteProvider(id) }
             regroup(force = true)
         }
+        // Again once its rows are gone: what follows the providers reads the catalogue as it is now.
+        changed()
     }
 
     /** Equally good copies of a title: this provider's is preferred. */

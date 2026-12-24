@@ -26,8 +26,11 @@ object Xmltv {
     fun parseTime(value: String?): Long? {
         val m = TIME.find(value ?: return null) ?: return null
         val g = m.groupValues
-        val utc = java.time.LocalDateTime.of(g[1].toInt(), g[2].toInt(), g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].toInt())
-            .toEpochSecond(java.time.ZoneOffset.UTC)
+        // An impossible date (30 February, hour 25: panels send some) is no date, not a failure.
+        val utc = runCatching {
+            java.time.LocalDateTime.of(g[1].toInt(), g[2].toInt(), g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].toInt())
+                .toEpochSecond(java.time.ZoneOffset.UTC)
+        }.getOrNull() ?: return null
         val offset = if (g[7].isEmpty()) 0 else (if (g[7] == "-") -1 else 1) * (g[8].toInt() * 3600 + g[9].toInt() * 60)
         return utc - offset
     }
@@ -40,18 +43,20 @@ object Xmltv {
             val e = m.groupValues[1]
             if (e.startsWith("#")) {
                 val code = if (e[1] == 'x' || e[1] == 'X') e.substring(2).toIntOrNull(16) else e.substring(1).toIntOrNull()
-                code?.let { String(Character.toChars(it)) } ?: m.value
+                code?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: m.value
             } else NAMED[e] ?: m.value
         }.trim()
     }
 
     /** The programmes of [input], lazily; ones without a channel, title or valid times are skipped. */
-    fun parse(input: InputStream): Sequence<XmltvProgramme> = sequence {
+    fun parse(input: InputStream, maxBytes: Long = MAX_BYTES, maxElementChars: Int = MAX_ELEMENT): Sequence<XmltvProgramme> = sequence {
         val buffered = BufferedInputStream(input, 64 * 1024)
         buffered.mark(2)
         val gzip = buffered.read() == 0x1f && buffered.read() == 0x8b
         buffered.reset()
-        val reader = InputStreamReader(if (gzip) GZIPInputStream(buffered, 64 * 1024) else buffered, Charsets.UTF_8)
+        // Capped once unpacked: a small gzip can unpack to anything.
+        val plain = Capped(if (gzip) GZIPInputStream(buffered, 64 * 1024) else buffered, maxBytes)
+        val reader = InputStreamReader(plain, Charsets.UTF_8)
         val chunk = CharArray(64 * 1024)
         val buf = StringBuilder()
         while (true) {
@@ -67,7 +72,7 @@ object Xmltv {
                     break
                 }
                 val tagEnd = buf.indexOf(">", open)
-                if (tagEnd < 0) { pos = open; break }
+                if (tagEnd < 0) { pos = if (buf.length - open > maxElementChars) buf.length - OPEN.length else open; break }
                 val tag = buf.substring(open, tagEnd + 1)
                 if (tag.endsWith("/>")) {
                     element(tag, "")?.let { yield(it) }
@@ -79,12 +84,29 @@ object Xmltv {
                 // don't hold the rest of the file waiting for its end).
                 val next = findOpen(buf, tagEnd + 1)
                 if (next >= 0 && (close < 0 || next < close)) { pos = next; continue }
-                if (close < 0) { pos = open; break }
+                // Its end is too far (never closed, at the end of the file): dropped, not held.
+                if (close < 0) { pos = if (buf.length - open > maxElementChars) buf.length - OPEN.length else open; break }
+                if (close - open > maxElementChars) { pos = close + CLOSE.length; continue }
                 element(tag, buf.substring(tagEnd + 1, close))?.let { yield(it) }
                 pos = close + CLOSE.length
             }
             buf.delete(0, pos)
         }
+    }
+
+    /** The real guides are 50–200 MB unpacked; one programme a few kB. */
+    private const val MAX_BYTES = 2L * 1024 * 1024 * 1024
+    private const val MAX_ELEMENT = 1_000_000
+
+    /** Fails once more than [max] bytes were read. */
+    private class Capped(input: InputStream, private val max: Long) : java.io.FilterInputStream(input) {
+        private var read = 0L
+        private fun count(n: Int): Int {
+            if (n > 0) { read += n; if (read > max) throw java.io.IOException("Guide trop volumineux") }
+            return n
+        }
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = count(super.read(b, off, len))
     }
 
     /** "<programme" followed by a space, '>' or '/' (not "<programmes"). */

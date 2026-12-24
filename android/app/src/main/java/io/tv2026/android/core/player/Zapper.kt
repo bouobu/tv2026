@@ -33,10 +33,26 @@ class Zapper(private val scope: CoroutineScope, private val open: (Long) -> Unit
     private var before: Long? = null
     private var pending: Job? = null
 
+    /** [current] was opened from outside (a list, a reminder): zapping starts afresh around it. */
     fun start(ring: ChannelRing, current: Long) {
+        stop()
         this.ring = ring
         opened = current
         _target.value = current
+    }
+
+    /**
+     * Something else is opening (another channel, a film sent from the phone): a zap still
+     * waiting must not open over it, and the previous channel belonged to what is left.
+     */
+    fun stop() {
+        pending?.cancel()
+        pending = null
+        ring = ChannelRing(emptyList())
+        opened = null
+        before = null
+        _hasPrevious.value = false
+        _target.value = null
     }
 
     fun step(delta: Int) {

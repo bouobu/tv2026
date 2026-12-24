@@ -87,6 +87,8 @@ class NewEpisodes(
     private val progressDao: ProgressDao,
     private val seriesInfo: suspend (Long) -> SeriesInfo,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Among a series' copies: the one played last and when (the title's memory), if any. */
+    private val lastPlayed: suspend (List<Long>) -> Pair<Long, Long>? = { null },
 ) {
     /** Unwatched new episodes, by title (group key). Watching one removes it. */
     val unseen: Flow<Map<String, List<NewEpisode>>> = combine(dao.withNew(), dao.watchedEpisodes()) { rows, watched ->
@@ -94,30 +96,42 @@ class NewEpisodes(
         rows.mapNotNull { r -> decode(r.entries).filter { e -> e.ids.none { it in seen } }.takeIf { it.isNotEmpty() }?.let { r.groupKey to it } }.toMap()
     }
 
-    suspend fun check(recheck: Boolean = false) {
-        for (g in dao.followedGroups()) runCatching { checkGroup(g, recheck) }
+    /**
+     * True when every series could be checked in full; false when the provider didn't answer
+     * for some (offline): what is one-off ([recheck]) is then due again.
+     */
+    suspend fun check(recheck: Boolean = false): Boolean {
+        var complete = true
+        for (g in dao.followedGroups()) if (!runCatching { checkGroup(g, recheck) }.getOrDefault(false)) complete = false
+        return complete
     }
 
-    internal suspend fun checkGroup(group: String, recheck: Boolean = false) {
-        val copies = dao.copies(group).takeIf { it.isNotEmpty() } ?: return
+    /** False when a copy didn't answer (network). */
+    internal suspend fun checkGroup(group: String, recheck: Boolean = false): Boolean {
+        val copies = dao.copies(group).takeIf { it.isNotEmpty() } ?: return true
         val signature = copies.maxOf { it.lastModified ?: 0L }
         val row = dao.get(group)
         // [recheck]: once after the rule changed, for what it stored under the old one.
-        if (row != null && row.signature == signature && !recheck) return
+        if (row != null && row.signature == signature && !recheck) return true
         val ids = copies.map { it.seriesId }
         val progress = dao.progressIn(ids)
         // Only the languages being watched: an episode out only in another language's copy
         // (watching in French, out in English) isn't new for this household.
         // The language is the one of the copy watched last (a card the app put there, not
-        // started — 0 / 0 —, isn't watching); without any, the copies with episodes watched.
-        val watchedLast = progress.filter { it.positionMs > 0 || it.durationMs > 0 }.maxByOrNull { it.updatedAt }?.parentId
+        // started — 0 / 0 —, isn't watching), by its progress or by the title's memory,
+        // whichever is later: once an episode has ended only the memory tells (the card is
+        // then the next episode, not started). Without any, the copies with episodes watched.
+        val byProgress = progress.filter { it.positionMs > 0 || it.durationMs > 0 }.maxByOrNull { it.updatedAt }
+            ?.let { p -> p.parentId?.let { it to p.updatedAt } }
+        val byMemory = runCatching { lastPlayed(ids) }.getOrNull()?.takeIf { it.first in ids }
+        val watchedLast = listOfNotNull(byProgress, byMemory).maxByOrNull { it.second }?.first
         val followed = watchedLast?.let { setOf(it) } ?: dao.watchedSeriesIn(ids).toSet()
         val langs = copies.filter { it.seriesId in followed }.map { Versions.langsOf(it.versionLabel) }.toSet()
         val inLanguage = if (langs.isEmpty()) copies
             else copies.filter { c -> Versions.langsOf(c.versionLabel).let { l -> l in langs || langs.any { it.intersect(l).isNotEmpty() } } }
         val currentIds = inLanguage.map { it.seriesId }.toHashSet()
         val infos = inLanguage.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
-        if (infos.isEmpty()) return
+        if (infos.isEmpty()) return false
         // A copy didn't answer (network): what is known of it is kept as it is, and the check
         // is done again next time (the signature isn't moved on).
         val partial = infos.size < inLanguage.size
@@ -128,7 +142,7 @@ class NewEpisodes(
         if (row == null) {
             // Where the series stands, from every copy: a partial view would flag old episodes later.
             if (!partial) dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
-            return
+            return !partial
         }
         // Rows from before the language filter (signature reset by MIGRATION_12_13): their
         // "latest" may come from another language's copy, which would hide this one's next
@@ -151,12 +165,12 @@ class NewEpisodes(
         val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
             .distinctBy { it.position }.sortedBy { it.position }
         dao.upsert(NewEpisodesEntity(group, if (partial) row.signature else signature, maxOf(latest, known), encode(entries), now()))
-        if (!partial && moveCardOutOfLanguage(progress, currentIds, all, lastSeen)) return
-        if (fresh.isEmpty()) return
+        if (!partial && moveCardOutOfLanguage(progress, currentIds, all, lastSeen)) return true
+        if (fresh.isEmpty()) return !partial
         // The series card ("Séries en cours") shows the first new episode, ready to play,
         // when it was finished or removed (one in progress stays as it is).
         val current = progress.maxByOrNull { it.updatedAt }
-        if (current != null && !current.finished) return
+        if (current != null && !current.finished) return !partial
         val (info, ep) = fresh.first()
         if (current != null) progressDao.delete(MediaKind.EPISODE, current.mediaId)
         progressDao.upsert(
@@ -165,6 +179,7 @@ class NewEpisodes(
                 ext = ep.containerExtension, subtitle = ep.label(), parentId = info.seriesId, image = info.cover,
             ),
         )
+        return !partial
     }
 
     /**

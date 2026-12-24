@@ -1,5 +1,6 @@
 package io.tv2026.android.core.data
 
+import kotlinx.coroutines.sync.withLock
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
@@ -73,20 +74,23 @@ interface LiveDao {
 class LiveChannels(private val dao: LiveDao, private val now: () -> Long = System::currentTimeMillis) {
     val favoriteIds: Flow<List<Long>> = dao.favoriteIds()
 
+    /** One change of the favourites at a time: each reads the list, then writes places in it. */
+    private val favLock = kotlinx.coroutines.sync.Mutex()
+
     /** Added at the end of its provider's favourites, or removed. */
-    suspend fun toggleFavorite(id: Long) {
+    suspend fun toggleFavorite(id: Long): Unit = favLock.withLock {
         val all = dao.favorites()
-        if (all.any { it.streamId == id }) { dao.deleteFavorite(id); return }
+        if (all.any { it.streamId == id }) { dao.deleteFavorite(id); return@withLock }
         val last = all.filter { ProviderIds.provider(it.streamId) == ProviderIds.provider(id) }.maxOfOrNull { it.position } ?: -1
         dao.upsertFavorites(listOf(LiveFavoriteEntity(id, last + 1, now())))
     }
 
     /** One place up ([delta] < 0) or down among its provider's favourites. */
-    suspend fun moveFavorite(id: Long, delta: Int) {
+    suspend fun moveFavorite(id: Long, delta: Int): Unit = favLock.withLock {
         val mine = dao.favorites().filter { ProviderIds.provider(it.streamId) == ProviderIds.provider(id) }
         val i = mine.indexOfFirst { it.streamId == id }
         val j = i + delta.coerceIn(-1, 1)
-        if (i < 0 || j !in mine.indices || j == i) return
+        if (i < 0 || j !in mine.indices || j == i) return@withLock
         // Positions renumbered in the list's order, then the two swapped: ties (two devices
         // adding at once) can't block a move.
         val order = mine.toMutableList().apply { add(j, removeAt(i)) }

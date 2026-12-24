@@ -1,5 +1,6 @@
 package io.tv2026.android.ui.player
 
+import kotlinx.coroutines.flow.collectLatest
 import io.tv2026.android.core.data.memory
 import io.tv2026.android.core.player.isBluetoothOutput
 import androidx.compose.runtime.getValue
@@ -84,14 +85,16 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
 
     init {
         viewModelScope.launch {
-            controller.state.map { it.request }.distinctUntilChanged().collect { req ->
+            // Latest only: a slow answer for the channel just left must not hold up, or land in,
+            // the banner of the one now playing.
+            controller.state.map { it.request }.distinctUntilChanged().collectLatest { req ->
                 if (req?.isLive == true) {
                     runCatching { container.liveChannels.recordWatched(req.id) }
                     onNow.value = null
                     onNow.value = runCatching { container.catalog.shortEpg(req.id).firstOrNull()?.title }.getOrNull()
                 }
                 nextEpisode.value = null
-                val seriesId = req?.parentId?.takeIf { req.kind == PlayKind.EPISODE } ?: return@collect
+                val seriesId = req?.parentId?.takeIf { req.kind == PlayKind.EPISODE } ?: return@collectLatest
                 nextEpisode.value = runCatching {
                     val info = container.catalog.seriesInfo(seriesId)
                     info.episodeAfter(req.id)?.let(info::playRequest)
@@ -132,6 +135,8 @@ class PlayerViewModel(private val container: AppContainer, context: Context) : V
 
     fun startZapping(req: PlayRequest, list: io.tv2026.android.core.data.LiveList?) {
         zapping.value = false
+        // At once, not after the lookups below: a zap waiting would open over [req].
+        zapper.stop()
         if (!req.isLive) return
         viewModelScope.launch {
             // Opened from elsewhere (a reminder, "Ce soir"): its favourites, else its provider.

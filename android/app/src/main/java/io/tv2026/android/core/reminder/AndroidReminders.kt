@@ -41,7 +41,10 @@ class AndroidAlarms(private val context: Context) : AlarmPort {
         val ms = at * 1000
         // A permission withdrawn between the check and the call: fall back to the window.
         if (exact && runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) }.isSuccess) return
-        am.setWindow(AlarmManager.RTC_WAKEUP, ms, (Reminders.WINDOW - Reminders.LEAD) * 1000, pi)
+        // Refused too (the system's limit on alarms per app): no alarm for this one, but the
+        // others and the caller go on; the next reconcile tries again.
+        runCatching { am.setWindow(AlarmManager.RTC_WAKEUP, ms, (Reminders.WINDOW - Reminders.LEAD) * 1000, pi) }
+            .onFailure { android.util.Log.w("Reminders", "alarm refused: ${it.javaClass.simpleName}") }
     }
 
     override fun cancel(key: String) {
@@ -59,6 +62,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val c = app.container
         val done = goAsync()
         c.appScope.launch {
+            // In the background, maybe at boot with the database not ready: a failure here must
+            // not take the process down.
             try {
                 if (intent.action == FIRE) {
                     val key = intent.getStringExtra(KEY) ?: return@launch
@@ -71,6 +76,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 } else {
                     c.reminders.reconcile()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Reminders", "receiver: ${e.javaClass.simpleName}")
             } finally {
                 done.finish()
             }

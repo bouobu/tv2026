@@ -74,4 +74,36 @@ class XmltvTest {
             """<programme start="20261221210000 +0000" stop="20261221220000 +0000" channel="a"><title>Journal</title></programme></tv>"""
         assertEquals(listOf("Journal"), parse(xml.byteInputStream()).map { it.title })
     }
+
+    private fun one(start: String, title: String) =
+        """<programme start="$start +0000" stop="20261221020000 +0000" channel="a"><title>$title</title></programme>"""
+
+    @Test fun impossibleDate_skipsThatProgrammeOnly() {
+        // Panels do send 30 February or hour 25: one bad line must not lose the whole guide.
+        assertNull(Xmltv.parseTime("20260230120000 +0000"))
+        assertNull(Xmltv.parseTime("20261221250000"))
+        val got = parse(("<tv>" + one("20260230120000", "bad") + one("20261221010000", "good") + "</tv>").byteInputStream())
+        assertEquals(listOf("good"), got.map { it.title })
+    }
+
+    @Test fun numericEntityOutOfRange_leftAsWritten() {
+        assertEquals("a &#99999999; b", Xmltv.decode("a &#99999999; b"))
+        assertEquals("é", Xmltv.decode("&#233;"))
+    }
+
+    @Test fun oversizedElement_dropped_notHeldInMemory() {
+        // A programme whose end is megabytes away (never closed, or a runaway description):
+        // dropped once past the limit instead of growing the buffer; the others are kept.
+        val huge = """<programme start="20261221010000 +0000" stop="20261221020000 +0000" channel="a"><title>huge</title><desc>""" +
+            "x".repeat(300_000) + "</desc></programme>"
+        val input = ("<tv>" + one("20261221010000", "good") + huge + one("20261221010000", "after") + "</tv>").byteInputStream()
+        assertEquals(listOf("good", "after"), Xmltv.parse(input, maxElementChars = 100_000).map { it.title }.toList())
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun unpackedSizeIsCapped() {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(("<tv>" + " ".repeat(2_000_000) + "</tv>").toByteArray()) }
+        Xmltv.parse(ByteArrayInputStream(out.toByteArray()), maxBytes = 100_000).toList()
+    }
 }

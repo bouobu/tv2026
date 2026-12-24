@@ -33,6 +33,7 @@ data class TitleChoiceEntity(
 interface TitleChoiceStore {
     suspend fun rows(kind: CatalogKind, ids: List<Long>): List<TitleChoiceEntity>
     suspend fun upsert(row: TitleChoiceEntity)
+    suspend fun delete(kind: CatalogKind, id: Long)
 }
 
 @Dao
@@ -47,7 +48,7 @@ abstract class TitleChoiceDao : TitleChoiceStore {
     abstract suspend fun all(): List<TitleChoiceEntity>
 
     @Query("DELETE FROM title_choices WHERE kind = :kind AND copy_id = :id")
-    abstract suspend fun delete(kind: CatalogKind, id: Long)
+    abstract override suspend fun delete(kind: CatalogKind, id: Long)
 }
 
 class TitleChoices(private val store: TitleChoiceStore, private val now: () -> Long = System::currentTimeMillis) {
@@ -74,16 +75,39 @@ class TitleChoices(private val store: TitleChoiceStore, private val now: () -> L
         store.upsert(cur.copy(updatedAt = stamp(rows)))
     }
 
-    suspend fun setSubtitle(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { row, t -> row.copy(subtitle = lang, subtitleAt = t) }
+    /** Chosen while watching [copyId], one of the title's [copies]. */
+    suspend fun setSubtitle(kind: CatalogKind, copyId: Long, lang: String, copies: List<Long> = emptyList()) =
+        update(kind, copyId, copies) { row, t -> row.copy(subtitle = lang, subtitleAt = t) }
 
-    suspend fun setAudio(kind: CatalogKind, copyId: Long, lang: String) = update(kind, copyId) { row, t -> row.copy(audio = lang, audioAt = t) }
+    suspend fun setAudio(kind: CatalogKind, copyId: Long, lang: String, copies: List<Long> = emptyList()) =
+        update(kind, copyId, copies) { row, t -> row.copy(audio = lang, audioAt = t) }
 
-    private suspend fun update(kind: CatalogKind, copyId: Long, change: (TitleChoiceEntity, Long) -> TitleChoiceEntity) = lock.withLock {
-        val rows = store.rows(kind, listOf(copyId))
-        val cur = rows.firstOrNull() ?: TitleChoiceEntity(kind, copyId, null, null, 0)
+    private suspend fun update(kind: CatalogKind, copyId: Long, copies: List<Long>, change: (TitleChoiceEntity, Long) -> TitleChoiceEntity) = lock.withLock {
+        val rows = store.rows(kind, (copies + copyId).distinct())
+        val cur = rows.firstOrNull { it.copyId == copyId } ?: TitleChoiceEntity(kind, copyId, null, null, 0)
         val t = stamp(rows)
         store.upsert(change(cur, t).copy(updatedAt = maxOf(cur.updatedAt, t)))
     }
+
+    /**
+     * A copy's record from another device. It waits for a change under way here, and each
+     * language goes to the newer of the two: a pick made here a moment ago isn't lost.
+     */
+    suspend fun synced(remote: TitleChoiceEntity) = lock.withLock {
+        val cur = store.rows(remote.kind, listOf(remote.copyId)).firstOrNull()
+        store.upsert(
+            if (cur == null) remote else remote.copy(
+                subtitle = if (cur.subtitleAt > remote.subtitleAt) cur.subtitle else remote.subtitle,
+                subtitleAt = maxOf(cur.subtitleAt, remote.subtitleAt),
+                audio = if (cur.audioAt > remote.audioAt) cur.audio else remote.audio,
+                audioAt = maxOf(cur.audioAt, remote.audioAt),
+                updatedAt = maxOf(cur.updatedAt, remote.updatedAt),
+            ),
+        )
+    }
+
+    /** Removed on another device. */
+    suspend fun removed(kind: CatalogKind, copyId: Long) = lock.withLock { store.delete(kind, copyId) }
 
     /**
      * Now, but after anything already held for the title: a choice made here is the newest even
@@ -107,7 +131,8 @@ fun TitleChoices.memory(copies: suspend (CatalogKind, Long) -> List<Long>): Titl
 
     override suspend fun chose(req: PlayRequest, subtitle: String?, audio: String?) {
         val (kind, id) = req.titleCopy() ?: return
-        subtitle?.let { setSubtitle(kind, id, it) }
-        audio?.let { setAudio(kind, id, it) }
+        val all = copies(kind, id)
+        subtitle?.let { setSubtitle(kind, id, it, all) }
+        audio?.let { setAudio(kind, id, it, all) }
     }
 }

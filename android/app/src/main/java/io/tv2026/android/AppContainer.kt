@@ -85,7 +85,10 @@ class AppContainer(context: Context) {
     /** Actors of a title and the titles of an actor (TMDB). */
     val cast = CastRepository(database.castDao(), database.catalogDao(), tmdbKey, tmdbClient)
     /** New episodes of the series being followed: checked after each update. */
-    val newEpisodes = io.tv2026.android.core.data.NewEpisodes(database.newEpisodesDao(), database.progressDao(), catalog::seriesInfo)
+    val newEpisodes = io.tv2026.android.core.data.NewEpisodes(
+        database.newEpisodesDao(), database.progressDao(), catalog::seriesInfo,
+        lastPlayed = { ids -> titleChoices.of(io.tv2026.android.core.db.CatalogKind.SERIES, ids)?.let { it.copyId to it.updatedAt } },
+    )
     init {
         // Unchanged series aren't asked again: only after an upgrade that reset them (see
         // MIGRATION_12_13) does this ask the provider, so new episodes are right at once.
@@ -95,7 +98,8 @@ class AppContainer(context: Context) {
             val meta = context.getSharedPreferences("new_episodes", Context.MODE_PRIVATE)
             // 3: also moves a card the old rule left on another language's copy.
             val recheck = meta.getInt("rule", 1) < 3
-            runCatching { newEpisodes.check(recheck) }.onSuccess { if (recheck) meta.edit().putInt("rule", 3).apply() }
+            // Only once every series answered: offline at this start, it is due again at the next.
+            runCatching { newEpisodes.check(recheck) }.onSuccess { complete -> if (recheck && complete) meta.edit().putInt("rule", 3).apply() }
         }
     }
     /** Direct's programme guide (XMLTV), per provider. */
@@ -121,6 +125,7 @@ class AppContainer(context: Context) {
         log = { Log.i("tv2026.guide", it) },
         // A guide can weigh 100 MB or more: on Wi-Fi only, unless the user allowed mobile data.
         allowed = { network.downloadsAllowed.value },
+        ifKept = catalog::writeIfKept,
     )
     val updater = CatalogUpdater(
         catalog, context.getSharedPreferences("catalog_meta", Context.MODE_PRIVATE), appScope,
@@ -137,7 +142,7 @@ class AppContainer(context: Context) {
     /** The household's devices kept in step (Réglages › Appareils de la maison). */
     val sync = io.tv2026.android.core.sync.SyncManager(
         context, appScope, database, io.tv2026.android.core.sync.SyncPrefs(context),
-        catalog, providerStore, settings, tmdbKey, updater = { updater }, myList = { myList },
+        catalog, providerStore, settings, tmdbKey, updater = { updater }, myList = { myList }, titleChoices = { titleChoices },
         localNetwork = network.local,
     )
 

@@ -86,6 +86,7 @@ class DownloadManager(
     @Volatile private var activeProvider: Int? = null
     /** A stop asked for before the transfer was running ([current] not set yet): applied when it starts. */
     @Volatile private var earlyStop: StopReason? = null
+    private val stopLock = Any()
 
     private class Running(val id: Long, val job: Job) {
         /** Why the transfer was stopped from outside (null → it failed on its own). */
@@ -322,9 +323,12 @@ class DownloadManager(
           }
         }
         val running = Running(row.id, job)
-        current = running
-        // Preempted (or stopped) between taking the lock and now: the signal isn't lost.
-        earlyStop?.let { running.stopReason = it; job.cancel() }
+        // Preempted (or stopped) between taking the lock and now: the signal isn't lost. Together
+        // with the stop's own check-then-set: one can't slip between the other's two steps.
+        synchronized(stopLock) {
+            current = running
+            earlyStop?.let { running.stopReason = it; job.cancel() }
+        }
         try {
             job.join()
         } finally {
@@ -388,9 +392,11 @@ class DownloadManager(
     /** Stops the transfer; with [provider], only if it is that provider's (a late signal from another is ignored). */
     private fun stopCurrent(reason: StopReason, provider: Int? = null) {
         if (provider != null && activeProvider != provider) return
-        val c = current
-        if (c != null) { c.stopReason = reason; c.job.cancel() }
-        else if (activeProvider != null) earlyStop = reason
+        synchronized(stopLock) {
+            val c = current
+            if (c != null) { c.stopReason = reason; c.job.cancel() }
+            else if (activeProvider != null) earlyStop = reason
+        }
     }
 
     private val held = MutableStateFlow(false)

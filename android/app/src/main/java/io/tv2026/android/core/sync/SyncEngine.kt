@@ -94,8 +94,10 @@ class SyncEngine(
             val source = byType[r.type] ?: continue
             val held = dao.get(r.type, r.key)
             if (held != null && !r.newerThan(held.record())) continue
-            val ok = runCatching { source.apply(r.key, r.value) }.getOrDefault(false)
-            put(r, pending = !ok)
+            val applied = runCatching { source.apply(r.key, r.value) }
+            // Unreadable (cut JSON, impossible values): never applicable, so not kept waiting.
+            if (applied.exceptionOrNull() is IllegalArgumentException) continue
+            put(r, pending = !applied.getOrDefault(false))
             changed = true
             if (r.type == SyncTypes.PROVIDER) providers = true
         }

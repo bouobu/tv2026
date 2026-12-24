@@ -44,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -83,7 +82,19 @@ private const val HOUR = 3_600L
 private const val SPAN = 2 * HOUR
 private const val RANGE = 6 * HOUR
 
-private val clock: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
+/**
+ * The time format, kept between calls (building one per programme cell showed while
+ * scrolling) but not for long: the language, time zone or 12/24 h setting may change.
+ * Used from the UI thread only.
+ */
+private var clockFormat: DateFormat? = null
+private var clockBuilt = 0L
+private val clock: DateFormat
+    get() {
+        val t = android.os.SystemClock.elapsedRealtime()
+        clockFormat?.takeIf { t - clockBuilt < 30_000 }?.let { return it }
+        return DateFormat.getTimeInstance(DateFormat.SHORT).also { clockFormat = it; clockBuilt = t }
+    }
 /** A channel played live (here, or on the TV with "Sur la TV"). */
 internal fun livePlayRequest(ch: LiveStreamEntity) = io.tv2026.android.core.player.PlayRequest(
     io.tv2026.android.core.player.PlayKind.LIVE, ch.streamId, "ts", ch.name, ch.number?.let { "Chaîne $it" }, image = ch.icon,
@@ -118,7 +129,10 @@ fun GuideGrid(
     // Each composed row loads RANGE either side of the window; moving the window reloads.
     val rangeFrom = maxOf(Math.floorDiv(pos.origin, RANGE) * RANGE - RANGE, limitFrom)
     val rangeTo = minOf(Math.floorDiv(pos.origin, RANGE) * RANGE + 3 * RANGE, limitTo)
-    val loaded = remember { mutableStateMapOf<Long, List<GuideLayout.Slot>>() }
+    // One state per row, in a plain map: a row that finishes loading redraws itself only (an
+    // observable map shared by the rows redrew them all, and the whole grid on TV).
+    val loaded = remember { HashMap<Long, androidx.compose.runtime.MutableState<List<GuideLayout.Slot>?>>() }
+    fun rowState(id: Long) = loaded.getOrPut(id) { mutableStateOf(null) }
     val list = rememberLazyListState()
     val tv = io.tv2026.android.ui.common.LocalTvMode.current
     val channelWidth = if (tv) 200.dp else 120.dp
@@ -135,7 +149,7 @@ fun GuideGrid(
         else if (row > fullyLast) list.scrollToItem((row - (fullyLast - first)).coerceAtLeast(0))
     }
 
-    fun slots() = channels.getOrNull(row)?.let { loaded[it.streamId] }
+    fun slots() = channels.getOrNull(row)?.let { rowState(it.streamId).value }
     // Phone: a swipe sideways moves the hours (the remote does it on TV).
     var gridWidth by remember { mutableIntStateOf(0) }
     val swipe = if (tv) Modifier else Modifier.pointerInput(channels) {
@@ -207,12 +221,14 @@ fun GuideGrid(
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridWidth = it.width }.then(swipe)) {
             LazyColumn(Modifier.fillMaxSize(), state = list, userScrollEnabled = !tv) {
                 itemsIndexed(channels, key = { _, ch -> ch.streamId }) { i, ch ->
+                    val slots = remember(ch.streamId) { rowState(ch.streamId) }
                     LaunchedEffect(ch.streamId, rangeFrom, rangeTo) {
-                        loaded[ch.streamId] = GuideLayout.fillGaps(reader.row(ch, rangeFrom, rangeTo), rangeFrom, rangeTo)
+                        slots.value = GuideLayout.fillGaps(reader.row(ch, rangeFrom, rangeTo), rangeFrom, rangeTo)
                     }
-                    androidx.compose.runtime.DisposableEffect(ch.streamId) { onDispose { loaded.remove(ch.streamId) } }
+                    // Scrolled away: its programmes are let go (the small holder stays).
+                    androidx.compose.runtime.DisposableEffect(ch.streamId) { onDispose { slots.value = null } }
                     GuideRow(
-                        ch, loaded[ch.streamId], pos, now, cursor = focused && i == row, reminded = reminded,
+                        ch, slots.value, pos, now, cursor = focused && i == row, reminded = reminded,
                         channelWidth = channelWidth, height = rowHeight,
                         onTap = if (tv) null else ({ slot -> row = i; pos = pos.copy(time = slot.start.coerceAtLeast(pos.origin)); onOpen(ch, slot) }),
                     )
@@ -355,6 +371,7 @@ private fun GuideDetail(ch: LiveStreamEntity?, slot: GuideLayout.Slot?, modifier
 }
 
 /** One programme: title, time, description and what can be done with it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ProgrammeSheet(
     ch: LiveStreamEntity,
@@ -380,7 +397,13 @@ fun ProgrammeSheet(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // "Fermer" and up to three actions, in one row that wraps on a narrow phone instead of
+            // running off the dialog (the dialog's own two slots overlap when one of them wraps).
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = onDismiss, modifier = Modifier.tvFocus(round, 1.05f)) { Text("Fermer") }
                 val watch = time == GuideLayout.Phase.NOW
                 val again = offer == io.tv2026.android.core.epg.Replay.Offer.REPLAY
                 val remind = time == GuideLayout.Phase.FUTURE && p != null && onRemind != null
@@ -407,7 +430,6 @@ fun ProgrammeSheet(
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.tvFocus(round, 1.05f)) { Text("Fermer") } },
         title = { Text(p?.title ?: ch.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
