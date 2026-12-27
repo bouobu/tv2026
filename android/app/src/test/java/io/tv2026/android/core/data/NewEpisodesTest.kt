@@ -238,6 +238,19 @@ class NewEpisodesTest {
         assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
     }
 
+    @Test fun copyWithoutEpisodesBesideOneThatHasThem_isAnAnswer_theTitleIsFollowed() = runBlocking {
+        // A title with an empty copy for good (a 4K entry never filled), followed from now.
+        twoCopies = true; empty += OTHER
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        assertEquals(true, newEpisodes.check())
+        assertEquals(10003, rows.value[GROUP]!!.latest)
+        // Its new episode brings it back, and the change is recorded (not asked at every check).
+        episodes = 4; lastModified = 2
+        assertEquals(true, newEpisodes.check())
+        assertEquals(704L, progress.value.values.single().mediaId)
+        assertEquals(2L, rows.value[GROUP]!!.signature)
+    }
+
     @Test fun checkThatBreaks_goesToTheBackOfTheLine_theOthersAreAsked() = runBlocking {
         extras = 2
         newEpisodes.check()

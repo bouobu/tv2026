@@ -180,14 +180,16 @@ class NewEpisodes(
         val infos = inLanguage.mapNotNull { copy ->
             // Not in a burst: these looks come on top of the catalogue's own download.
             if (withoutASign) pause()
-            // A followed series has episodes: an answer without any (a panel's passing error)
-            // is no answer. Taken as one, it would drop the new episodes already flagged, for good.
-            runCatching { seriesInfo(copy.seriesId) }.getOrNull()?.takeIf { it.episodesInOrder().isNotEmpty() }
+            runCatching { seriesInfo(copy.seriesId) }.getOrNull()
         }
-        if (infos.isEmpty()) {
+        // A followed series has episodes: answers without a single one between them (a panel's
+        // passing error) are no answer. Taken as one, they would drop the new episodes already
+        // flagged, for good. One copy without episodes beside another that has them is an
+        // answer: some titles have such an empty copy for good.
+        if (infos.none { it.episodesInOrder().isNotEmpty() }) {
             // The attempt is recorded: a series whose details the provider never gives would
             // otherwise stay first in line at every update and take the others' place.
-            if (withoutASign && row != null) dao.upsert(row.copy(checkedAt = now()))
+            if (withoutASign) row?.let { dao.upsert(it.copy(checkedAt = now())) }
             log("$group: no answer")
             return false
         }
