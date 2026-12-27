@@ -55,12 +55,43 @@ private val APK_NAME = Regex("""(?i).*android.*-(arm64-v8a|armeabi-v7a|x86_64|x8
 
 /**
  * The APK to install on a device whose CPU types are [abis], preferred first
- * (`Build.SUPPORTED_ABIS`): the first of them a release has, else the universal one.
+ * (`Build.SUPPORTED_ABIS`): the one for its first type, else the universal one.
  * A TV box running a 32-bit Android on a 64-bit chip lists only 32-bit types, so it gets the 32-bit APK.
+ * The types after the first may only be run through translation (an x86 Chromebook lists ARM
+ * ones too): the universal APK, which has the device's own code, comes before them.
  */
 fun pickApk(abis: List<String>, assets: List<ReleaseAsset>): ReleaseAsset? {
     val byAbi = assets.mapNotNull { a -> apkAbi(a.name)?.let { it.lowercase() to a } }.toMap()
-    return abis.firstNotNullOfOrNull { byAbi[it.lowercase()] } ?: byAbi["universal"]
+    return abis.firstOrNull()?.let { byAbi[it.lowercase()] }
+        ?: byAbi["universal"]
+        ?: abis.firstNotNullOfOrNull { byAbi[it.lowercase()] }
+}
+
+/**
+ * What Android's installer looks at in an APK. [signers]: SHA-256 of the signing certificates;
+ * null when the device couldn't read them.
+ */
+data class ApkIdentity(val packageName: String, val versionCode: Long, val signers: Set<String>?)
+
+/**
+ * Why a [downloaded] APK must not be handed to the installer over the [installed] app; null when it may.
+ *
+ * The published SHA-256 comes from the same release as the APK: it proves the download is whole,
+ * not that the file is this app. An APK of another package would be offered by Android as a new
+ * app beside this one, so the package name is required here. Another signing key or an older
+ * version Android refuses by itself, without saying why: here the reason is said, before the installer.
+ * Signers the device couldn't read are left to Android, which refuses another key in any case.
+ */
+fun apkRefusal(installed: ApkIdentity, downloaded: ApkIdentity?): String? = when {
+    downloaded == null -> "Le fichier téléchargé n'est pas une application Android lisible. Il a été supprimé."
+    downloaded.packageName != installed.packageName ->
+        "Le fichier téléchargé n'est pas Zapp mais une autre application (${downloaded.packageName}). Il a été supprimé."
+    downloaded.versionCode <= installed.versionCode ->
+        "Le fichier téléchargé n'est pas plus récent que la version installée. Il a été supprimé."
+    !installed.signers.isNullOrEmpty() && !downloaded.signers.isNullOrEmpty() && installed.signers != downloaded.signers ->
+        "Le fichier téléchargé n'est pas signé avec la même clé que cette app : Android refuserait de l'installer. " +
+            "Il a été supprimé. Signalez-le sur github.com/${UpdateChecker.REPO}."
+    else -> null
 }
 
 /** `sha256sum` output: file name → hash (lower case). Lines that aren't one are left out. */
@@ -81,6 +112,12 @@ data class AppUpdate(
     val page: String,
 )
 
+/** The published versions, as [AppUpdater] needs them ([UpdateChecker]; tests: a fake). */
+interface UpdateSource {
+    suspend fun find(current: String, abis: List<String>): AppUpdate?
+    suspend fun download(update: AppUpdate, dest: File, onProgress: (Long, Long) -> Unit)
+}
+
 /**
  * Looks for a later version of the app in the project's GitHub Releases and downloads its APK.
  *
@@ -95,13 +132,13 @@ class UpdateChecker(
     private val http: OkHttpClient = defaultHttp,
     /** Addresses a release may point to (tests: a local server). */
     private val trusted: (HttpUrl) -> Boolean = { it.isHttps && it.host == "github.com" },
-) {
+) : UpdateSource {
     /**
      * The latest published version later than [current] that has an APK for [abis] and its
      * checksum; null when the app is up to date. A release still being published (its APKs come
      * a few minutes after it) or one without APKs is passed over for the one before.
      */
-    suspend fun find(current: String, abis: List<String>): AppUpdate? = withContext(Dispatchers.IO) {
+    override suspend fun find(current: String, abis: List<String>): AppUpdate? = withContext(Dispatchers.IO) {
         val list = get(releasesUrl.toHttpUrl()) ?: throw UpdateException("GitHub a répondu HTTP 404.")
         val releases = runCatching { Json.parseToJsonElement(list).jsonArray }
             .getOrElse { throw UpdateException("Réponse de GitHub illisible.") }
@@ -134,7 +171,9 @@ class UpdateChecker(
      * Downloads [update]'s APK to [dest] and checks it against the published SHA-256.
      * [onProgress]: bytes received, total (0 when unknown). A file that doesn't match is deleted.
      */
-    suspend fun download(update: AppUpdate, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }) = withContext(Dispatchers.IO) {
+    suspend fun download(update: AppUpdate, dest: File) = download(update, dest) { _, _ -> }
+
+    override suspend fun download(update: AppUpdate, dest: File, onProgress: (Long, Long) -> Unit): Unit = withContext(Dispatchers.IO) {
         val url = update.apk.url.toHttpUrlOrNull()?.takeIf(trusted) ?: throw UpdateException("Adresse de téléchargement refusée.")
         dest.parentFile?.mkdirs()
         val part = File(dest.parentFile, dest.name + ".part")

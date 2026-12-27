@@ -8,7 +8,8 @@ plugins {
 
 // The published version ("0.40.0", the Git tag without its "v"): `-PappVersion=…`, given by
 // the release workflow. Without it this is a local build, older than every published version.
-val appVersion: String = (findProperty("appVersion") as String?)?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val publishedVersion: String? = (findProperty("appVersion") as String?)?.takeIf { it.isNotBlank() }
+val appVersion: String = publishedVersion ?: "0.1.0"
 val appVersionParts: List<Int> = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})""").matchEntire(appVersion)
     ?.groupValues?.drop(1)?.map(String::toInt)
     ?: throw GradleException("appVersion must be MAJOR.MINOR.PATCH (each under 1000), got '$appVersion'")
@@ -26,7 +27,11 @@ android {
         minSdk = 26
         targetSdk = 35
         // 0.40.0 → 40000: grows with every published version, which Android requires of an update.
-        versionCode = appVersionParts[0] * 1_000_000 + appVersionParts[1] * 1_000 + appVersionParts[2]
+        // A local build keeps the code it always had (1): Android refuses a lower code over a higher
+        // one, so a build of any branch still installs over a build of any other.
+        versionCode =
+            if (publishedVersion == null) 1
+            else appVersionParts[0] * 1_000_000 + appVersionParts[1] * 1_000 + appVersionParts[2]
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Signed with the publishing key: only then can a published APK install over this one.

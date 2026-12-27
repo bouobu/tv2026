@@ -241,8 +241,9 @@ jobs:
           mkdir apk
           for abi in arm64-v8a armeabi-v7a universal; do
             src="android/app/build/outputs/apk/release/app-$abi-release.apk"
-            # Un APK non signé ne doit jamais sortir.
-            "$apksigner" verify "$src"
+            # Un APK non signé, ou signé avec une autre clé que celle de publication
+            # (android/release-cert-sha256.txt), ne doit jamais sortir.
+            bash android/scripts/check-apk-signer.sh "$apksigner" android/release-cert-sha256.txt "$src"
             cp "$src" "apk/Zapp-Android-$version-$abi.apk"
           done
           # Noms attendus par l'app : core/update/AppUpdate.kt (apkAbi, SUMS_FILE).

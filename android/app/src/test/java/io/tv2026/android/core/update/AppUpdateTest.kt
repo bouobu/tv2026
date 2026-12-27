@@ -85,6 +85,13 @@ class AppUpdateTest {
         assertNull(pickApk(listOf("x86_64"), apks.filter { "universal" !in it.name }))
     }
 
+    @Test fun apk_x86DeviceThatAlsoRunsArmCode_getsUniversal_notTheArmOne() {
+        assertEquals("u/universal", pickApk(listOf("x86_64", "x86", "arm64-v8a", "armeabi-v7a"), apks)!!.url)
+        // Without a universal APK, one it can run is better than none.
+        assertEquals("u/arm64-v8a", pickApk(listOf("x86_64", "arm64-v8a"), apks.filter { "universal" !in it.name })!!.url)
+        assertNull(pickApk(emptyList(), apks.filter { "universal" !in it.name }))
+    }
+
     @Test fun apk_otherFilesOfARelease_areNotApks() {
         assertNull(apkAbi("TV2026-Setup-0.40.0-x64.exe"))
         assertNull(apkAbi("tv2026_0.40.0_amd64.deb"))

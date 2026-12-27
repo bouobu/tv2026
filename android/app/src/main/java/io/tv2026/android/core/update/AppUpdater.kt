@@ -1,13 +1,9 @@
 package io.tv2026.android.core.update
 
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import androidx.core.content.FileProvider
-import io.tv2026.android.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,32 +24,46 @@ sealed interface UpdateState {
     data class Failed(val message: String, val update: AppUpdate? = null) : UpdateState
 }
 
+/** What the updater remembers between launches. */
+interface UpdateMemory {
+    /** When the published versions were last read (ms); 0: never. */
+    var lastCheck: Long
+    /** The version the user was last told about. */
+    var toldVersion: String?
+}
+
 /**
  * The app's own updates (Réglages › Mises à jour): looks at the published versions, downloads
  * the APK for this device and hands it to Android's installer, which always asks the user.
+ *
+ * Nothing of Android here, so that its rules are tested off a device: [androidAppUpdater] gives
+ * it the device's side.
  */
 class AppUpdater(
-    private val context: Context,
     private val scope: CoroutineScope,
-    private val checker: UpdateChecker = UpdateChecker(),
-) {
-    private val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
-
+    /** Downloaded APKs, and nothing else: emptied of what is no longer of use. */
+    private val dir: File,
     /** The installed version ("0.40.0"). */
-    val currentVersion: String =
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
-
+    val currentVersion: String,
     /**
      * Signed with the publishing key. A test build (debug key) can't be replaced by a published
      * APK: Android refuses an update signed with another key, so it must be uninstalled first.
      */
-    val official: Boolean = BuildConfig.OFFICIAL
-
+    val official: Boolean,
+    /** The device's CPU types, preferred first. */
+    private val abis: List<String>,
+    private val memory: UpdateMemory,
+    private val source: UpdateSource = UpdateChecker(),
+    /** Why a downloaded APK must not be installed over this app ([apkRefusal]); null when it may. */
+    private val refusal: (File) -> String? = { null },
+    /** Opens Android's installer on an APK; false when none answered. */
+    private val open: (File) -> Boolean = { false },
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private var job: Job? = null
-    private val dir = File(context.cacheDir, DIR)
 
     init {
         // APKs of versions installed since, and unfinished downloads. A later version's APK is
@@ -73,7 +83,7 @@ class AppUpdater(
         _state.value = UpdateState.Checking
         job = scope.launch {
             _state.value = try {
-                found(checker.find(currentVersion, Build.SUPPORTED_ABIS.toList()))
+                found(source.find(currentVersion, abis))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -86,13 +96,16 @@ class AppUpdater(
      * Once a day at most, on its own and silent when nothing is new or the network is away.
      * Returns the version to tell the user about: a new one, the first time it is seen.
      */
-    suspend fun checkIfDue(now: Long = System.currentTimeMillis()): String? {
+    suspend fun checkIfDue(): String? {
         // Also while a version is on offer: a box that stays on the app for days learns of the next one.
-        fun quiet() = _state.value.let { it is UpdateState.Idle || it is UpdateState.UpToDate || it is UpdateState.Available }
+        // And over a failure: it doesn't hide the next version for as long as the app stays open.
+        fun quiet() = _state.value.let {
+            it is UpdateState.Idle || it is UpdateState.UpToDate || it is UpdateState.Available || it is UpdateState.Failed
+        }
         if (!quiet()) return null
-        if (now - prefs.getLong(K_LAST, 0) in 0 until DAY_MS) return null
+        if (now() - memory.lastCheck in 0 until DAY_MS) return null
         val update = try {
-            checker.find(currentVersion, Build.SUPPORTED_ABIS.toList())
+            source.find(currentVersion, abis)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -101,25 +114,32 @@ class AppUpdater(
         // The user checked or downloaded meanwhile: their result stands.
         if (!quiet()) return null
         _state.value = found(update)
-        if (update == null || prefs.getString(K_TOLD, null) == update.version) return null
-        prefs.edit().putString(K_TOLD, update.version).apply()
+        if (update == null || memory.toldVersion == update.version) return null
+        memory.toldVersion = update.version
         return update.version
     }
 
     private fun found(update: AppUpdate?): UpdateState {
-        prefs.edit().putLong(K_LAST, System.currentTimeMillis()).apply()
+        memory.lastCheck = now()
         return if (update == null) UpdateState.UpToDate else UpdateState.Available(update)
     }
 
     /** The download whose progress and result may be shown; null once cancelled. */
     @Volatile private var current: Any? = null
 
+    /** What was on screen when the download in progress was asked for. */
+    private var beforeDownload: UpdateState? = null
+
+    /** Downloads the version on offer; after a failure ("Réessayer"), the one published now. */
     fun download() {
-        val update = when (val s = _state.value) {
-            is UpdateState.Available -> s.update
-            is UpdateState.Failed -> s.update ?: return
+        val before = _state.value
+        val (update, again) = when (before) {
+            is UpdateState.Available -> before.update to false
+            is UpdateState.Failed -> (before.update ?: return) to true
             else -> return
         }
+        // Cancelled, a retry goes back to its failure: what it read before still has to be read again.
+        beforeDownload = before
         val mine = Any()
         current = mine
         // Only this download writes the state: one cancelled may still finish a block.
@@ -129,20 +149,36 @@ class AppUpdater(
         job = scope.launch {
             // A download just cancelled removes its files as it ends: not after this one made its own.
             previous?.join()
-            val file = File(dir, "$PREFIX${update.version}.apk")
-            var shown = 0L
+            var file: File? = null
             try {
                 dir.listFiles()?.forEach { it.delete() }
-                checker.download(update, file) { done, total ->
+                // A release published again since (the job run once more) has other files and
+                // other checksums: what was read before the failure would fail for ever.
+                val target = if (again) source.find(currentVersion, abis) else update
+                if (target == null) {
+                    show(UpdateState.Failed(GONE))
+                    return@launch
+                }
+                val apk = File(dir, "$PREFIX${target.version}.apk").also { file = it }
+                var shown = 0L
+                source.download(target, apk) { done, total ->
                     // A state per 1 % or so, not per 64 KB block.
                     if (done - shown >= (total / 100).coerceAtLeast(256 * 1024) || done == total) {
                         shown = done
-                        show(UpdateState.Downloading(update, done, total))
+                        show(UpdateState.Downloading(target, done, total))
                     }
                 }
-                show(UpdateState.Ready(update, file))
+                coroutineContext.ensureActive()
+                val why = refusal(apk)
+                if (why != null) {
+                    // Not offered again as it is: the same file would come back.
+                    apk.delete()
+                    show(UpdateState.Failed(why))
+                } else {
+                    show(UpdateState.Ready(target, apk))
+                }
             } catch (e: CancellationException) {
-                file.delete()
+                file?.delete()
                 throw e
             } catch (e: Exception) {
                 show(UpdateState.Failed((e as? UpdateException)?.message ?: "Téléchargement impossible.", update))
@@ -154,7 +190,7 @@ class AppUpdater(
         val s = _state.value as? UpdateState.Downloading ?: return
         current = null
         job?.cancel()
-        _state.value = UpdateState.Available(s.update)
+        _state.value = beforeDownload ?: UpdateState.Available(s.update)
     }
 
     /**
@@ -167,11 +203,7 @@ class AppUpdater(
             _state.value = UpdateState.Available(s.update)
             return false
         }
-        val uri = FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, s.file)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching { context.startActivity(intent) }.isSuccess
+        return open(s.file)
     }
 
     companion object {
@@ -180,7 +212,6 @@ class AppUpdater(
         const val AUTHORITY_SUFFIX = ".updates"
         private const val PREFIX = "zapp-"
         private const val DAY_MS = 24L * 3600 * 1000
-        private const val K_LAST = "lastCheck"
-        private const val K_TOLD = "toldVersion"
+        private const val GONE = "Cette version n'est plus proposée pour le moment. Vérifiez à nouveau dans quelques minutes."
     }
 }

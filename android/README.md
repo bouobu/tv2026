@@ -22,7 +22,7 @@ needed. The interface is in French, like the desktop app.
 | Accueil | Phone: the last title started, in one tap; TV: that title (else one of the best rated) over its artwork, then "Reprendre", "Chaînes récentes", "Ajoutés récemment", "Les mieux notés", "Séries"; both: "Ce soir à la TV" (favourite and recent channels; can be hidden in Réglages › Affichage), titles in progress (new episodes flagged, in the language of the copy watched last), TMDB trends limited to the catalogue |
 | Player | libVLC (default on phones) or ExoPlayer (default on TV boxes), switchable during playback: French audio first, named tracks, outlined subtitles, Synchro, next episode, resume |
 | Downloads | Block engine with resume, queue, Wi-Fi only by default, offline playback |
-| Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste", favourite channels, reminders and settings over the home Wi-Fi; "Sur la TV" plays a title, a channel or a replay on the TV from the phone; a version that syncs something new asks the others for everything again |
+| Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste", favourite channels, reminders and three settings ("Seulement en français", TMDB key, main provider) over the home Wi-Fi; "Sur la TV" plays a title, a channel or a replay on the TV from the phone; a version that syncs something new asks the others for everything again |
 | Android TV | Same layout as the Samsung / LG app (`tizen-app`): a menu of icons that opens with the names (Accueil, Films, Séries, Direct, Guide TV, Bibliothèque for the downloads, Ma liste, Recherche, Réglages); banner, remote navigation tuned for grids and rows, the app's own voice search (microphone permission asked on first use) |
 | Updates | Réglages › Mises à jour: looks at the published versions once a day and on request, downloads the APK for the device's CPU, checks its SHA-256, then opens Android's installer |
 
@@ -103,10 +103,13 @@ universal one; `app-arm64-v8a-debug.apk` is the smaller choice for recent phones
 Each GitHub Release gets `Zapp-Android-<version>-<abi>.apk` (`arm64-v8a`,
 `armeabi-v7a`, `universal`) and `SHA256SUMS.txt`, built by the `release-android`
 job of `.github/workflows/release.yml` with the release's version
-(`-PappVersion=0.40.0` → `versionName` 0.40.0, `versionCode` 40000).
+(`-PappVersion=0.40.0` → `versionName` 0.40.0, `versionCode` 40000). A build
+without `-PappVersion` is 0.1.0 with `versionCode` 1, as it always was, so a
+local build of one branch installs over a local build of another.
 
-The job needs four repository secrets; without `ANDROID_KEYSTORE_BASE64` it
-publishes nothing and says so:
+The job needs four repository secrets, and the key's fingerprint in
+`release-cert-sha256.txt`; without `ANDROID_KEYSTORE_BASE64` it publishes
+nothing and says so:
 
 | Secret | Value |
 |---|---|
@@ -117,11 +120,33 @@ publishes nothing and says so:
 
 Create the key once and keep a copy somewhere safe: Android only installs an
 update signed with the same key, so a lost key means every device has to
-uninstall and start again.
+uninstall and start again. Make it **outside the project folder**: the
+repository is public (`*.jks` and `*.keystore` are ignored by git, as a second
+guard).
 
 ```bash
 keytool -genkeypair -keystore release.jks -alias zapp -keyalg RSA -keysize 4096 -validity 10000
+keytool -list -v -keystore release.jks -alias zapp     # the "SHA256:" line is the fingerprint
 ```
+
+`keytool` makes a PKCS12 keystore, in which the key has the keystore's
+password: give `ANDROID_KEY_PASSWORD` the same value as
+`ANDROID_KEYSTORE_PASSWORD`. A secret can't be read back from GitHub, so keep
+the file and its password elsewhere too.
+
+Write the fingerprint (not a secret) in `release-cert-sha256.txt` and commit it
+before the first release with the secrets. The job compares it with the
+certificate of each APK it built (`scripts/check-apk-signer.sh`) and publishes
+nothing when they differ, or when the file has no fingerprint yet: in that case
+its error gives the fingerprint of the key it was given (compare it with
+`keytool`'s before writing it down). A wrong key in the
+secrets would otherwise publish APKs that every device downloads and Android
+then refuses.
+
+The `Android` workflow builds the minified release variant (unsigned) on every
+pull request. Nothing runs it: before the first release, and after a change to
+the shrinker rules or a library, install a signed release build on a device
+and use it.
 
 To build a signed release locally, give the same values as
 `TV2026_KEYSTORE_FILE`, `TV2026_KEYSTORE_PASSWORD`, `TV2026_KEY_ALIAS` and
@@ -131,19 +156,30 @@ gives unsigned APKs, as before.
 
 **Updates in the app** (`core/update`): the list of releases is read from
 GitHub's public API, anonymously. The app takes the latest version that has an
-APK for one of the device's CPU types (`Build.SUPPORTED_ABIS`, else the
-universal one) and a line for it in `SHA256SUMS.txt`, so a release whose APKs
+APK for the device's first CPU type (`Build.SUPPORTED_ABIS`), else the
+universal one, and a line for it in `SHA256SUMS.txt`, so a release whose APKs
 aren't uploaded yet is passed over. The download is checked against that
-SHA-256 and handed to Android's installer through a `FileProvider`
-(`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time.
+SHA-256, which proves the file is whole. Then the file itself is read: it must
+be this app (same package name), a later version, and signed with the key of
+the installed app; otherwise it is deleted and the reason is shown. Only then
+is it handed to Android's installer through a `FileProvider`
+(`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time. Where the
+device can't read a file's signers, that one check is left to Android, which
+refuses another key in any case.
 
 A debug or `fast` build is signed with the debug key: a published APK can't
 install over it. Réglages says so instead of offering the download; uninstall
 it once, then install the published APK. Uninstalling removes everything the
 app keeps on the device (`allowBackup` is off); another paired device of the
-household gives back what the household shares, downloads excepted. On a Fire
-TV Stick, which has no browser, that first install goes through `adb install`
-or a downloader app.
+household gives back what the household shares (not the downloads, nor the
+settings that stay per device). **Do one device at a time**, and pair it again
+before uninstalling the next, so that one device always holds the household's
+data. On a Fire TV Stick, which has no browser, that first install goes through
+`adb install` or a downloader app.
+
+The other way round is the same: a device with the published app refuses a
+debug or `fast` build (another key), and uninstalling to make room for it
+removes the device's data.
 
 ## Player
 

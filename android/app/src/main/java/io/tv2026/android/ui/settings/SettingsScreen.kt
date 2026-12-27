@@ -555,8 +555,9 @@ private fun AppUpdateCard() {
                         "github.com/${io.tv2026.android.core.update.UpdateChecker.REPO}/releases.\n" +
                         "Attention : désinstaller efface tout ce que l'app garde sur cet appareil : fournisseurs et mots de passe, " +
                         "reprises, « Vu », Ma liste, chaînes favorites, rappels, réglages, téléchargements et l'appairage de la maison. " +
-                        "Un autre appareil de la maison resté installé rend fournisseurs, reprises, « Vu », Ma liste, chaînes favorites, " +
-                        "rappels et réglages après un nouvel appairage ; les téléchargements sont à refaire.",
+                        "Un autre appareil de la maison resté installé rend fournisseurs, reprises, « Vu », Ma liste, chaînes favorites " +
+                        "et rappels après un nouvel appairage, ainsi que trois réglages (« Seulement en français », clé TMDB, " +
+                        "fournisseur principal) ; les autres réglages et les téléchargements sont à refaire.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> OutlinedButton(updater::check, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Vérifier les mises à jour") }

@@ -141,7 +141,7 @@ class AppContainer(context: Context) {
         },
     )
     /** The app's own updates, from the published versions (Réglages › Mises à jour). */
-    val appUpdater = io.tv2026.android.core.update.AppUpdater(context.applicationContext, appScope)
+    val appUpdater = io.tv2026.android.core.update.androidAppUpdater(context.applicationContext, appScope)
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
     /** The household's devices kept in step (Réglages › Appareils de la maison). */
     val sync = io.tv2026.android.core.sync.SyncManager(
