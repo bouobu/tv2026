@@ -24,8 +24,9 @@ needed. The interface is in French, like the desktop app.
 | Downloads | Block engine with resume, queue, Wi-Fi only by default, offline playback |
 | Household | "Appareils de la maison": devices paired with a 6-digit code share providers, progress, "Vu", "Ma liste", favourite channels, reminders and settings over the home Wi-Fi; "Sur la TV" plays a title, a channel or a replay on the TV from the phone; a version that syncs something new asks the others for everything again |
 | Android TV | Same layout as the Samsung / LG app (`tizen-app`): a menu of icons that opens with the names (Accueil, Films, Séries, Direct, Guide TV, Bibliothèque for the downloads, Ma liste, Recherche, Réglages); banner, remote navigation tuned for grids and rows, the app's own voice search (microphone permission asked on first use) |
+| Updates | Réglages › Mises à jour: looks at the published versions once a day and on request, downloads the APK for the device's CPU, checks its SHA-256, then opens Android's installer |
 
-Not done yet: recording, signed release APKs with an update check.
+Not done yet: recording.
 
 ## Layout
 
@@ -96,6 +97,53 @@ adb install -r app/build/outputs/apk/debug/app-universal-debug.apk
 The build produces one APK per CPU type plus `app-universal-debug.apk`.
 When unsure (and for TV boxes, which often run 32-bit Android), install the
 universal one; `app-arm64-v8a-debug.apk` is the smaller choice for recent phones.
+
+## Release
+
+Each GitHub Release gets `Zapp-Android-<version>-<abi>.apk` (`arm64-v8a`,
+`armeabi-v7a`, `universal`) and `SHA256SUMS.txt`, built by the `release-android`
+job of `.github/workflows/release.yml` with the release's version
+(`-PappVersion=0.40.0` → `versionName` 0.40.0, `versionCode` 40000).
+
+The job needs four repository secrets; without `ANDROID_KEYSTORE_BASE64` it
+publishes nothing and says so:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | the keystore file, base64 on one line (`base64 -w0 release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | its password |
+| `ANDROID_KEY_ALIAS` | the key's alias |
+| `ANDROID_KEY_PASSWORD` | the key's password |
+
+Create the key once and keep a copy somewhere safe: Android only installs an
+update signed with the same key, so a lost key means every device has to
+uninstall and start again.
+
+```bash
+keytool -genkeypair -keystore release.jks -alias zapp -keyalg RSA -keysize 4096 -validity 10000
+```
+
+To build a signed release locally, give the same values as
+`TV2026_KEYSTORE_FILE`, `TV2026_KEYSTORE_PASSWORD`, `TV2026_KEY_ALIAS` and
+`TV2026_KEY_PASSWORD` in the environment and run
+`./gradlew assembleRelease -PappVersion=X.Y.Z`. Without them `assembleRelease`
+gives unsigned APKs, as before.
+
+**Updates in the app** (`core/update`): the list of releases is read from
+GitHub's public API, anonymously. The app takes the latest version that has an
+APK for one of the device's CPU types (`Build.SUPPORTED_ABIS`, else the
+universal one) and a line for it in `SHA256SUMS.txt`, so a release whose APKs
+aren't uploaded yet is passed over. The download is checked against that
+SHA-256 and handed to Android's installer through a `FileProvider`
+(`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time.
+
+A debug or `fast` build is signed with the debug key: a published APK can't
+install over it. Réglages says so instead of offering the download; uninstall
+it once, then install the published APK. Uninstalling removes everything the
+app keeps on the device (`allowBackup` is off); another paired device of the
+household gives back what the household shares, downloads excepted. On a Fire
+TV Stick, which has no browser, that first install goes through `adb install`
+or a downloader app.
 
 ## Player
 
