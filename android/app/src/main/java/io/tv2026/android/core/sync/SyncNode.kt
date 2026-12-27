@@ -22,6 +22,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -138,7 +139,11 @@ class SyncNode(
     private val allowLoopback: Boolean = false,
 ) {
     private val random = SecureRandom()
-    @Volatile var pairing: PairingHost? = null
+    private val current = AtomicReference<PairingHost?>(null)
+    /** The code on show, if any. */
+    var pairing: PairingHost?
+        get() = current.get()
+        set(value) = current.set(value)
     /** Port this device listens on, told to the others. */
     @Volatile var port: Int = 0
 
@@ -239,7 +244,7 @@ class SyncNode(
         if (joiner == null) { io.writePlain(Msg("error", error = "Échange invalide")); return }
         // One device per code, even if two prove it at the same moment.
         if (!p.done.compareAndSet(false, true)) { io.writePlain(Msg("error", error = "Code déjà utilisé")); return }
-        if (pairing === p) pairing = null
+        current.compareAndSet(p, null)
         // Its data recorded before the other device asks for it (right after this answer).
         runCatching { engine.scan() }
         val invitation = Invitation(p.household.id, encode(p.household.key), store.device)
@@ -251,8 +256,13 @@ class SyncNode(
         io.writePlain(Msg("pair", c = encode(keys.serverConfirm()), box = encode(box)))
     }
 
+    /**
+     * Takes [p] off show and says so, once: the connections that arrive together after the last
+     * try each get here, and only the one that takes it off signals it. A code shown since
+     * (another [PairingHost]) is left alone.
+     */
     private fun closePairing(p: PairingHost) {
-        if (pairing === p) { pairing = null; onPairingClosed() }
+        if (current.compareAndSet(p, null)) onPairingClosed()
     }
 
     /** Shows [code] for [ms]: a device typing it joins this one's household (made now if none). */
