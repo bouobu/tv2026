@@ -87,6 +87,11 @@ class CastRepository(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<Int, String>>) = size > 20
     }
 
+    /** [searchActors] with the text it answers: until it is the one shown, more may come. */
+    data class Found(val query: String, val actors: List<Actor>)
+
+    suspend fun findActors(query: String) = Found(query, searchActors(query))
+
     /** Actors whose name matches a search (at least 3 letters); empty without a key or on error. */
     suspend fun searchActors(query: String): List<Actor> {
         val q = query.trim()

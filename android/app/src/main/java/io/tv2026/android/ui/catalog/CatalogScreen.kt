@@ -135,12 +135,12 @@ class CatalogViewModel(
         .map { list -> val c = java.text.Collator.getInstance(java.util.Locale.FRENCH); list.sortedWith { a, b -> c.compare(a.name, b.name) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** Actors matching the search (TMDB), shown above the titles. */
-    val actors = search.debounce(500).mapLatest { cast.searchActors(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val actors = search.debounce(500).mapLatest { cast.findActors(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), io.tv2026.android.core.data.CastRepository.Found("", emptyList()))
     val count: Flow<Int> = if (kind == CatalogKind.VOD) repo.vodCount() else repo.seriesCount()
 
     val items: Flow<PagingData<PosterItem>> =
-        combine(filter, search.debounce(250), sort, settings.frenchOnly) { f, s, o, fr -> Query(f, s, o, fr) }
+        combine(filter, search.debounce(io.tv2026.android.ui.common.SEARCH_DEBOUNCE_MS), sort, settings.frenchOnly) { f, s, o, fr -> Query(f, s, o, fr) }
             .flatMapLatest { q ->
                 val category = (q.filter as? CatalogFilter.Category)?.id
                 val genre = (q.filter as? CatalogFilter.Genre)?.id
@@ -174,7 +174,10 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
     val items = vm.items.collectAsLazyPagingItems()
     val providerList by container.catalog.providers.collectAsStateWithLifecycle()
     val providerNames = providerList.takeIf { it.size > 1 }?.associate { it.id to it.name }
-    val actors by vm.actors.collectAsStateWithLifecycle()
+    val found by vm.actors.collectAsStateWithLifecycle()
+    val actors = found.actors
+    val settled = io.tv2026.android.ui.common.rememberSearchSettled(search)
+    val actorsDone = found.query == search || io.tv2026.android.ui.common.rememberSearchSettled(search, io.tv2026.android.ui.common.SEARCH_ACTORS_MS)
 
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val gridFocus = rememberTvGridFocus()
@@ -233,11 +236,13 @@ fun CatalogScreen(kind: CatalogKind, onOpenActor: (ActorRef) -> Unit, onOpen: (L
         }
         when {
             total == 0 -> CenteredMessage("Catalogue vide. Configurez le fournisseur puis « Tout mettre à jour » dans les Réglages.")
-            items.itemCount == 0 && search.isNotBlank() -> CenteredMessage(
+            // Only once this very search is over, actors included.
+            items.itemCount == 0 && search.isNotBlank() && settled && actorsDone &&
+                items.loadState.refresh is androidx.paging.LoadState.NotLoading -> CenteredMessage(
                 if (actors.isNotEmpty()) "Aucun titre nommé « $search ». Choisissez un acteur ci-dessus pour voir ses ${if (kind == CatalogKind.VOD) "films" else "séries"}."
                 else "Aucun résultat pour « $search ».",
             )
-            items.itemCount == 0 && filter is CatalogFilter.Genre && items.loadState.refresh is androidx.paging.LoadState.NotLoading ->
+            items.itemCount == 0 && search.isBlank() && filter is CatalogFilter.Genre && items.loadState.refresh is androidx.paging.LoadState.NotLoading ->
                 CenteredMessage("Aucun titre dans ce genre pour l'instant.")
             // Posters not there yet (first frames, coming back from a detail page): an empty
             // grid would lose its scroll position and jump back to it once they arrive.
