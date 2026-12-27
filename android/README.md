@@ -121,8 +121,9 @@ nothing and says so:
 Create the key once and keep a copy somewhere safe: Android only installs an
 update signed with the same key, so a lost key means every device has to
 uninstall and start again. Make it **outside the project folder**: the
-repository is public (`*.jks` and `*.keystore` are ignored by git, as a second
-guard).
+repository is public. The same goes for its base64 copy and any other form of
+it (`*.jks`, `*.keystore`, `*.p12`, `*.pfx` and files named after them, like
+`release.jks.b64`, are ignored by git, as a second guard only).
 
 ```bash
 keytool -genkeypair -keystore release.jks -alias zapp -keyalg RSA -keysize 4096 -validity 10000
@@ -134,7 +135,8 @@ password: give `ANDROID_KEY_PASSWORD` the same value as
 `ANDROID_KEYSTORE_PASSWORD`. A secret can't be read back from GitHub, so keep
 the file and its password elsewhere too.
 
-Write the fingerprint (not a secret) in `release-cert-sha256.txt` and commit it
+Write the fingerprint (not a secret; keytool's line can be pasted whole, with
+or without its `SHA256:` label) in `release-cert-sha256.txt` and commit it
 before the first release with the secrets. The job compares it with the
 certificate of each APK it built (`scripts/check-apk-signer.sh`) and publishes
 nothing when they differ, or when the file has no fingerprint yet: in that case
@@ -163,9 +165,17 @@ SHA-256, which proves the file is whole. Then the file itself is read: it must
 be this app (same package name), a later version, and signed with the key of
 the installed app; otherwise it is deleted and the reason is shown. Only then
 is it handed to Android's installer through a `FileProvider`
-(`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time. Where the
-device can't read a file's signers, that one check is left to Android, which
-refuses another key in any case.
+(`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time.
+
+Some Android versions (9 at least, reportedly up to 11: most TV boxes and the
+Fire TV Stick are among them; not tried on a device) don't give an
+APK file's signers the way later versions do, so the signers are asked for in
+both ways. The app first reads its own installed APK file: the way that works
+there is the one used for the download, and a download it can't read that way
+is refused as unsigned. Only a device that can't read even its own file leaves
+the key to Android, which refuses another one in any case. None of this has run
+on a device yet: before the first release, try on each kind of device a normal
+update, an APK signed with another key and an unsigned one.
 
 A debug or `fast` build is signed with the debug key: a published APK can't
 install over it. Réglages says so instead of offering the download; uninstall

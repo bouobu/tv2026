@@ -69,9 +69,23 @@ fun pickApk(abis: List<String>, assets: List<ReleaseAsset>): ReleaseAsset? {
 
 /**
  * What Android's installer looks at in an APK. [signers]: SHA-256 of the signing certificates;
- * null when the device couldn't read them.
+ * null when this device can't read the signers of an APK file at all, empty when it can but
+ * found none in this one.
  */
 data class ApkIdentity(val packageName: String, val versionCode: Long, val signers: Set<String>?)
+
+/**
+ * The signers to compare, of the installed app's own APK file and of a downloaded one, each read
+ * in every way the device has (same order in [own] and [downloaded]; null or empty: that way gave
+ * nothing). Some Android versions (9 at least, reportedly up to 11, most TV boxes among them) don't give a file's signers the way later
+ * versions do, so no single way works everywhere: the first that reads the app's own file is the
+ * one this device can read files with, and both are taken from it, so that like is compared with
+ * like. (null, null) when none reads even the app's own file.
+ */
+fun comparableSigners(own: List<Set<String>?>, downloaded: List<Set<String>?>): Pair<Set<String>?, Set<String>?> {
+    val way = own.indexOfFirst { !it.isNullOrEmpty() }
+    return if (way < 0) null to null else own[way] to downloaded.getOrNull(way).orEmpty()
+}
 
 /**
  * Why a [downloaded] APK must not be handed to the installer over the [installed] app; null when it may.
@@ -80,7 +94,8 @@ data class ApkIdentity(val packageName: String, val versionCode: Long, val signe
  * not that the file is this app. An APK of another package would be offered by Android as a new
  * app beside this one, so the package name is required here. Another signing key or an older
  * version Android refuses by itself, without saying why: here the reason is said, before the installer.
- * Signers the device couldn't read are left to Android, which refuses another key in any case.
+ * Only on a device that can't read the signers of any APK file, its own included, is the key left
+ * to Android alone, which refuses another one in any case.
  */
 fun apkRefusal(installed: ApkIdentity, downloaded: ApkIdentity?): String? = when {
     downloaded == null -> "Le fichier téléchargé n'est pas une application Android lisible. Il a été supprimé."
@@ -88,7 +103,11 @@ fun apkRefusal(installed: ApkIdentity, downloaded: ApkIdentity?): String? = when
         "Le fichier téléchargé n'est pas Zapp mais une autre application (${downloaded.packageName}). Il a été supprimé."
     downloaded.versionCode <= installed.versionCode ->
         "Le fichier téléchargé n'est pas plus récent que la version installée. Il a été supprimé."
-    !installed.signers.isNullOrEmpty() && !downloaded.signers.isNullOrEmpty() && installed.signers != downloaded.signers ->
+    installed.signers.isNullOrEmpty() || downloaded.signers == null -> null
+    downloaded.signers.isEmpty() ->
+        "Le fichier téléchargé n'a pas de signature lisible : Android refuserait de l'installer. " +
+            "Il a été supprimé. Signalez-le sur github.com/${UpdateChecker.REPO}."
+    installed.signers != downloaded.signers ->
         "Le fichier téléchargé n'est pas signé avec la même clé que cette app : Android refuserait de l'installer. " +
             "Il a été supprimé. Signalez-le sur github.com/${UpdateChecker.REPO}."
     else -> null

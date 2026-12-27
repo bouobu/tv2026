@@ -392,12 +392,54 @@ class AppUpdaterTest {
         assertTrue(apkRefusal(installed, ApkIdentity("io.tv2026.android", 41000, setOf("key", "other")))!!.contains("même clé"))
     }
 
-    @Test fun apk_signersTheDeviceCouldNotRead_areLeftToAndroid_theRestStillCounts() {
-        assertNull(apkRefusal(installed, ApkIdentity("io.tv2026.android", 41000, null)))
-        assertNull(apkRefusal(installed, ApkIdentity("io.tv2026.android", 41000, emptySet())))
-        assertNull(apkRefusal(installed.copy(signers = null), ApkIdentity("io.tv2026.android", 41000, setOf("other"))))
-        assertTrue(apkRefusal(installed, ApkIdentity("com.example", 41000, null))!!.contains("com.example"))
-        assertTrue(apkRefusal(installed, ApkIdentity("io.tv2026.android", 1, null))!!.contains("plus récent"))
+    @Test fun apk_deviceThatReadsNoFilesSigners_leavesTheKeyToAndroid_theRestStillCounts() {
+        val blind = installed.copy(signers = null)
+        assertNull(apkRefusal(blind, ApkIdentity("io.tv2026.android", 41000, null)))
+        assertNull(apkRefusal(blind, ApkIdentity("io.tv2026.android", 41000, emptySet())))
+        assertNull(apkRefusal(installed.copy(signers = emptySet()), ApkIdentity("io.tv2026.android", 41000, setOf("other"))))
+        assertTrue(apkRefusal(blind, ApkIdentity("com.example", 41000, null))!!.contains("com.example"))
+        assertTrue(apkRefusal(blind, ApkIdentity("io.tv2026.android", 1, null))!!.contains("plus récent"))
+    }
+
+    @Test fun apk_withoutASignature_onADeviceThatReadsThem_isRefused() {
+        assertTrue(apkRefusal(installed, ApkIdentity("io.tv2026.android", 41000, emptySet()))!!.contains("signature lisible"))
+    }
+
+    // Each list: the signers by the current way, then by the older one.
+
+    @Test fun signers_recentAndroid_readsBothByTheCurrentWay() {
+        assertEquals(setOf("key") to setOf("key"), comparableSigners(listOf(setOf("key"), setOf("key")), listOf(setOf("key"), setOf("key"))))
+        assertEquals(setOf("key") to setOf("other"), comparableSigners(listOf(setOf("key"), null), listOf(setOf("other"), null)))
+    }
+
+    @Test fun signers_whereTheCurrentWayGivesNothingForAFile_usesTheOlderWay() {
+        val own = listOf(null, setOf("key"))
+        assertEquals(setOf("key") to setOf("key"), comparableSigners(own, listOf(null, setOf("key"))))
+        assertEquals(setOf("key") to setOf("other"), comparableSigners(own, listOf(null, setOf("other"))))
+        assertEquals(setOf("key") to setOf("key"), comparableSigners(listOf(emptySet(), setOf("key")), listOf(emptySet(), setOf("key"))))
+        // Before Android 9 there is only the older way.
+        assertEquals(setOf("key") to setOf("other"), comparableSigners(listOf(null, setOf("key")), listOf(null, setOf("other"))))
+    }
+
+    @Test fun signers_downloadedFileReadByTheWayThatReadsTheAppsOwn_orNotAtAll() {
+        // The app's own file is read, the downloaded one isn't: it has no signature, the device isn't blind.
+        assertEquals(setOf("key") to emptySet<String>(), comparableSigners(listOf(setOf("key"), setOf("key")), listOf(null, null)))
+        assertEquals(setOf("key") to emptySet<String>(), comparableSigners(listOf(null, setOf("key")), listOf(null, emptySet())))
+        assertEquals(setOf("key") to emptySet<String>(), comparableSigners(listOf(null, setOf("key")), emptyList()))
+        // Never one way for the app and another for the file.
+        assertEquals(setOf("key") to emptySet<String>(), comparableSigners(listOf(setOf("key"), setOf("old")), listOf(null, setOf("old"))))
+    }
+
+    @Test fun signers_deviceThatCannotReadEvenItsOwnFile_comparesNothing() {
+        assertEquals(null to null, comparableSigners(listOf(null, null), listOf(null, setOf("other"))))
+        assertEquals(null to null, comparableSigners(listOf(emptySet(), null), listOf(setOf("other"), null)))
+        assertEquals(null to null, comparableSigners(emptyList(), listOf(setOf("other"))))
+    }
+
+    @Test fun signers_andRefusal_together_otherKeyWhereOnlyTheOlderWayAnswers_isRefusedWithTheReason() {
+        val (mine, theirs) = comparableSigners(listOf(null, setOf("key")), listOf(null, setOf("other")))
+        val why = apkRefusal(installed.copy(signers = mine), ApkIdentity("io.tv2026.android", 41000, theirs))
+        assertTrue(why!!.contains("même clé"))
     }
 
     private companion object {
