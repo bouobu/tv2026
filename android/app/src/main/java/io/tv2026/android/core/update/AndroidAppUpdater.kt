@@ -61,8 +61,8 @@ fun androidAppUpdater(context: Context, scope: CoroutineScope): AppUpdater {
 
 /**
  * The signers of the APK file [read] gives for some `PackageManager` flags, by each way Android
- * has had, the current one first; null where a way gives nothing. Some versions (9 at least, reportedly up to 11) don't fill
- * `signingInfo` for a file, only for an installed app: there the older way answers.
+ * has had, the current one first; null where a way gives nothing. Android 9 and 10, and the
+ * first releases of 13, don't fill `signingInfo` for a file, only for an installed app: there the older way answers.
  * See [comparableSigners].
  */
 @Suppress("DEPRECATION")

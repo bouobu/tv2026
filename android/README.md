@@ -145,6 +145,11 @@ its error gives the fingerprint of the key it was given (compare it with
 secrets would otherwise publish APKs that every device downloads and Android
 then refuses.
 
+The key can't be changed afterwards, even by Android's own key rotation: the
+fingerprint pinned here and the app's check before the installer (below) both
+require the same signer as before. A new key means a new fingerprint, and every
+device uninstalling once.
+
 The `Android` workflow builds the minified release variant (unsigned) on every
 pull request. Nothing runs it: before the first release, and after a change to
 the shrinker rules or a library, install a signed release build on a device
@@ -167,15 +172,36 @@ the installed app; otherwise it is deleted and the reason is shown. Only then
 is it handed to Android's installer through a `FileProvider`
 (`REQUEST_INSTALL_PACKAGES`); the user confirms on screen each time.
 
-Some Android versions (9 at least, reportedly up to 11: most TV boxes and the
-Fire TV Stick are among them; not tried on a device) don't give an
-APK file's signers the way later versions do, so the signers are asked for in
+Android 9 and 10, and the first releases of Android 13, don't give an
+APK file's signers the way the other versions do, so the signers are asked for in
 both ways. The app first reads its own installed APK file: the way that works
 there is the one used for the download, and a download it can't read that way
 is refused as unsigned. Only a device that can't read even its own file leaves
-the key to Android, which refuses another one in any case. None of this has run
-on a device yet: before the first release, try on each kind of device a normal
-update, an APK signed with another key and an unsigned one.
+the key to Android, which refuses another one in any case. (Source: Android's
+`getPackageArchiveInfo` in `platform/frameworks/base`; Android 11, 12 and later
+13 releases fill `signingInfo` for a file. A maker's own Android, such as Fire
+OS, may differ: Fire OS 7 is built on Android 9.)
+
+None of this has run on a device yet. **Before the first release**, with builds
+signed by the real key, on the Fire TV Stick first, then a recent phone and the
+Android TV box, one device at a time:
+
+1. Install the release build and use it (a film, a series, a channel, a
+   download): it is the first time the minified build starts.
+2. Update from Réglages › Mises à jour to a later version: offered, downloaded,
+   "téléchargée et vérifiée", Installer, Android's confirmation, then the app
+   starts again in the new version with its data.
+3. On the Stick, watch for: "pas de signature lisible" on a good version (a
+   wrong refusal: report it; installing the published APK by hand still works,
+   without losing data); how long it stays at 100 % before "Installer" shows;
+   and, the first time, that Android offers to let the app install apps.
+
+Only the normal update can be tried this way. An APK signed with another key,
+an unsigned one or one that isn't later can't be put in front of the app today:
+it only downloads from this repository's Releases, where the release job
+refuses the first two and builds each APK's version from the release's tag.
+These cases are covered by the unit tests of the
+rule and by reading Android's source, not by a device.
 
 A debug or `fast` build is signed with the debug key: a published APK can't
 install over it. Réglages says so instead of offering the download; uninstall

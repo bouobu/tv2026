@@ -77,8 +77,8 @@ data class ApkIdentity(val packageName: String, val versionCode: Long, val signe
 /**
  * The signers to compare, of the installed app's own APK file and of a downloaded one, each read
  * in every way the device has (same order in [own] and [downloaded]; null or empty: that way gave
- * nothing). Some Android versions (9 at least, reportedly up to 11, most TV boxes among them) don't give a file's signers the way later
- * versions do, so no single way works everywhere: the first that reads the app's own file is the
+ * nothing). Android 9 and 10, and the first releases of Android 13, don't give a file's signers
+ * the way the other versions do, so no single way works everywhere: the first that reads the app's own file is the
  * one this device can read files with, and both are taken from it, so that like is compared with
  * like. (null, null) when none reads even the app's own file.
  */
