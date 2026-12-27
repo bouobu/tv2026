@@ -12,8 +12,11 @@ import io.tv2026.android.core.db.ProgressEntity
 import io.tv2026.android.core.db.SeriesEntity
 import io.tv2026.android.core.model.Episode
 import io.tv2026.android.core.model.SeriesInfo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * What is known of a followed series (one title: all its copies), to tell new episodes.
@@ -78,8 +81,9 @@ data class NewEpisode(val ids: List<Long>, val position: Int) {
 
 /**
  * New episodes of the series being followed. After each catalogue update, the followed
- * series whose copies changed are asked for their episodes (information requests: they
- * don't take the provider's connection). The first check only records where a series
+ * series are asked for their episodes (information requests: they don't take the provider's
+ * connection): the ones whose copies changed, and a bounded number of the others, as some
+ * providers add an episode without saying so. The first check only records where a series
  * stands; later ones flag what came after it and after the last episode watched.
  */
 class NewEpisodes(
@@ -89,6 +93,10 @@ class NewEpisodes(
     private val now: () -> Long = System::currentTimeMillis,
     /** Among a series' copies: the one played last and when (the title's memory), if any. */
     private val lastPlayed: suspend (List<Long>) -> Pair<Long, Long>? = { null },
+    /** One line per series asked. */
+    private val log: (String) -> Unit = {},
+    private val maxUnsignalledRequests: Int = MAX_UNSIGNALLED_REQUESTS,
+    private val pause: suspend () -> Unit = { delay(PAUSE_MS) },
 ) {
     /** Unwatched new episodes, by title (group key). Watching one removes it. */
     val unseen: Flow<Map<String, List<NewEpisode>>> = combine(dao.withNew(), dao.watchedEpisodes()) { rows, watched ->
@@ -100,19 +108,57 @@ class NewEpisodes(
      * True when every series could be checked in full; false when the provider didn't answer
      * for some (offline): what is one-off ([recheck]) is then due again.
      */
-    suspend fun check(recheck: Boolean = false): Boolean {
+    suspend fun check(recheck: Boolean = false, afterUpdate: Boolean = false): Boolean = checking.withLock {
         var complete = true
-        for (g in dao.followedGroups()) if (!runCatching { checkGroup(g, recheck) }.getOrDefault(false)) complete = false
-        return complete
+        // [afterUpdate]: the catalogue was just updated. Series the provider says nothing new
+        // about are then asked all the same (see [checkGroup]), the ones asked longest ago
+        // first and a bounded number per update: someone who watched hundreds of series
+        // doesn't send hundreds of requests at once.
+        // The bound counts requests: a title asks each of its copies in the language watched.
+        var requestsLeft = if (afterUpdate) maxUnsignalledRequests else 0
+        var failuresInARow = 0
+        val groups = dao.followedGroups().map { it to (dao.get(it)?.checkedAt ?: 0L) }.sortedBy { it.second }.map { it.first }
+        for (g in groups) {
+            var withoutASign = false
+            val ok = runCatching {
+                checkGroup(g, recheck) { requests -> (requestsLeft > 0).also { if (it) { requestsLeft -= requests; withoutASign = true } } }
+            }.getOrElse {
+                // Unexpected: the attempt is recorded all the same, or this series would stay
+                // first in line at every update.
+                runCatching { dao.get(g)?.let { row -> dao.upsert(row.copy(checkedAt = now())) } }
+                log("$g: check failed (${it::class.simpleName})")
+                false
+            }
+            if (!ok) complete = false
+            if (!withoutASign) continue
+            // Several such looks in a row without an answer (offline, provider down): no more
+            // of them in this check, rather than every series waiting its timeout. One series
+            // the provider never answers for doesn't stop the others.
+            failuresInARow = if (ok) 0 else failuresInARow + 1
+            if (failuresInARow >= MAX_FAILURES_IN_A_ROW) requestsLeft = 0
+        }
+        complete
     }
 
-    /** False when a copy didn't answer (network). */
-    internal suspend fun checkGroup(group: String, recheck: Boolean = false): Boolean {
+    /** One check at a time: two at once would ask the same series twice. */
+    private val checking = Mutex()
+
+    /**
+     * False when a copy didn't answer (network).
+     * [mayAskUnsignalled]: asked only when the provider gives no sign that the series changed,
+     * with the number of requests it would take; true has its episodes asked all the same,
+     * false leaves it as it is.
+     */
+    internal suspend fun checkGroup(group: String, recheck: Boolean = false, mayAskUnsignalled: (Int) -> Boolean = { false }): Boolean {
         val copies = dao.copies(group).takeIf { it.isNotEmpty() } ?: return true
         val signature = copies.maxOf { it.lastModified ?: 0L }
         val row = dao.get(group)
+        // Unchanged for the provider. Some panels add an episode without moving the series'
+        // "last modified" (or never give one), others move it before their episode list
+        // follows: a series removed from "en cours" would then never come back. So it is
+        // asked anyway when the catalogue is updated, if [mayAskUnsignalled] (below).
         // [recheck]: once after the rule changed, for what it stored under the old one.
-        if (row != null && row.signature == signature && !recheck) return true
+        val withoutASign = row != null && row.signature == signature && !recheck
         val ids = copies.map { it.seriesId }
         val progress = dao.progressIn(ids)
         // Only the languages being watched: an episode out only in another language's copy
@@ -130,8 +176,23 @@ class NewEpisodes(
         val inLanguage = if (langs.isEmpty()) copies
             else copies.filter { c -> Versions.langsOf(c.versionLabel).let { l -> l in langs || langs.any { it.intersect(l).isNotEmpty() } } }
         val currentIds = inLanguage.map { it.seriesId }.toHashSet()
-        val infos = inLanguage.mapNotNull { runCatching { seriesInfo(it.seriesId) }.getOrNull() }
-        if (infos.isEmpty()) return false
+        if (withoutASign && !mayAskUnsignalled(inLanguage.size)) return true
+        val infos = inLanguage.mapNotNull { copy ->
+            // Not in a burst: these looks come on top of the catalogue's own download.
+            if (withoutASign) pause()
+            runCatching { seriesInfo(copy.seriesId) }.getOrNull()
+        }
+        // A followed series has episodes: answers without a single one between them (a panel's
+        // passing error) are no answer. Taken as one, they would drop the new episodes already
+        // flagged, for good. One copy without episodes beside another that has them is an
+        // answer: some titles have such an empty copy for good.
+        if (infos.none { it.episodesInOrder().isNotEmpty() }) {
+            // The attempt is recorded: a series whose details the provider never gives would
+            // otherwise stay first in line at every update and take the others' place.
+            if (withoutASign) row?.let { dao.upsert(it.copy(checkedAt = now())) }
+            log("$group: no answer")
+            return false
+        }
         // A copy didn't answer (network): what is known of it is kept as it is, and the check
         // is done again next time (the signature isn't moved on).
         val partial = infos.size < inLanguage.size
@@ -142,6 +203,7 @@ class NewEpisodes(
         if (row == null) {
             // Where the series stands, from every copy: a partial view would flag old episodes later.
             if (!partial) dao.upsert(NewEpisodesEntity(group, signature, latest, "", now()))
+            log("$group: first look, stands at $latest (last seen $lastSeen)${if (partial) ", a copy didn't answer" else ""}")
             return !partial
         }
         // Rows from before the language filter (signature reset by MIGRATION_12_13): their
@@ -155,7 +217,10 @@ class NewEpisodes(
             .map { same -> same.sortedByDescending { it.first.seriesId == preferred } }
         val fresh = freshGroups.map { it.first() }
         val episodeParent = all.associate { it.second.episodeId to it.first.seriesId }
-        val kept = decode(row.entries).filter { e -> e.ids.none { it in seen } }
+        // Still new: not watched nor begun. The card put on a new episode, not started (0 / 0),
+        // isn't watching it: its flag stays (a series is now asked at each catalogue update).
+        val begun = (dao.watchedIn(ids) + progress.filter { it.finished || it.positionMs > 0 || it.durationMs > 0 }.map { it.mediaId }).toHashSet()
+        val kept = decode(row.entries).filter { e -> e.ids.none { it in begun } }
             // Not in a copy kept any more (another language): dropped. Unknown here because
             // its copy didn't answer: kept.
             .mapNotNull { e ->
@@ -165,13 +230,31 @@ class NewEpisodes(
         val entries = (kept + freshGroups.map { same -> NewEpisode(same.map { it.second.episodeId }, position(same.first().second)) })
             .distinctBy { it.position }.sortedBy { it.position }
         dao.upsert(NewEpisodesEntity(group, if (partial) row.signature else signature, maxOf(latest, known), encode(entries), now()))
-        if (!partial && moveCardOutOfLanguage(progress, currentIds, all, lastSeen)) return true
-        if (fresh.isEmpty()) return !partial
+        // Readable with logcat on any build: why a series did or didn't come back.
+        val why = when {
+            withoutASign -> "no sign of change, asked anyway"
+            recheck -> "checked again"
+            else -> "changed (${row.signature} -> $signature)"
+        }
+        val found = "$group: $why, known $known, last seen $lastSeen, provider's latest $latest, " +
+            "new ${fresh.size}${if (partial) ", a copy didn't answer" else ""}"
+        if (!partial && moveCardOutOfLanguage(progress, currentIds, all, lastSeen)) {
+            log("$found; card moved to the language watched")
+            return true
+        }
+        if (fresh.isEmpty()) {
+            log("$found; card untouched")
+            return !partial
+        }
         // The series card ("Séries en cours") shows the first new episode, ready to play,
         // when it was finished or removed (one in progress stays as it is).
         val current = progress.maxByOrNull { it.updatedAt }
-        if (current != null && !current.finished) return !partial
+        if (current != null && !current.finished) {
+            log("$found; card kept on the episode in progress")
+            return !partial
+        }
         val (info, ep) = fresh.first()
+        log("$found; card put on ${ep.label()}")
         if (current != null) progressDao.delete(MediaKind.EPISODE, current.mediaId)
         progressDao.upsert(
             ProgressEntity(
@@ -208,6 +291,20 @@ class NewEpisodes(
     companion object {
         /** Signature that forces a new check (see MIGRATION_12_13). */
         const val RESET = -1L
+
+        /**
+         * Requests spent per catalogue update on series the provider reports unchanged (the
+         * rest at the next updates, the ones asked longest ago first). One request per copy
+         * of the title in the language watched; the title that passes the bound is still
+         * asked in full, so a few more can go out.
+         */
+        const val MAX_UNSIGNALLED_REQUESTS = 60
+
+        /** Between two of those requests. */
+        const val PAUSE_MS = 150L
+
+        /** This many of those looks without an answer, one after the other, end them for this check. */
+        const val MAX_FAILURES_IN_A_ROW = 3
 
         fun position(e: Episode): Int = e.season * 10_000 + e.episodeNum
 

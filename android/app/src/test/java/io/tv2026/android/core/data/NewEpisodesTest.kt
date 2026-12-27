@@ -27,10 +27,21 @@ class NewEpisodesTest {
     /** Version labels of the two copies, and episodes the other copy has (null = same). */
     private var labels = "" to ""
     private var otherEpisodes: Int? = null
-    /** Episode ids: 70n in the first copy, 80n in the other. */
-    private fun ep(series: Long, n: Int) = Episode((if (series == SERIES) 700L else 800L) + n, "Épisode $n", 1, n, "mp4", null, null, null, null)
-    private fun info(series: Long) = SeriesInfo(series, "Série", null, null, null, null, null, null, null, emptyList(), null,
-        listOf(Season(1, null, (1..(if (series == SERIES) episodes else otherEpisodes ?: episodes)).map { ep(series, it) })))
+    /** Other series followed, each its own title: series 2001, 2002… (group "x1", "x2"…). */
+    private var extras = 0
+    /** Copies each of them has (the others: 3001, 3002…). */
+    private var extraCopies = 1
+    /** Episodes they have (3 unless said). */
+    private val extraEpisodes = mutableMapOf<Long, Int>()
+    /** Episode ids: 70n in the first copy, 80n in the other; series × 100 + n in the other series. */
+    private fun ep(series: Long, n: Int) =
+        Episode(when (series) { SERIES -> 700L; OTHER -> 800L; else -> series * 100 } + n, "Épisode $n", 1, n, "mp4", null, null, null, null)
+    private fun info(series: Long): SeriesInfo {
+        val count = when (series) { SERIES -> episodes; OTHER -> otherEpisodes ?: episodes; else -> extraEpisodes[series] ?: 3 }
+        return SeriesInfo(series, "Série", null, null, null, null, null, null, null, emptyList(), null, listOf(Season(1, null, (1..count).map { ep(series, it) })))
+    }
+    /** Titles whose check breaks (the database, not the provider). */
+    private val broken = mutableSetOf<String>()
 
     private val progressDao = object : ProgressDao() {
         override suspend fun get(kind: MediaKind, id: Long) = progress.value[kind to id]
@@ -50,11 +61,16 @@ class NewEpisodesTest {
         override suspend fun get(group: String) = rows.value[group]
         override suspend fun upsert(row: NewEpisodesEntity) { rows.value = rows.value + (row.groupKey to row) }
         override fun withNew(): Flow<List<NewEpisodesEntity>> = rows.map { m -> m.values.filter { it.entries.isNotEmpty() } }
-        override suspend fun followedGroups() = listOf(GROUP)
-        override suspend fun copies(group: String) = listOfNotNull(
-            SeriesEntity(SERIES, "Série", "serie", null, null, "5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.first),
-            SeriesEntity(OTHER, "Série", "serie", null, null, "p1:5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.second).takeIf { twoCopies },
-        )
+        override suspend fun followedGroups() = listOf(GROUP) + (1..extras).map { "x$it" }
+        override suspend fun copies(group: String): List<SeriesEntity> {
+            if (group in broken) throw IllegalStateException()
+            if (group == GROUP) return listOfNotNull(
+                SeriesEntity(SERIES, "Série", "serie", null, null, "5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.first),
+                SeriesEntity(OTHER, "Série", "serie", null, null, "p1:5", null, lastModified, null, null, groupKey = GROUP, versionLabel = labels.second).takeIf { twoCopies },
+            )
+            val n = group.drop(1).toLong()
+            return (0 until extraCopies).map { SeriesEntity(2000L + n + 1000 * it, "Autre", "autre", null, null, "5", null, 1, null, null, groupKey = group, versionLabel = "") }
+        }
         override suspend fun watchedIn(series: List<Long>) = watched.value.map { it.mediaId }
         override suspend fun watchedSeriesIn(series: List<Long>) = watched.value.mapNotNull { it.parentId }.distinct()
         override fun watchedEpisodes(): Flow<List<Long>> = watched.map { l -> l.map { it.mediaId } }
@@ -65,7 +81,20 @@ class NewEpisodesTest {
     private val failing = mutableSetOf<Long>()
     /** The copy played last and when (the title's memory), if any. */
     private var lastPlayed: Pair<Long, Long>? = null
-    private val newEpisodes = NewEpisodes(dao, progressDao, { if (it in failing) throw java.io.IOException() else info(it) }, now = { 1_000L }, lastPlayed = { lastPlayed })
+    private var clock = 1_000L
+    /** Series asked for their episodes, in order. */
+    private val asked = mutableListOf<Long>()
+    /** Copies answering without any episode. */
+    private val empty = mutableSetOf<Long>()
+    /** Requests allowed per update for series without a sign of change (set before the first check). */
+    private var cap = NewEpisodes.MAX_UNSIGNALLED_REQUESTS
+    private val newEpisodes by lazy {
+        NewEpisodes(
+            dao, progressDao,
+            { asked += it; if (it in failing) throw java.io.IOException() else if (it in empty) info(it).copy(seasons = emptyList()) else info(it) },
+            now = { clock }, lastPlayed = { lastPlayed }, maxUnsignalledRequests = cap, pause = {},
+        )
+    }
 
     @Test fun firstCheckOnlyRecords_thenFlagsWhatComesAfter() = runBlocking {
         // All 3 episodes watched, the card shows the last one, finished.
@@ -90,6 +119,146 @@ class NewEpisodesTest {
         // Watching one removes it from the count.
         watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 704, SERIES, 2)
         assertEquals(listOf(705L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun seriesRemovedFromEnCours_comesBackWithItsNewEpisode() = runBlocking {
+        // All 3 watched, then "Retirer": no card left, the "Vu" marks stay.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        newEpisodes.check()
+        progressDao.deleteSeriesEpisodes(SERIES)
+        newEpisodes.check()
+        assertTrue(progress.value.isEmpty())
+
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        val card = progress.value.values.single()
+        assertEquals(704L, card.mediaId)
+        assertTrue(!card.finished && card.positionMs == 0L)
+    }
+
+
+    @Test fun providerNotSayingTheSeriesChanged_newEpisodeFoundAtTheCatalogueUpdate() = runBlocking {
+        // Some panels add an episode without moving the series' "last modified".
+        // Seen in full and removed from "en cours": it comes back all the same.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        episodes = 4
+        // Not a catalogue update (the app starting): nothing asked.
+        asked.clear()
+        newEpisodes.check()
+        assertTrue(asked.isEmpty() && progress.value.isEmpty())
+        // The catalogue was updated: asked, and the new episode is found.
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(704L, progress.value.values.single().mediaId)
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun askedWithoutASign_isBounded_andNothingNewChangesNothing() = runBlocking {
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        clock += 500
+        // Over the number allowed for this update: left for the next one.
+        asked.clear()
+        assertTrue(newEpisodes.checkGroup(GROUP) { false })
+        assertTrue(asked.isEmpty())
+        // Allowed: asked, nothing new, so no card and no flag; the look is recorded.
+        assertTrue(newEpisodes.checkGroup(GROUP) { true })
+        assertEquals(listOf(SERIES), asked)
+        assertTrue(progress.value.isEmpty() && newEpisodes.unseen.first().isEmpty())
+        assertEquals(clock, rows.value[GROUP]!!.checkedAt)
+    }
+
+    @Test fun askedWithoutASign_noAnswer_attemptRecorded_andTheNewEpisodeIsFoundLater() = runBlocking {
+        // A series whose details the provider doesn't give goes to the back of the line.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        episodes = 4
+        clock += 500
+        failing += SERIES
+        assertEquals(false, newEpisodes.check(afterUpdate = true))
+        assertEquals(clock, rows.value[GROUP]!!.checkedAt)
+        // What was known is untouched: once it answers, the episode is new.
+        failing.clear()
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(704L, progress.value.values.single().mediaId)
+    }
+
+    @Test fun askedWithoutASign_theOnesAskedLongestAgoFirst_upToTheBound() = runBlocking {
+        extras = 4; cap = 2
+        // First looks, at different times.
+        for (g in listOf("x3", GROUP, "x1", "x4", "x2")) { clock++; newEpisodes.checkGroup(g) }
+        asked.clear(); clock += 10
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(2003L, SERIES), asked)
+        // The next update goes on with the following ones, then comes round again.
+        asked.clear(); clock += 10
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(2001L, 2004L), asked)
+        asked.clear(); clock += 10
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(2002L, SERIES), asked)
+    }
+
+    @Test fun askedWithoutASign_theBoundCountsRequests_oneACopy() = runBlocking {
+        extras = 3; extraCopies = 2; cap = 3
+        newEpisodes.check()
+        asked.clear()
+        newEpisodes.check(afterUpdate = true)
+        // 1 request, then 2: the bound is reached, the other titles wait.
+        assertEquals(listOf(SERIES, 2001L, 3001L), asked)
+    }
+
+    @Test fun askedWithoutASign_oneNotAnsweringDoesNotStopTheOthers_threeInARowDo() = runBlocking {
+        extras = 4
+        newEpisodes.check()
+        failing += SERIES
+        asked.clear(); clock += 10
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(SERIES, 2001L, 2002L, 2003L, 2004L), asked)
+        // Offline, or the provider down: no use waiting for each of them.
+        failing += listOf(2001L, 2002L)
+        asked.clear(); clock += 10
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(SERIES, 2001L, 2002L), asked)
+    }
+
+    @Test fun answerWithoutAnyEpisode_isNoAnswer_theNewEpisodeStaysFlagged() = runBlocking {
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+        // A passing error at the provider: the series comes without its episodes.
+        empty += SERIES
+        assertEquals(false, newEpisodes.check(afterUpdate = true))
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+        empty.clear()
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun copyWithoutEpisodesBesideOneThatHasThem_isAnAnswer_theTitleIsFollowed() = runBlocking {
+        // A title with an empty copy for good (a 4K entry never filled), followed from now.
+        twoCopies = true; empty += OTHER
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        assertEquals(true, newEpisodes.check())
+        assertEquals(10003, rows.value[GROUP]!!.latest)
+        // Its new episode brings it back, and the change is recorded (not asked at every check).
+        episodes = 4; lastModified = 2
+        assertEquals(true, newEpisodes.check())
+        assertEquals(704L, progress.value.values.single().mediaId)
+        assertEquals(2L, rows.value[GROUP]!!.signature)
+    }
+
+    @Test fun checkThatBreaks_goesToTheBackOfTheLine_theOthersAreAsked() = runBlocking {
+        extras = 2
+        newEpisodes.check()
+        broken += GROUP
+        asked.clear(); clock += 10
+        assertEquals(false, newEpisodes.check(afterUpdate = true))
+        assertEquals(listOf(2001L, 2002L), asked)
+        assertEquals(clock, rows.value[GROUP]!!.checkedAt)
     }
 
     @Test fun episodeInProgress_cardKept() = runBlocking {

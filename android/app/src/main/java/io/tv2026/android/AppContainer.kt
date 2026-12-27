@@ -88,6 +88,7 @@ class AppContainer(context: Context) {
     val newEpisodes = io.tv2026.android.core.data.NewEpisodes(
         database.newEpisodesDao(), database.progressDao(), catalog::seriesInfo,
         lastPlayed = { ids -> titleChoices.of(io.tv2026.android.core.db.CatalogKind.SERIES, ids)?.let { it.copyId to it.updatedAt } },
+        log = { Log.i("tv2026.episodes", it) },
     )
     init {
         // Unchanged series aren't asked again: only after an upgrade that reset them (see
@@ -135,7 +136,8 @@ class AppContainer(context: Context) {
             cast.clearCaches()
             appScope.launch { runCatching { myList.refreshGroups() } }
             genres.start()
-            appScope.launch { runCatching { newEpisodes.check() } }
+            // Also the series the provider reports unchanged: some add an episode without saying so.
+            appScope.launch { runCatching { newEpisodes.check(afterUpdate = true) } }
         },
     )
     val network = NetworkMonitor(context, settings.wifiOnly, appScope)
