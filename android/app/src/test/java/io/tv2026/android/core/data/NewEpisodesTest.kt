@@ -65,7 +65,12 @@ class NewEpisodesTest {
     private val failing = mutableSetOf<Long>()
     /** The copy played last and when (the title's memory), if any. */
     private var lastPlayed: Pair<Long, Long>? = null
-    private val newEpisodes = NewEpisodes(dao, progressDao, { if (it in failing) throw java.io.IOException() else info(it) }, now = { 1_000L }, lastPlayed = { lastPlayed })
+    private var clock = 1_000L
+    /** Series asked for their episodes, in order. */
+    private val asked = mutableListOf<Long>()
+    private val newEpisodes = NewEpisodes(
+        dao, progressDao, { asked += it; if (it in failing) throw java.io.IOException() else info(it) }, now = { clock }, lastPlayed = { lastPlayed },
+    )
 
     @Test fun firstCheckOnlyRecords_thenFlagsWhatComesAfter() = runBlocking {
         // All 3 episodes watched, the card shows the last one, finished.
@@ -90,6 +95,69 @@ class NewEpisodesTest {
         // Watching one removes it from the count.
         watched.value = watched.value + WatchedEntity(MediaKind.EPISODE, 704, SERIES, 2)
         assertEquals(listOf(705L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun seriesRemovedFromEnCours_comesBackWithItsNewEpisode() = runBlocking {
+        // All 3 watched, then "Retirer": no card left, the "Vu" marks stay.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        progressDao.upsert(ProgressEntity(MediaKind.EPISODE, 703, 10, 10, "Série", 5, "mp4", "S1 É3", SERIES, null, finished = true))
+        newEpisodes.check()
+        progressDao.deleteSeriesEpisodes(SERIES)
+        newEpisodes.check()
+        assertTrue(progress.value.isEmpty())
+
+        episodes = 4; lastModified = 2
+        newEpisodes.check()
+        val card = progress.value.values.single()
+        assertEquals(704L, card.mediaId)
+        assertTrue(!card.finished && card.positionMs == 0L)
+    }
+
+
+    @Test fun providerNotSayingTheSeriesChanged_newEpisodeFoundAtTheCatalogueUpdate() = runBlocking {
+        // Some panels add an episode without moving the series' "last modified".
+        // Seen in full and removed from "en cours": it comes back all the same.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        episodes = 4
+        // Not a catalogue update (the app starting): nothing asked.
+        asked.clear()
+        newEpisodes.check()
+        assertTrue(asked.isEmpty() && progress.value.isEmpty())
+        // The catalogue was updated: asked, and the new episode is found.
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(704L, progress.value.values.single().mediaId)
+        assertEquals(listOf(704L), newEpisodes.unseen.first()[GROUP]!!.map { it.id })
+    }
+
+    @Test fun askedWithoutASign_isBounded_andNothingNewChangesNothing() = runBlocking {
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        clock += 500
+        // Over the number allowed for this update: left for the next one.
+        asked.clear()
+        assertTrue(newEpisodes.checkGroup(GROUP) { false })
+        assertTrue(asked.isEmpty())
+        // Allowed: asked, nothing new, so no card and no flag; the look is recorded.
+        assertTrue(newEpisodes.checkGroup(GROUP) { true })
+        assertEquals(listOf(SERIES), asked)
+        assertTrue(progress.value.isEmpty() && newEpisodes.unseen.first().isEmpty())
+        assertEquals(clock, rows.value[GROUP]!!.checkedAt)
+    }
+
+    @Test fun askedWithoutASign_noAnswer_attemptRecorded_andTheNewEpisodeIsFoundLater() = runBlocking {
+        // A series whose details the provider doesn't give goes to the back of the line.
+        watched.value = (1..3).map { WatchedEntity(MediaKind.EPISODE, 700L + it, SERIES, 1) }
+        newEpisodes.check()
+        episodes = 4
+        clock += 500
+        failing += SERIES
+        assertEquals(false, newEpisodes.check(afterUpdate = true))
+        assertEquals(clock, rows.value[GROUP]!!.checkedAt)
+        // What was known is untouched: once it answers, the episode is new.
+        failing.clear()
+        newEpisodes.check(afterUpdate = true)
+        assertEquals(704L, progress.value.values.single().mediaId)
     }
 
     @Test fun episodeInProgress_cardKept() = runBlocking {
