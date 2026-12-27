@@ -12,6 +12,7 @@ export const VIDEO_EXTENSIONS: ReadonlySet<string> = new Set([
   '.mkv',
   '.mp4',
   '.avi',
+  '.divx',
   '.m4v',
   '.mov',
   '.ts',
@@ -32,7 +33,7 @@ export const MIN_VIDEO_BYTES = 1_000_000
 export const RELEASE_TAGS: ReadonlySet<string> = new Set(
   (
     'cam ts hdcam vost vostfr vostfra vostf stfr subfr vf vff vfq vfi vf2 truefrench french ' +
-    'multi multivf subfrench 4k uhd hdr hdr10 dv ' +
+    'multi multivf subfrench 4k 4kl uhd fhd sd hdr hdr10 dv ' +
     '2160p 1080p 720p 480p x264 x265 h264 h265 hevc web webrip webdl bluray brrip dvdrip hdtv remux'
   ).split(' ')
 )
@@ -61,15 +62,74 @@ export function parseEpisodeName(
 }
 
 const YEAR = /\(?\b((?:19|20)\d{2})\b\)?/g
+/** Provider country/language prefixes on catalogue movie names ("CA - ", "FR -4KL ", etc.). */
+const CATALOG_PREFIX = /^\s*[|[]?\s*(?:FR|CA|BE|CH|US|UK|EN|VF|VO)\.?\s*[-|:\]]\s*/i
+/** Leading quality markers added by some providers ("4KL ", "UHD ", "FHD "). */
+const LEADING_QUALITY = /^\s*(?:4KL|4K|UHD|FHD|HD|SD)\b[\s:|-]*/i
+/** Trailing Unicode superscript quality tags ("ᵁᴴᴰ", "ˢᴰ", "ᴴᴰ", "ᶠᴴᴰ", "⁴ᴷ") or "(V)". */
+const SUPERSCRIPT_QUALITY: Readonly<Record<string, string>> = {
+  'ᵁ': 'u',
+  'ᴴ': 'h',
+  'ᴰ': 'd',
+  'ˢ': 's',
+  'ᶠ': 'f',
+  'ᴷ': 'k',
+  '⁴': '4'
+}
+const SUPERSCRIPT_RE = /[ᵁᴴᴰˢᶠᴷ⁴]/g
+const TRAILING_V_TAG = /\s*\(\s*V\s*\)\s*$/i
+/** Media-manager external ID tags ("{imdb-tt0120623}", "{tmdb-9487}"). */
+const IMDB_TAG_RE = /\{imdb-(tt\d{6,10})\}/i
+const EXTERNAL_ID_TAG_RE = /\s*\{(?:imdb|tmdb)-[a-z0-9_-]+\}/gi
+
+/**
+ * Extract an IMDb id from `{imdb-ttNNN}` in the file name, or (for series
+ * episodes) from its parent folder names up to two levels up.
+ */
+export function extractImdbId(filePath: string): string | null {
+  const normalized = filePath.replace(/\\/g, '/')
+  let cur = normalized
+  for (let depth = 0; depth < 3; depth++) {
+    const base = path.posix.basename(cur)
+    const m = IMDB_TAG_RE.exec(base)
+    if (m?.[1]) return m[1].toLowerCase()
+    const parent = path.posix.dirname(cur)
+    if (!parent || parent === cur) break
+    cur = parent
+  }
+  return null
+}
+
+/**
+ * Clean display title for a scanned library file: drops the video extension and
+ * media-manager external ID tags (`{imdb-tt...}`, `{tmdb-...}`), keeping year,
+ * part suffixes ("- Partie 1") and language markers intact.
+ */
+export function cleanLibraryTitle(filePath: string): string {
+  const base = path.basename(filePath)
+  const stem = withoutVideoExtension(base)
+  const cleaned = stem.replace(EXTERNAL_ID_TAG_RE, '').replace(/\s{2,}/g, ' ').trim()
+  return cleaned || stem || base
+}
 
 /**
  * Comparable key of a movie title, for a file name as well as a catalogue name:
- * no video extension, no FR prefix, dots/underscores as spaces, the year taken
- * apart (the last one; what follows it is release noise), trailing release
- * tags dropped, then the search normalisation.
+ * no video extension, no provider country/quality prefix, `&` aligned with `et`,
+ * dots/underscores as spaces, the year taken apart (the last one; what follows
+ * it is release noise), trailing release/superscript tags dropped, then search
+ * normalisation.
  */
 export function movieTitleKey(fileName: string): { key: string; year: number | null } {
-  let title = displayName(withoutVideoExtension(fileName)).replace(/[._]+/g, ' ')
+  let title = displayName(withoutVideoExtension(fileName))
+  const withoutCountry = title.replace(CATALOG_PREFIX, '')
+  if (normalizeForSearch(withoutCountry) !== '') title = withoutCountry
+  const withoutQuality = title.replace(LEADING_QUALITY, '')
+  if (normalizeForSearch(withoutQuality) !== '') title = withoutQuality
+  title = title
+    .replace(SUPERSCRIPT_RE, (ch) => SUPERSCRIPT_QUALITY[ch] ?? '')
+    .replace(TRAILING_V_TAG, '')
+    .replace(/&/g, ' et ')
+    .replace(/[._]+/g, ' ')
   let year: number | null = null
   const years = [...title.matchAll(YEAR)]
   const last = years[years.length - 1]

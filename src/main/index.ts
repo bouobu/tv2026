@@ -27,6 +27,7 @@ import { createProgressSink } from './player/progressTracker'
 import { addRecording, backfillLibraryOnce } from './library/libraryFeed'
 import { refreshLibraryCatalog } from './ipc/handlers'
 import { attachLibraryProbe, kickLibraryProbe, stopLibraryProbe } from './library/libraryProbe'
+import { attachLibraryPosters, stopLibraryPosters } from './library/libraryPosters'
 import { reminderScheduler } from './reminders/ReminderScheduler'
 import { remoteServer } from './remoteServer/RemoteServer'
 import { wireRemoteServer } from './remoteServer/wire'
@@ -301,6 +302,7 @@ if (!gotLock) {
     // subtitle tracks of the files not read yet (local files, no connection).
     const emitLibrary = makeEmitter(getWindows)
     attachLibraryProbe(() => emitLibrary(EventChannels.LIBRARY_CHANGED, {}))
+    attachLibraryPosters(() => emitLibrary(EventChannels.LIBRARY_CHANGED, {}))
     setTimeout(kickLibraryProbe, 20_000)
 
     installCsp()
@@ -418,9 +420,13 @@ if (!gotLock) {
     // fresh (including Synology NAS folders) without blocking launch or UI navigation.
     const startupScanTimer = setTimeout(() => {
       if (isAppQuitting()) return
-      void refreshLibraryCatalog('démarrage').catch((e) => {
-        appLog.warn('library', `Scan au démarrage ignoré : ${(e as Error).message}`)
-      })
+      void refreshLibraryCatalog('démarrage')
+        .then(() => {
+          emitLibrary(EventChannels.LIBRARY_CHANGED, {})
+        })
+        .catch((e) => {
+          appLog.warn('library', `Scan au démarrage ignoré : ${(e as Error).message}`)
+        })
     }, 2500)
     startupScanTimer.unref?.()
 
@@ -443,6 +449,7 @@ app.on('before-quit', () => {
   }
   releaseAllKeepAwake()
   stopLibraryProbe()
+  stopLibraryPosters()
   remoteServer.disposeForShutdown()
   reminderScheduler.stop()
   playerController.disposeForShutdown()

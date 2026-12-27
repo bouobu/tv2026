@@ -11,6 +11,7 @@ import type { LibraryItem, LibraryRefreshResult } from '@shared/index'
 import type { NewLibraryItem } from '../store/libraryRepo'
 import {
   VIDEO_EXTENSIONS,
+  cleanLibraryTitle,
   isLibraryVideo,
   isPathInside,
   movieTitleKey,
@@ -33,6 +34,7 @@ export interface Candidate {
   name: string
   year: number | null
   image: string | null
+  sourceId?: string
 }
 
 export interface LibraryRepoPort {
@@ -185,21 +187,61 @@ export function buildMovieIndex(rows: Candidate[]): Map<string, Candidate[]> {
   return index
 }
 
-/** The single catalogue movie a file points to, or null (none or ambiguous). */
+function candidateYear(c: Candidate): number | null {
+  return c.year ?? movieTitleKey(c.name).year
+}
+
+/**
+ * The catalogue movie a file points to, or null when absent or genuinely
+ * ambiguous (same title, no year on the file, and multiple distinct years in
+ * the catalogue such as "Dune (1984)" vs "Dune (2021)"). When multiple versions
+ * of the same movie exist (e.g. FHD + 4K, FR + MULTI, or multi-IPTV sources),
+ * picks the best candidate (exact year, poster, master source, lowest streamId).
+ */
 export function matchMovie(
   key: { key: string; year: number | null },
-  index: Map<string, Candidate[]>
+  index: Map<string, Candidate[]>,
+  masterSourceId?: string
 ): { streamId: number; image: string | null } | null {
   let found = index.get(key.key) ?? []
   if (key.year !== null) {
     found = found.filter((c) => {
-      const year = c.year ?? movieTitleKey(c.name).year
+      const year = candidateYear(c)
       return year === null || year === key.year
     })
   }
-  if (found.length !== 1) return null
-  const only = found[0]!
-  return { streamId: only.streamId, image: only.image }
+  if (found.length === 0) return null
+  if (found.length === 1) {
+    const only = found[0]!
+    return { streamId: only.streamId, image: only.image }
+  }
+  // Without a year on the file, multiple distinct release years remain genuinely ambiguous.
+  if (key.year === null) {
+    const distinctYears = new Set<number>()
+    for (const c of found) {
+      const y = candidateYear(c)
+      if (y !== null) distinctYears.add(y)
+    }
+    if (distinctYears.size > 1) return null
+  }
+  const scored = [...found].sort((a, b) => {
+    if (key.year !== null) {
+      const aExact = candidateYear(a) === key.year ? 1 : 0
+      const bExact = candidateYear(b) === key.year ? 1 : 0
+      if (aExact !== bExact) return bExact - aExact
+    }
+    const aImg = a.image ? 1 : 0
+    const bImg = b.image ? 1 : 0
+    if (aImg !== bImg) return bImg - aImg
+    if (masterSourceId) {
+      const aMaster = a.sourceId === masterSourceId ? 1 : 0
+      const bMaster = b.sourceId === masterSourceId ? 1 : 0
+      if (aMaster !== bMaster) return bMaster - aMaster
+    }
+    return a.streamId - b.streamId
+  })
+  const best = scored[0]!
+  return { streamId: best.streamId, image: best.image }
 }
 
 function bareName(filePath: string): string {
@@ -210,7 +252,8 @@ function bareName(filePath: string): string {
 function classify(
   file: ScannedFile,
   movieIndex: Map<string, Candidate[]>,
-  findSeries: (name: string) => { seriesId: number; image: string | null } | null
+  findSeries: (name: string) => { seriesId: number; image: string | null } | null,
+  masterSourceId?: string
 ): NewLibraryItem {
   const ext = path.extname(file.path).replace(/^\./, '').toLowerCase() || null
   const base: NewLibraryItem = {
@@ -242,8 +285,37 @@ function classify(
     }
   }
   if (file.top === 'Séries') return base
-  const movie = matchMovie(movieTitleKey(path.basename(file.path)), movieIndex)
-  return movie ? { ...base, kind: 'movie', streamId: movie.streamId, image: movie.image } : base
+  const movie = matchMovie(movieTitleKey(path.basename(file.path)), movieIndex, masterSourceId)
+  if (movie) {
+    return {
+      ...base,
+      kind: 'movie',
+      title: cleanLibraryTitle(file.path),
+      streamId: movie.streamId,
+      image: movie.image
+    }
+  }
+  // Trust the user's top-level "Films" folder even when the provider catalogue has no match.
+  if (file.top === 'Films') {
+    return {
+      ...base,
+      kind: 'movie',
+      title: cleanLibraryTitle(file.path)
+    }
+  }
+  return base
+}
+
+/** True when re-classifying an already-scanned entry brings strictly richer metadata. */
+function shouldUpgradeScannedEntry(existing: LibraryItem, next: NewLibraryItem): boolean {
+  if (existing.source !== 'scan') return false
+  if (existing.kind === 'file' && next.kind !== 'file') return true
+  if (existing.kind !== next.kind) return false
+  if (existing.streamId == null && next.streamId != null) return true
+  if (existing.seriesId == null && next.seriesId != null) return true
+  if (!existing.image && next.image) return true
+  if (existing.title !== next.title && /\{(?:imdb|tmdb)-/i.test(existing.title)) return true
+  return false
 }
 
 export async function scanLibrary(opts: {
@@ -252,9 +324,10 @@ export async function scanLibrary(opts: {
   busyKeys: ReadonlySet<string>
   movieIndex: Map<string, Candidate[]>
   findSeries: (name: string) => { seriesId: number; image: string | null } | null
+  masterSourceId?: string
   repo: LibraryRepoPort
 }): Promise<LibraryRefreshResult> {
-  const { downloadDir, busyKeys, movieIndex, findSeries, repo } = opts
+  const { downloadDir, busyKeys, movieIndex, findSeries, masterSourceId, repo } = opts
   const extraDirs = (opts.extraDirs ?? []).filter((d) => d.trim().length > 0)
 
   const folderMissing = !!downloadDir && !(await pathAccessible(downloadDir))
@@ -299,18 +372,31 @@ export async function scanLibrary(opts: {
   const configuredRoots = [downloadDir, ...extraDirs].filter((d): d is string => Boolean(d))
   const toUpdateSize: Array<{ id: number; sizeBytes: number }> = []
   const toUpsert: NewLibraryItem[] = []
+  let addedCount = 0
   for (const file of allFiles) {
     const key = pathKey(file.path)
     if (busyKeys.has(key)) continue // still being written
     const entry = known.get(key)
     if (entry) {
-      // Known file: only its size may change; never overwrite what a download knew.
+      // Never overwrite what a download/recording knew; only upgrade scanned entries
+      // when improved rules or a fresher catalogue give richer classification/poster.
+      if (entry.source === 'scan') {
+        const next = classify(file, movieIndex, findSeries, masterSourceId)
+        if (shouldUpgradeScannedEntry(entry, next)) {
+          toUpsert.push({
+            ...next,
+            image: next.image ?? entry.image
+          })
+          continue
+        }
+      }
       if (entry.sizeBytes !== file.sizeBytes) {
         toUpdateSize.push({ id: entry.id, sizeBytes: file.sizeBytes })
       }
       continue
     }
-    toUpsert.push(classify(file, movieIndex, findSeries))
+    addedCount++
+    toUpsert.push(classify(file, movieIndex, findSeries, masterSourceId))
   }
 
   const anchorCache = new Map<string, boolean>()
@@ -356,7 +442,7 @@ export async function scanLibrary(opts: {
   else commit()
 
   return {
-    added: toUpsert.length,
+    added: addedCount,
     removed: gone.length,
     folderMissing,
     ...(missingExtraDirs.length > 0 ? { missingExtraDirs } : {})

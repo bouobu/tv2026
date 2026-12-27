@@ -14,6 +14,9 @@
 import { request, Agent } from 'undici'
 
 const TMDB_BASE = 'https://api.themoviedb.org/3'
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w342'
+const IMDB_ID_RE = /^tt\d{6,10}$/
+const POSTER_PATH_RE = /^\/[a-zA-Z0-9._-]+\.(?:jpg|jpeg|png|webp)$/i
 const USER_AGENT = 'tv2026/0.1 (+https://github.com/charles331/tv2026)'
 const HEADERS_TIMEOUT_MS = 10_000
 const BODY_TIMEOUT_MS = 15_000
@@ -86,6 +89,79 @@ export async function fetchTmdbMovie(apiKey: string, tmdbId: number): Promise<Tm
     return parseTmdbMovie(JSON.parse(text))
   } catch (e) {
     console.warn(`[tmdb] fetch failed for id ${tmdbId}: ${(e as Error)?.message}`)
+    return null
+  } finally {
+    await agent.close().catch(() => undefined)
+  }
+}
+
+/** Build the TMDB `/find/{imdbId}` endpoint URL. Exposed for testing. */
+export function buildTmdbFindByImdbUrl(imdbId: string, apiKey: string): string | null {
+  const clean = imdbId.trim().toLowerCase()
+  if (!IMDB_ID_RE.test(clean) || !apiKey) return null
+  const u = new URL(`${TMDB_BASE}/find/${clean}`)
+  u.searchParams.set('api_key', apiKey)
+  u.searchParams.set('external_source', 'imdb_id')
+  u.searchParams.set('language', 'fr-FR')
+  return u.toString()
+}
+
+/**
+ * Extract a validated TMDB poster URL (`https://image.tmdb.org/t/p/w342/...`)
+ * from a `/find/{imdbId}` response. Pure / unit-testable.
+ */
+export function parseTmdbPosterFromFind(
+  raw: unknown,
+  prefer: 'movie' | 'tv' = 'movie'
+): string | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const obj = raw as Record<string, unknown>
+  const order = prefer === 'tv' ? ['tv_results', 'movie_results'] : ['movie_results', 'tv_results']
+  for (const key of order) {
+    const list = obj[key]
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      if (typeof item !== 'object' || item === null) continue
+      const poster = (item as Record<string, unknown>).poster_path
+      if (typeof poster === 'string' && POSTER_PATH_RE.test(poster)) {
+        return `${TMDB_POSTER_BASE}${poster}`
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Fetch the poster URL for an IMDb id (e.g. `"tt0120623"`) via TMDB `/find`.
+ * Best-effort: returns null on any error, never throws.
+ */
+export async function fetchTmdbPosterByImdb(
+  apiKey: string,
+  imdbId: string,
+  prefer: 'movie' | 'tv' = 'movie'
+): Promise<string | null> {
+  const url = buildTmdbFindByImdbUrl(imdbId, apiKey)
+  if (!url) return null
+  const agent = new Agent({
+    headersTimeout: HEADERS_TIMEOUT_MS,
+    bodyTimeout: BODY_TIMEOUT_MS,
+    connect: { timeout: HEADERS_TIMEOUT_MS }
+  })
+  try {
+    const res = await request(url, {
+      method: 'GET',
+      dispatcher: agent,
+      headers: { 'user-agent': USER_AGENT, accept: 'application/json' }
+    })
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      await res.body.dump().catch(() => undefined)
+      console.warn(`[tmdb] ${maskKey(url)} -> ${res.statusCode}`)
+      return null
+    }
+    const text = await res.body.text()
+    return parseTmdbPosterFromFind(JSON.parse(text), prefer)
+  } catch (e) {
+    console.warn(`[tmdb] find failed for ${imdbId}: ${(e as Error)?.message}`)
     return null
   } finally {
     await agent.close().catch(() => undefined)

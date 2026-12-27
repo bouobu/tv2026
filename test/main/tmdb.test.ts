@@ -10,7 +10,14 @@ vi.mock('undici', () => {
   return { Agent, request: requestMock }
 })
 
-import { parseTmdbMovie, buildTmdbMovieUrl, fetchTmdbMovie } from '../../src/main/tmdb/TmdbClient'
+import {
+  parseTmdbMovie,
+  buildTmdbMovieUrl,
+  fetchTmdbMovie,
+  buildTmdbFindByImdbUrl,
+  parseTmdbPosterFromFind,
+  fetchTmdbPosterByImdb
+} from '../../src/main/tmdb/TmdbClient'
 
 function fakeRes(statusCode: number, body: string) {
   return {
@@ -109,5 +116,41 @@ describe('fetchTmdbMovie', () => {
     expect(await fetchTmdbMovie('KEY', 0)).toBeNull()
     expect(await fetchTmdbMovie('KEY', -5)).toBeNull()
     expect(requestMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('TMDB find by IMDb id', () => {
+  it('builds a validated /find URL and rejects malformed ids', () => {
+    expect(buildTmdbFindByImdbUrl('tt0120623', 'KEY123')).toBe(
+      'https://api.themoviedb.org/3/find/tt0120623?api_key=KEY123&external_source=imdb_id&language=fr-FR'
+    )
+    expect(buildTmdbFindByImdbUrl('../evil', 'KEY123')).toBeNull()
+    expect(buildTmdbFindByImdbUrl('tt12', 'KEY123')).toBeNull()
+    expect(buildTmdbFindByImdbUrl('tt0120623', '')).toBeNull()
+  })
+
+  it('extracts a validated poster URL respecting movie/tv preference', () => {
+    const payload = {
+      movie_results: [{ poster_path: '/moviePoster.jpg' }],
+      tv_results: [{ poster_path: '/tvPoster.png' }]
+    }
+    expect(parseTmdbPosterFromFind(payload, 'movie')).toBe(
+      'https://image.tmdb.org/t/p/w342/moviePoster.jpg'
+    )
+    expect(parseTmdbPosterFromFind(payload, 'tv')).toBe(
+      'https://image.tmdb.org/t/p/w342/tvPoster.png'
+    )
+    expect(parseTmdbPosterFromFind({ movie_results: [{ poster_path: '/bad/../x.jpg' }] })).toBeNull()
+  })
+
+  it('fetches the poster via /find and swallows errors', async () => {
+    requestMock.mockResolvedValueOnce(
+      fakeRes(200, JSON.stringify({ movie_results: [{ poster_path: '/abc123.jpg' }] }))
+    )
+    expect(await fetchTmdbPosterByImdb('KEY', 'tt0120623', 'movie')).toBe(
+      'https://image.tmdb.org/t/p/w342/abc123.jpg'
+    )
+    requestMock.mockResolvedValueOnce(fakeRes(404, '{}'))
+    expect(await fetchTmdbPosterByImdb('KEY', 'tt0120623', 'movie')).toBeNull()
   })
 })

@@ -196,6 +196,26 @@ export function updateLibraryItemSize(id: number, sizeBytes: number): void {
   getDb().prepare('UPDATE library_items SET size_bytes = ? WHERE id = ?').run(sizeBytes, id)
 }
 
+/** Library movies and episodes that still lack a poster image. */
+export function listItemsMissingImage(): {
+  id: number
+  kind: 'movie' | 'episode'
+  filePath: string
+}[] {
+  return getDb()
+    .prepare(
+      `SELECT id, kind, file_path AS filePath FROM library_items
+       WHERE kind IN ('movie', 'episode') AND (image IS NULL OR image = '')
+       ORDER BY added_at DESC, id DESC`
+    )
+    .all() as { id: number; kind: 'movie' | 'episode'; filePath: string }[]
+}
+
+/** Persist a poster URL resolved in the background (e.g. via IMDb/TMDB). */
+export function updateLibraryItemImage(id: number, image: string): void {
+  getDb().prepare('UPDATE library_items SET image = ? WHERE id = ?').run(image, id)
+}
+
 /** Small flags of the Bibliothèque (e.g. the one-time backfill is done). */
 export function getLibraryFlag(key: string): string | null {
   const row = getDb().prepare('SELECT value FROM library_meta WHERE key = ?').get(key) as

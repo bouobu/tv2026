@@ -62,8 +62,30 @@ describe('matchMovie', () => {
     expect(matchMovie(movieTitleKey('Dune (2021).mkv'), idx)).toEqual({ streamId: 1, image: 'i1' })
     expect(matchMovie(movieTitleKey('Dune.2021.1080p.mkv'), idx)).toEqual({ streamId: 1, image: 'i1' })
   })
-  it('gives up when the name fits several movies', () => {
+  it('gives up when the name fits several movies of different years', () => {
     expect(matchMovie(movieTitleKey('Dune.mkv'), idx)).toBeNull()
+  })
+  it('picks the best candidate when several versions or sources match the same movie', () => {
+    const multi = buildMovieIndex([
+      { streamId: 10, name: 'Aladdin (1992)', year: 1992, image: null, sourceId: 'child' },
+      { streamId: 20, name: 'FR - Aladdin', year: null, image: 'poster-no-year', sourceId: 'master' },
+      { streamId: 30, name: 'Aladdin (1992)', year: 1992, image: 'poster-child', sourceId: 'child' },
+      { streamId: 40, name: 'FR - Aladdin (1992)', year: 1992, image: 'poster-master', sourceId: 'master' }
+    ])
+    expect(matchMovie(movieTitleKey('Aladdin (1992) {imdb-tt0103639}.avi'), multi, 'master')).toEqual({
+      streamId: 40,
+      image: 'poster-master'
+    })
+  })
+  it('resolves a yearless file when all matching candidates refer to a single release year', () => {
+    const singleYear = buildMovieIndex([
+      { streamId: 50, name: 'FR - Arnaud Tsamère - Chose Promise', year: null, image: null },
+      { streamId: 51, name: 'FR - Arnaud Tsamère - Chose Promise - 2013', year: 2013, image: 'poster-2013' }
+    ])
+    expect(matchMovie(movieTitleKey('Arnaud Tsamere - Chose promise.avi'), singleYear)).toEqual({
+      streamId: 51,
+      image: 'poster-2013'
+    })
   })
 })
 
@@ -196,5 +218,110 @@ describe('scanLibrary', () => {
     expect(res.added).toBe(2)
     expect(txCalls).toBe(1)
     expect(upsertsInTx).toEqual([true, true])
+  })
+
+  it('classifies unmatched videos (including .divx) under Films/ as movies with clean titles, and upgrades previously scanned file entries', async () => {
+    const diskDir = await mkdtemp(join(tmpdir(), 'tv2026-films-'))
+    try {
+      await mkdir(join(diskDir, 'Films', 'Absent (2020)'), { recursive: true })
+      await mkdir(join(diskDir, 'Films', 'Atlantide (2001)'), { recursive: true })
+      await mkdir(join(diskDir, 'Films', 'Aladdin (1992)'), { recursive: true })
+      const absentPath = join(diskDir, 'Films', 'Absent (2020)', 'Absent (2020) {imdb-tt1234567}.mkv')
+      const divxPath = join(diskDir, 'Films', 'Atlantide (2001)', 'Atlantide (2001) {imdb-tt0230011}.divx')
+      const aladdinPath = join(diskDir, 'Films', 'Aladdin (1992)', 'Aladdin (1992) {imdb-tt0103639}.avi')
+      const rootFilePath = join(diskDir, 'Vacances.mp4')
+      await writeFile(absentPath, MB2)
+      await writeFile(divxPath, MB2)
+      await writeFile(aladdinPath, MB2)
+      await writeFile(rootFilePath, MB2)
+
+      const upserted: Array<{
+        kind: string
+        title: string
+        streamId: number | null
+        image: string | null
+        filePath: string
+      }> = []
+      const existing = [
+        // Previously misclassified as 'file' under Films/ -> must be upgraded to 'movie'
+        {
+          id: 1,
+          kind: 'file',
+          source: 'scan',
+          streamId: null,
+          seriesId: null,
+          seriesName: null,
+          season: null,
+          episode: null,
+          title: 'Aladdin (1992) {imdb-tt0103639}',
+          image: null,
+          filePath: aladdinPath,
+          sizeBytes: MB2.length,
+          addedAt: 1,
+          containerExtension: 'avi'
+        },
+        // Previously scanned movie already carrying a TMDB poster -> must keep its poster when re-checked
+        {
+          id: 2,
+          kind: 'movie',
+          source: 'scan',
+          streamId: null,
+          seriesId: null,
+          seriesName: null,
+          season: null,
+          episode: null,
+          title: 'Absent (2020) {imdb-tt1234567}',
+          image: 'https://image.tmdb.org/t/p/w342/kept.jpg',
+          filePath: absentPath,
+          sizeBytes: MB2.length,
+          addedAt: 1,
+          containerExtension: 'mkv'
+        }
+      ]
+      const repo = {
+        list: () => existing as never,
+        upsert: (item: (typeof upserted)[number]) => void upserted.push(item),
+        updateSize: () => undefined,
+        remove: () => undefined
+      }
+
+      const res = await scanLibrary({
+        downloadDir: null,
+        extraDirs: [diskDir],
+        busyKeys: new Set(),
+        movieIndex: buildMovieIndex([
+          { streamId: 11, name: 'Aladdin (1992)', year: 1992, image: 'p-child', sourceId: 'child' },
+          { streamId: 12, name: 'FR - Aladdin (1992)', year: 1992, image: 'p-master', sourceId: 'master' }
+        ]),
+        masterSourceId: 'master',
+        findSeries: () => null,
+        repo
+      })
+
+      // Only the 2 brand-new files (divx + Vacances) count as `added`
+      expect(res.added).toBe(2)
+      expect(upserted.find((u) => u.filePath === divxPath)).toMatchObject({
+        kind: 'movie',
+        title: 'Atlantide (2001)',
+        streamId: null
+      })
+      expect(upserted.find((u) => u.filePath === rootFilePath)).toMatchObject({
+        kind: 'file',
+        title: 'Vacances'
+      })
+      expect(upserted.find((u) => u.filePath === aladdinPath)).toMatchObject({
+        kind: 'movie',
+        title: 'Aladdin (1992)',
+        streamId: 12,
+        image: 'p-master'
+      })
+      expect(upserted.find((u) => u.filePath === absentPath)).toMatchObject({
+        kind: 'movie',
+        title: 'Absent (2020)',
+        image: 'https://image.tmdb.org/t/p/w342/kept.jpg'
+      })
+    } finally {
+      await rm(diskDir, { recursive: true, force: true })
+    }
   })
 })

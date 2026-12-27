@@ -52,6 +52,7 @@ import {
   pathKey
 } from '../library/libraryLogic'
 import { buildMovieIndex, resolveLibraryFile, scanLibrary } from '../library/scanLibrary'
+import { kickLibraryPosters } from '../library/libraryPosters'
 import { kickLibraryProbe } from '../library/libraryProbe'
 import { assertAllowedM3uFile, rememberPickedM3uFile } from './m3uFileGuard'
 import { removeLibraryFile } from '../library/removeLibraryFile'
@@ -1613,11 +1614,15 @@ export function refreshLibraryCatalog(trigger: 'démarrage' | 'manuel' = 'manuel
     if (!downloadDir && extraLibraryDirs.length === 0) {
       return { added: 0, removed: 0, folderMissing: false }
     }
-    const seriesByName = new Map<string, { seriesId: number; image: string | null }[]>()
+    const masterSourceId = connectionsStore.getMasterConnectionId()
+    const seriesByName = new Map<
+      string,
+      { seriesId: number; image: string | null; sourceId?: string }[]
+    >()
     for (const s of seriesRepo.listSeriesNames()) {
       const key = normalizeForSearch(s.name)
       const list = seriesByName.get(key) ?? []
-      list.push({ seriesId: s.seriesId, image: s.cover })
+      list.push({ seriesId: s.seriesId, image: s.cover, sourceId: s.sourceId })
       seriesByName.set(key, list)
     }
     const result = await scanLibrary({
@@ -1625,9 +1630,21 @@ export function refreshLibraryCatalog(trigger: 'démarrage' | 'manuel' = 'manuel
       extraDirs: extraLibraryDirs,
       busyKeys: libraryBusyKeys(),
       movieIndex: buildMovieIndex(catalogRepo.listMovieCandidates()),
+      masterSourceId,
       findSeries: (name) => {
         const found = seriesByName.get(normalizeForSearch(name)) ?? []
-        return found.length === 1 ? found[0]! : null
+        if (found.length === 0) return null
+        if (found.length === 1) return found[0]!
+        const best = [...found].sort((a, b) => {
+          const aImg = a.image ? 1 : 0
+          const bImg = b.image ? 1 : 0
+          if (aImg !== bImg) return bImg - aImg
+          const aMaster = a.sourceId === masterSourceId ? 1 : 0
+          const bMaster = b.sourceId === masterSourceId ? 1 : 0
+          if (aMaster !== bMaster) return bMaster - aMaster
+          return a.seriesId - b.seriesId
+        })[0]!
+        return { seriesId: best.seriesId, image: best.image }
       },
       repo: {
         list: libraryRepo.listLibraryItems,
@@ -1637,6 +1654,7 @@ export function refreshLibraryCatalog(trigger: 'démarrage' | 'manuel' = 'manuel
         runInTransaction: libraryRepo.runLibraryTransaction
       }
     })
+    kickLibraryPosters()
     const elapsedMs = Date.now() - t0
     appLog.info(
       'library',
