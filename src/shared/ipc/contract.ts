@@ -17,6 +17,7 @@ import type { Result } from '../types/common'
 import type { SendFeedbackRequest, SendFeedbackResponse } from '../types/feedback'
 import type { LibraryListing, LibraryRefreshResult } from '../types/library'
 import type { RemoteNavEvent, RemoteSearchEvent, RemoteServerStatus } from '../types/remoteServer'
+import type { HouseholdNotice, HouseholdStatus } from '../types/household'
 import type {
   AppInfo,
   AppSettings,
@@ -276,6 +277,15 @@ export interface IpcContract {
     request: { device: 'samsung' | 'phone' | 'all' }
     response: RemoteServerStatus
   }
+
+  // « Appareils de la maison »
+  [InvokeChannels.HOUSEHOLD_STATUS]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_START_PAIRING]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_CANCEL_PAIRING]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_JOIN]: { request: { code: string }; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_LEAVE]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_FORGET]: { request: { peerId: string }; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_SYNC_NOW]: { request: void; response: HouseholdStatus }
 }
 
 /** Map of event channel -> payload pushed from main to renderer. */
@@ -302,6 +312,8 @@ export interface EventContract {
   [EventChannels.REMOTE_WEB_SEARCH]: RemoteSearchEvent
   [EventChannels.REMOTE_WEB_PLAY]: PlayRequest
   [EventChannels.REMOTE_WEB_CATALOG_REFRESHED]: Record<string, never>
+  [EventChannels.HOUSEHOLD_STATUS]: HouseholdStatus
+  [EventChannels.HOUSEHOLD_NOTICE]: HouseholdNotice
 }
 
 /**

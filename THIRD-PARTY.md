@@ -80,6 +80,7 @@ permissives (essentiellement **MIT**) :
 | better-sqlite3 | MIT | cache local |
 | undici | MIT | client HTTP |
 | electron-updater | MIT | mises à jour auto |
+| bonjour-service (avec multicast-dns, dns-packet, thunky, @leichtgewicht/ip-codec, fast-deep-equal) | MIT | recherche des appareils de la maison sur le réseau local |
 
 La liste complète et exacte est dans `package.json` / `pnpm-lock.yaml`.
 

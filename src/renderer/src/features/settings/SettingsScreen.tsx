@@ -32,6 +32,7 @@ import { ExtraLibraryDirsCard } from './ExtraLibraryDirsCard'
 import { MultiConnectionsCard } from './MultiConnectionsCard'
 import { useConnections } from '../../lib/connections'
 import { RecoSettingsCard } from './RecoSettingsCard'
+import { HouseholdCard } from './HouseholdCard'
 import { formatDateFromEpochSecs, formatPercent, formatSpeed } from '../../lib/format'
 
 /**
@@ -993,6 +994,7 @@ export function SettingsScreen({
           onSourceChanged?.(catalogChanged)
         }}
       />
+      <HouseholdCard />
       </>
       )}
 

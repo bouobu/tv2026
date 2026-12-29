@@ -624,6 +624,29 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE library_items ADD COLUMN probe_attempts INTEGER NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS idx_library_probed ON library_items(probed_at);
     `
+  },
+  {
+    version: 16,
+    description:
+      '« Appareils de la maison »: the household\'s records held by this PC (never the ones carrying secrets)',
+    up: /* sql */ `
+      -- One row per synced fact (a resume point, a « Vu », a favourite…), as on Android.
+      -- value NULL = removed. seq = order of arrival here: a device asks for what came
+      -- after the last one it saw. pending = could not be applied here yet.
+      -- Providers and settings (passwords, TMDB key) are NOT kept here: they live sealed
+      -- with safeStorage in household.json (see src/main/household/state.ts).
+      CREATE TABLE IF NOT EXISTS sync_records (
+        type       TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        value      TEXT,
+        updated_at INTEGER NOT NULL,   -- epoch ms of the change
+        origin     TEXT NOT NULL,      -- device the change was made on
+        seq        INTEGER NOT NULL,
+        pending    INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (type, key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_sync_records_seq ON sync_records(seq);
+    `
   }
 ]
 

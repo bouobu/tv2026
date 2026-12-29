@@ -31,6 +31,7 @@ import { attachLibraryPosters, stopLibraryPosters } from './library/libraryPoste
 import { reminderScheduler } from './reminders/ReminderScheduler'
 import { remoteServer } from './remoteServer/RemoteServer'
 import { wireRemoteServer } from './remoteServer/wire'
+import { startHousehold, stopHousehold } from './household/service'
 import { DESKTOP_TRAY_ICON_PNG } from './remoteServer/iconPng'
 import { initAutoUpdates } from './updater'
 import { appLog } from './log/logger'
@@ -362,6 +363,14 @@ if (!gotLock) {
     registerTraySync(syncTray)
     syncTray()
 
+    // « Appareils de la maison » : nothing on the network unless this PC is in a household
+    // or the person asks for a code (Réglages).
+    try {
+      startHousehold(makeEmitter(getWindows))
+    } catch (e) {
+      appLog.warn('household', `Démarrage ignoré : ${e instanceof Error ? e.name : 'erreur'}`)
+    }
+
     // Wire + start the reminder/recording scheduler: native notifications at
     // start−lead, scheduled headless recordings (padding + ConnectionLock +
     // conflict ASK flow), and "missed" detection for shows that elapsed while
@@ -451,6 +460,7 @@ app.on('before-quit', () => {
   stopLibraryProbe()
   stopLibraryPosters()
   remoteServer.disposeForShutdown()
+  stopHousehold()
   reminderScheduler.stop()
   playerController.disposeForShutdown()
   downloadManager.stop()

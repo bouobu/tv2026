@@ -514,6 +514,39 @@ const api: RendererApi = {
     onSearch: (cb) => subscribe(EventChannels.REMOTE_WEB_SEARCH, cb),
     onPlay: (cb) => subscribe(EventChannels.REMOTE_WEB_PLAY, cb),
     onCatalogRefreshed: (cb) => subscribe(EventChannels.REMOTE_WEB_CATALOG_REFRESHED, () => cb())
+  },
+
+  household: {
+    status: () =>
+      invoke(InvokeChannels.HOUSEHOLD_STATUS) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_STATUS>>
+      >,
+    startPairing: () =>
+      invoke(InvokeChannels.HOUSEHOLD_START_PAIRING) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_START_PAIRING>>
+      >,
+    cancelPairing: () =>
+      invoke(InvokeChannels.HOUSEHOLD_CANCEL_PAIRING) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_CANCEL_PAIRING>>
+      >,
+    join: (code) =>
+      invoke(InvokeChannels.HOUSEHOLD_JOIN, { code }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_JOIN>>
+      >,
+    leave: () =>
+      invoke(InvokeChannels.HOUSEHOLD_LEAVE) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_LEAVE>>
+      >,
+    forget: (peerId) =>
+      invoke(InvokeChannels.HOUSEHOLD_FORGET, { peerId }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_FORGET>>
+      >,
+    syncNow: () =>
+      invoke(InvokeChannels.HOUSEHOLD_SYNC_NOW) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_SYNC_NOW>>
+      >,
+    onStatus: (cb) => subscribe(EventChannels.HOUSEHOLD_STATUS, cb),
+    onNotice: (cb) => subscribe(EventChannels.HOUSEHOLD_NOTICE, cb)
   }
 }
 

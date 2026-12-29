@@ -32,9 +32,13 @@ import {
   REMOTE_SERVER_MIN_PORT
 } from '@shared/index'
 import { remoteServer } from '../remoteServer/RemoteServer'
+import { household } from '../household/service'
+import { SyncError } from '../household/wire'
 import type {
   AppSettings,
   ConnectionTestResult,
+  HouseholdStatus,
+  Result,
   LibraryRefreshResult,
   M3uConfigInput,
   PlayMediaKind,
@@ -1596,6 +1600,45 @@ export const handlers: IpcHandlers = {
       'invalid remote device'
     )
     return ok(remoteServer.stopRemoteActivity(req.device))
+  },
+
+  // ---------------- « Appareils de la maison » ----------------
+  [InvokeChannels.HOUSEHOLD_STATUS]: () => ok(household().status()),
+  [InvokeChannels.HOUSEHOLD_START_PAIRING]: () =>
+    householdCall(() => {
+      household().startPairing()
+    }),
+  [InvokeChannels.HOUSEHOLD_CANCEL_PAIRING]: () => householdCall(() => household().cancelPairing()),
+  [InvokeChannels.HOUSEHOLD_JOIN]: (req) => {
+    assert(isObject(req), 'invalid request')
+    const code = requireString(req, 'code', 16)
+    return householdCall(async () => {
+      await household().join(code)
+    })
+  },
+  [InvokeChannels.HOUSEHOLD_LEAVE]: () => householdCall(() => household().leave()),
+  [InvokeChannels.HOUSEHOLD_FORGET]: (req) => {
+    assert(isObject(req), 'invalid request')
+    const peerId = requireString(req, 'peerId', 128)
+    return householdCall(() => household().forget(peerId))
+  },
+  [InvokeChannels.HOUSEHOLD_SYNC_NOW]: () =>
+    householdCall(async () => {
+      await household().syncNow()
+    })
+}
+
+/**
+ * Runs one « Appareils de la maison » action and answers with the new status. A refusal
+ * meant for the person (wrong code, no device found…) keeps its own wording.
+ */
+async function householdCall(action: () => void | Promise<void>): Promise<Result<HouseholdStatus>> {
+  try {
+    await action()
+    return ok(household().status())
+  } catch (e) {
+    if (e instanceof SyncError) return err('INVALID_INPUT', e.message)
+    throw e
   }
 }
 
