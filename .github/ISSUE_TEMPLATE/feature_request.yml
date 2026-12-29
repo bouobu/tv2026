@@ -1,0 +1,30 @@
+name: Feature request / Suggestion
+description: Propose a new feature or improvement for Zapp
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target platform(s) / Plateforme(s) concernée(s)
+      multiple: true
+      options:
+        - PC (Windows / Linux)
+        - Android / Android TV / Fire TV
+        - Samsung Tizen / LG webOS
+        - Phone Web Remote (PWA)
+        - All platforms
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need / Besoin ou problème à résoudre
+      description: What are you trying to do today that is missing or difficult?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested solution / Solution envisagée
+      description: How would you like it to work?
+    validations:
+      required: true

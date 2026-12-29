@@ -1,0 +1,50 @@
+name: Bug report / Signaler un bug
+description: Report a problem on PC, Android / Fire TV, Samsung Tizen, LG webOS, or the phone remote
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please avoid pasting provider URLs, usernames, passwords, or API keys.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / Plateforme
+      options:
+        - Windows (PC)
+        - Linux (PC)
+        - Android Phone / Tablet
+        - Android TV / Fire TV Stick
+        - Samsung TV (Tizen)
+        - LG TV (webOS)
+        - Phone Web Remote (iPhone / Android PWA)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version / Version de l'app
+      placeholder: "e.g. v0.39.3"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Que s'est-il passé ?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Étapes pour reproduire
+      placeholder: |
+        1. Open ...
+        2. Click on ...
+        3. See error ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (sanitized) / Journaux utiles (sans identifiants)
+      render: text
