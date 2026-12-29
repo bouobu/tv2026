@@ -45,7 +45,16 @@ export interface LibraryRepoPort {
   runInTransaction?<T>(fn: () => T): T
 }
 
-const TOPS: ReadonlySet<string> = new Set(['Films', 'Séries', 'Live'])
+const TOP_FOLDER_BY_KEY: ReadonlyMap<string, TopFolder> = new Map([
+  ['films', 'Films'],
+  ['séries', 'Séries'],
+  ['series', 'Séries'],
+  ['live', 'Live']
+])
+
+function topFolderForName(name: string): TopFolder | null {
+  return TOP_FOLDER_BY_KEY.get(name.trim().toLowerCase()) ?? null
+}
 /** NAS / OS metadata and recycle-bin directories to skip during recursive scans. */
 const IGNORED_DIRS: ReadonlySet<string> = new Set([
   '@eadir',
@@ -114,7 +123,7 @@ export async function listVideoFiles(root: string): Promise<ScannedFile[]> {
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue
       const full = path.join(dir, entry.name)
-      const entryTop: TopFolder = top ?? (TOPS.has(entry.name) ? (entry.name as TopFolder) : 'root')
+      const entryTop: TopFolder = top ?? topFolderForName(entry.name) ?? 'root'
       if (entry.isDirectory()) {
         if (IGNORED_DIRS.has(entry.name.toLowerCase())) continue
         subdirs.push({ full, top: entryTop })
@@ -147,7 +156,8 @@ export async function listVideoFiles(root: string): Promise<ScannedFile[]> {
       await walk(sub.full, sub.top)
     })
   }
-  await walk(root, null)
+  const initialTop = topFolderForName(path.basename(root))
+  await walk(root, initialTop)
   return out
 }
 

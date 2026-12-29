@@ -324,4 +324,70 @@ describe('scanLibrary', () => {
       await rm(diskDir, { recursive: true, force: true })
     }
   })
+
+  it('infers top folder when the configured root itself is Films or Séries', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'tv2026-toproot-'))
+    try {
+      const filmsRoot = join(baseDir, 'Films')
+      const seriesRoot = join(baseDir, 'Séries')
+      await mkdir(join(filmsRoot, 'Film Absent (2020)'), { recursive: true })
+      await mkdir(join(seriesRoot, 'Ma Serie'), { recursive: true })
+      const filmPath = join(filmsRoot, 'Film Absent (2020)', 'Film Absent (2020) {imdb-tt1234567}.mkv')
+      const extraInSeriesPath = join(seriesRoot, 'Ma Serie', 'Dune (2021).mkv')
+      await writeFile(filmPath, MB2)
+      await writeFile(extraInSeriesPath, MB2)
+
+      const files = await listVideoFiles(filmsRoot)
+      expect(files.map((f) => ({ name: basename(f.path), top: f.top }))).toEqual([
+        { name: 'Film Absent (2020) {imdb-tt1234567}.mkv', top: 'Films' }
+      ])
+
+      const upserted: Array<{ kind: string; title: string; filePath: string }> = []
+      const existing = [
+        {
+          id: 42,
+          kind: 'file',
+          source: 'scan',
+          streamId: null,
+          seriesId: null,
+          seriesName: null,
+          season: null,
+          episode: null,
+          title: 'Film Absent (2020) {imdb-tt1234567}',
+          image: null,
+          filePath: filmPath,
+          sizeBytes: MB2.length,
+          addedAt: 1,
+          containerExtension: 'mkv'
+        }
+      ]
+      const repo = {
+        list: () => existing as never,
+        upsert: (item: (typeof upserted)[number]) => void upserted.push(item),
+        updateSize: () => undefined,
+        remove: () => undefined
+      }
+
+      const res = await scanLibrary({
+        downloadDir: null,
+        extraDirs: [filmsRoot, seriesRoot],
+        busyKeys: new Set(),
+        movieIndex: buildMovieIndex([{ streamId: 1, name: 'FR - Dune (2021)', year: 2021, image: 'p' }]),
+        findSeries: () => null,
+        repo
+      })
+
+      expect(res.added).toBe(1)
+      expect(upserted.find((u) => u.filePath === filmPath)).toMatchObject({
+        kind: 'movie',
+        title: 'Film Absent (2020)'
+      })
+      // A non-episode file inside a configured Séries root stays 'file', not 'movie'.
+      expect(upserted.find((u) => u.filePath === extraInSeriesPath)).toMatchObject({
+        kind: 'file'
+      })
+    } finally {
+      await rm(baseDir, { recursive: true, force: true })
+    }
+  })
 })

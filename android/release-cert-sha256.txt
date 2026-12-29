@@ -5,3 +5,4 @@
 # One line of 64 hex digits; colons, and the "SHA256:" label before them, are allowed, so
 # keytool's line can be pasted as it is. To read it from the keystore:
 #   keytool -list -v -keystore release.jks -alias zapp      (the "SHA256:" line)
+SHA256: CA:05:01:32:58:52:71:0D:49:AA:56:73:D3:C0:38:51:C6:16:53:46:69:1F:1F:33:CC:ED:BA:80:7B:E8:00:FB
