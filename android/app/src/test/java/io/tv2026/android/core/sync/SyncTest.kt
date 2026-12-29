@@ -201,8 +201,8 @@ class SyncTest {
     @Test fun pairing_fiveWrongCodes_lockTheCode_evenInParallel() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val a = Device("box"); val b = Device("phone")
-        var closed = 0
-        val nodeA = SyncNode(a.store, a.engine, onPairingClosed = { closed++ }, allowLoopback = true)
+        val closed = java.util.concurrent.atomic.AtomicInteger(0)
+        val nodeA = SyncNode(a.store, a.engine, onPairingClosed = { closed.incrementAndGet() }, allowLoopback = true)
         val nodeB = SyncNode(b.store, b.engine, allowLoopback = true)
         try {
             val port = nodeA.serve(scope, 0)
@@ -216,11 +216,44 @@ class SyncTest {
                 }.awaitAll()
             }
             assertTrue(wrong.all { it is SyncException })
-            assertEquals(1, closed)
+            assertEquals(1, closed.get())
             // Even the right code is refused now.
             val e = runCatching { nodeB.pair("127.0.0.1", port, "111111") }.exceptionOrNull()
             assertTrue(e is PairException && !e.guessed)
             assertNull(b.store.h)
+        } finally {
+            nodeA.stop(); scope.cancel()
+        }
+    }
+
+    /**
+     * Connections arriving together once the tries are used up each close the code: the closing
+     * is said once. Many rounds, because only the right interleaving of two of them shows it.
+     */
+    @Test fun pairing_closedByManyConnectionsAtOnce_isSignalledOnce() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val a = Device("box"); val b = Device("phone")
+        val closed = java.util.concurrent.atomic.AtomicInteger(0)
+        val nodeA = SyncNode(a.store, a.engine, onPairingClosed = { closed.incrementAndGet() }, allowLoopback = true)
+        val nodeB = SyncNode(b.store, b.engine, allowLoopback = true)
+        try {
+            val port = nodeA.serve(scope, 0)
+            var signalled = 0
+            repeat(400) { round ->
+                closed.set(0)
+                // The five tries already taken: every connection from here closes the code.
+                nodeA.startPairing("111111", 60_000).attempts.set(5)
+                val refused = (0 until 4).map {
+                    scope.async { runCatching { nodeB.pair("127.0.0.1", port, "222222") }.exceptionOrNull() }
+                }.awaitAll()
+                assertTrue(refused.none { it == null })
+                // The server gives a connection's place back after answering it: one of this round
+                // may find none left and be dropped unanswered. So not "exactly once" each round;
+                // never twice, and (below) signalled in nearly every round.
+                assertTrue("round $round: signalled ${closed.get()} times", closed.get() <= 1)
+                signalled += closed.get()
+            }
+            assertTrue("signalled in $signalled rounds of 400", signalled >= 300)
         } finally {
             nodeA.stop(); scope.cancel()
         }
