@@ -32,6 +32,15 @@ class SyncEngine(
 ) {
     private val lock = Mutex()
 
+    /**
+     * For each record that waits (it came from another device and couldn't be applied yet):
+     * what this device had for that key when it arrived, null for nothing. A scan tells by it
+     * the value that simply hasn't caught up — left alone — from one the person changed since,
+     * which is a change like any other. Kept in memory (used under [lock]): after a restart it
+     * is taken again at the first scan, so a change made across a restart waits with the record.
+     */
+    private val bases = HashMap<Pair<String, String>, String?>()
+
     /** How values are kept in sync_records. */
     interface ValueBox {
         fun seal(plain: String): String
@@ -67,16 +76,32 @@ class SyncEngine(
             val local = s.snapshot()
             // An unreadable row counts as not held: the local value is recorded again, sealed anew.
             val held = dao.all(s.type).mapNotNull { row -> row.plain()?.let { r -> row.key to HeldRow(r.value, r.updatedAt, row.pending) } }.toMap()
+            // Only what still waits has a base.
+            bases.keys.removeAll { it.first == s.type && held[it.second]?.pending != true }
+            /** True when the local state of a waiting key is the one it arrived on. */
+            fun untouched(key: String, now: String?): Boolean {
+                val k = s.type to key
+                if (!bases.containsKey(k)) bases[k] = now
+                return bases[k] == now
+            }
             for ((key, l) in local) {
                 val h = held[key]
                 if (h != null && h.value == l.value) continue
+                // A record that waits is newer than what this device still shows: recording the
+                // old local value over it would undo that change here and on every device.
+                if (h?.pending == true && untouched(key, l.value)) continue
                 // After what is held, even if the clock says otherwise: this change is newer.
                 val at = maxOf(l.updatedAt ?: now(), (h?.updatedAt ?: 0) + 1)
                 put(SyncRecord(s.type, key, l.value, at, deviceId()))
+                bases.remove(s.type to key)
                 changed = true
             }
             for ((key, h) in held) {
-                if (h.value == null || h.pending || key in local) continue
+                if (h.value == null || key in local) continue
+                // Waiting and absent here: nothing to remove, unless the person removed since
+                // what was here when the record arrived.
+                if (h.pending && untouched(key, null)) continue
+                bases.remove(s.type to key)
                 put(SyncRecord(s.type, key, null, maxOf(now(), h.updatedAt + 1), deviceId()))
                 changed = true
             }
@@ -89,6 +114,7 @@ class SyncEngine(
         val byType = sources.associateBy { it.type }
         var changed = false
         var providers = false
+        val locals = HashMap<String, Map<String, SyncSource.Local>?>()
         // Providers first: progress refers to them.
         for (r in records.sortedBy { ORDER.indexOf(it.type).let { i -> if (i < 0) ORDER.size else i } }) {
             val source = byType[r.type] ?: continue
@@ -97,7 +123,19 @@ class SyncEngine(
             val applied = runCatching { source.apply(r.key, r.value) }
             // Unreadable (cut JSON, impossible values): never applicable, so not kept waiting.
             if (applied.exceptionOrNull() is IllegalArgumentException) continue
-            put(r, pending = !applied.getOrDefault(false))
+            val waits = !applied.getOrDefault(false)
+            val k = r.type to r.key
+            bases.remove(k)
+            if (waits) {
+                // What this device has now, read once per kind and only if a record has to wait.
+                if (r.type !in locals) locals[r.type] = runCatching { source.snapshot() }.getOrNull()
+                // Not readable now: taken at the next scan instead.
+                locals[r.type]?.let { bases[k] = it[r.key]?.value }
+            } else {
+                // What was read of this kind is out of date now.
+                locals.remove(r.type)
+            }
+            put(r, pending = waits)
             changed = true
             if (r.type == SyncTypes.PROVIDER) providers = true
         }

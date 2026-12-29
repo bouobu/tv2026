@@ -123,7 +123,9 @@ class ProviderSource(
         if (value == null) { remove(key); return true }
         val a = SyncJson.decodeFromString(Account.serializer(), value)
         // A provider address is http(s) and nothing else (it becomes every request's base).
-        if (!validUrl(a.baseUrl)) return true
+        // Refused as unreadable, so it is not kept: answering "applied" without saving it
+        // would make the next scan read it as removed here, and remove it on every device.
+        require(validUrl(a.baseUrl)) { "provider address refused" }
         save(key, a)
         return true
     }

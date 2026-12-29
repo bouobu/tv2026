@@ -187,7 +187,10 @@ class SyncManager(
         "frenchOnly" -> { settings.setFrenchOnly(value == "1"); true }
         "tmdbKey" -> { if (value == null) tmdbKey.clear() else if (tmdbKey.get() != value) tmdbKey.set(value); true }
         "main" -> catalog.applySyncedMain(value)
-        else -> true
+        // A setting this version doesn't know (a newer app, another kind of device): kept
+        // waiting, never "applied". Answering true without keeping it would make the next
+        // scan read it as removed here, and remove it on every device.
+        else -> false
     }
 
     /** A video plays on this device: its position, saved every few seconds, is sent once a minute. */
