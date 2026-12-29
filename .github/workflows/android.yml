@@ -2,11 +2,32 @@ name: Android
 
 on:
   # test/vectors: values the Android tests check against the PC app's (same file, both sides).
+  # src/main/household, test/main/household: the PC's side of « Appareils de la maison »,
+  # which the Android tests exchange with for real (PcInteropTest).
+  # The rest of the list: what that PC side is run with.
   pull_request:
-    paths: ['android/**', 'test/vectors/**', '.github/workflows/android.yml']
+    paths:
+      - 'android/**'
+      - 'test/vectors/**'
+      - 'src/main/household/**'
+      - 'test/main/household/**'
+      - 'src/shared/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vitest.config.ts'
+      - '.github/workflows/android.yml'
   push:
     branches: [main, android]
-    paths: ['android/**', 'test/vectors/**', '.github/workflows/android.yml']
+    paths:
+      - 'android/**'
+      - 'test/vectors/**'
+      - 'src/main/household/**'
+      - 'test/main/household/**'
+      - 'src/shared/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vitest.config.ts'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +46,24 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
+      # The PC app's dependencies, for the live exchange between the two implementations of
+      # the household sync (PcInteropTest starts the PC side with vitest). No build scripts:
+      # that test needs neither Electron nor SQLite.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: PC dependencies (for the live sync exchange)
+        working-directory: .
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Unit tests, lint, debug APK
+        env:
+          # Without it PcInteropTest is skipped, and nothing checks the encrypted channel
+          # between the PC and Android.
+          HOUSEHOLD_PC_PEER: '1'
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
       - name: Release APK (minified, unsigned)
         # The variant that gets published, built here so that a pull request fails rather than

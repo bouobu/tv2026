@@ -3,26 +3,32 @@
  * app's `SyncTest.kt`. This proves the port agrees with itself; that it agrees with Android
  * is `vectors.test.ts` and the live exchange run from Gradle (`PcInteropTest.kt`).
  */
-import { connect, createServer, type Socket } from 'node:net'
+import { randomBytes } from 'node:crypto'
+import { connect, createServer, type Server, type Socket } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PakeSession, gcmOpen, gcmSeal } from '@main/household/crypto'
+import { PakeSession, gcmOpen, gcmSeal, householdTag, type PakeKeys } from '@main/household/crypto'
 import { SyncEngine } from '@main/household/engine'
 import { isLanAddress } from '@main/household/lan'
-import { SyncNode, createHousehold, hostOf } from '@main/household/node'
+import { SyncNode, createHousehold, hostOf, type Household } from '@main/household/node'
 import { MemoryRecordStore, SyncTypes } from '@main/household/records'
 import {
   FrameIo,
   MAX_PLAIN,
+  NONCE_BYTES,
   PairError,
+  SecureChannel,
   SyncError,
   b64,
   parseMsg,
-  unb64
+  unb64,
+  type Msg
 } from '@main/household/wire'
 import { Device, MapSource, MemStore } from './helpers'
 
 const HOST = '127.0.0.1'
 const nodes: SyncNode[] = []
+const servers: Server[] = []
+const sockets: Socket[] = []
 
 function node(d: Device, options: ConstructorParameters<typeof SyncNode>[2] = {}): SyncNode {
   const n = new SyncNode(d.store, d.engine, { allowLoopback: true, ...options })
@@ -32,6 +38,8 @@ function node(d: Device, options: ConstructorParameters<typeof SyncNode>[2] = {}
 
 afterEach(() => {
   for (const n of nodes.splice(0)) n.stop()
+  for (const s of sockets.splice(0)) s.destroy()
+  for (const s of servers.splice(0)) s.close()
 })
 
 async function refusal(p: Promise<unknown>): Promise<Error> {
@@ -41,6 +49,63 @@ async function refusal(p: Promise<unknown>): Promise<Error> {
     return e as Error
   }
   throw new Error('expected a refusal')
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+interface Call {
+  socket: Socket
+  io: FrameIo
+  closed: Promise<void>
+}
+
+/** A caller that is not a node: frames written and read by hand. */
+async function dial(port: number, allowHalfOpen = false): Promise<Call> {
+  const socket = connect({ host: HOST, port, allowHalfOpen })
+  sockets.push(socket)
+  const closed = new Promise<void>((r) => socket.once('close', () => r()))
+  const io = new FrameIo(socket, 5_000)
+  await new Promise<void>((r) => socket.once('connect', () => r()))
+  return { socket, io, closed }
+}
+
+/** A device that is not a node: `answer` speaks to each caller, which is then let go. */
+async function fakeHost(
+  answer: (io: FrameIo) => Promise<void>,
+  timeoutMs = 5_000
+): Promise<number> {
+  const server = createServer((s) => {
+    sockets.push(s)
+    void answer(new FrameIo(s, timeoutMs))
+      .catch(() => undefined)
+      .finally(() => s.end())
+  })
+  servers.push(server)
+  await new Promise<void>((r) => server.listen(0, HOST, () => r()))
+  return (server.address() as { port: number }).port
+}
+
+/** A caller that sent its pairing message and holds the keys, its proof not yet given. */
+async function offer(port: number, code: string): Promise<Call & { keys: PakeKeys }> {
+  const call = await dial(port)
+  const session = new PakeSession(code, true)
+  await call.io.writePlain({ t: 'pair', x: b64(session.message) })
+  const reply = await call.io.readPlain()
+  return { ...call, keys: session.keys(unb64(reply.x)!)! }
+}
+
+/** Who joins, sealed as a joining device does. */
+function describing(enc: Uint8Array, id: string): string {
+  return b64(gcmSeal(enc, Buffer.from(JSON.stringify({ dev: { id, name: id }, port: 0 }), 'utf8')))
+}
+
+/** A household member that is not a node: the hello done, the channel open, nothing said yet. */
+async function member(port: number, h: Household): Promise<Call & { ch: SecureChannel }> {
+  const call = await dial(port)
+  const nc = randomBytes(NONCE_BYTES)
+  await call.io.writePlain({ t: 'hello', h: householdTag(h.id), n: b64(nc) })
+  const hello = await call.io.readPlain()
+  return { ...call, ch: new SecureChannel(call.io, h.key, nc, unb64(hello.n)!, true) }
 }
 
 describe('household sync node', () => {
@@ -531,5 +596,369 @@ describe('household sync node', () => {
     expect(isLanAddress('127.0.0.1', true)).toBe(true)
     expect(isLanAddress('::1', true)).toBe(true)
     expect(isLanAddress('::ffff:127.0.0.1', true)).toBe(true)
+  })
+
+  it('counts a try when it starts, even if the caller leaves before its proof', async () => {
+    const a = new Device('box')
+    const b = new Device('phone')
+    let closed = 0
+    const nodeA = node(a, { onPairingClosed: () => closed++ })
+    const port = await nodeA.serve(0)
+    const shown = nodeA.startPairing('111111', 60_000)
+    const replies: Msg[] = []
+    for (let i = 0; i < 6; i++) {
+      const call = await dial(port)
+      await call.io.writePlain({ t: 'pair', x: b64(new PakeSession('111111', true).message) })
+      replies.push(await call.io.readPlain())
+      // Gone without a proof.
+      call.socket.destroy()
+      await call.closed
+    }
+    expect(replies.slice(0, 5).map((m) => m.t)).toEqual(['pair', 'pair', 'pair', 'pair', 'pair'])
+    expect(replies[5]!.error).toBe("Code incorrect. Trop d'essais : demandez un nouveau code.")
+    expect(shown.attempts).toBe(6)
+    expect(nodeA.pairing).toBeNull()
+    expect(closed).toBe(1)
+    // The right code comes too late.
+    const e = await refusal(node(b).pair(HOST, port, '111111'))
+    expect(e.message).toBe("Aucun ajout d'appareil en cours sur cet appareil")
+    expect(b.store.h).toBeNull()
+    expect(a.store.h).toBeNull()
+  })
+
+  it('closes the code on the fifth wrong proof itself', async () => {
+    const a = new Device('box')
+    let closed = 0
+    const nodeA = node(a, { onPairingClosed: () => closed++ })
+    const nodeB = node(new Device('phone'))
+    const port = await nodeA.serve(0)
+    nodeA.startPairing('111111', 60_000)
+    for (let i = 0; i < 4; i++) {
+      expect((await refusal(nodeB.pair(HOST, port, `22222${i}`))).message).toBe('Code incorrect')
+    }
+    expect(nodeA.pairing, 'four wrong codes: still on show').not.toBeNull()
+    expect(closed).toBe(0)
+    const fifth = await refusal(nodeB.pair(HOST, port, '222224'))
+    expect(fifth.message).toBe("Code incorrect. Trop d'essais : demandez un nouveau code.")
+    expect((fifth as PairError).guessed).toBe(true)
+    // No sixth caller needed to take it off show.
+    expect(nodeA.pairing).toBeNull()
+    expect(closed).toBe(1)
+  })
+
+  it('drops a caller from outside the home network before reading anything', async () => {
+    const a = new Device('box')
+    // Loopback not allowed: a loopback caller is outside the home network.
+    const nodeA = node(a, { allowLoopback: false })
+    const port = await nodeA.serve(0)
+    const shown = nodeA.startPairing('111111', 60_000)
+    const call = await dial(port)
+    await call.io
+      .writePlain({ t: 'pair', x: b64(new PakeSession('111111', true).message) })
+      .catch(() => undefined)
+    expect(await refusal(call.io.readPlain())).toBeInstanceOf(Error)
+    await call.closed
+    expect(call.socket.bytesRead, 'nothing answered').toBe(0)
+    expect(shown.attempts, 'nothing read: no try counted').toBe(0)
+    expect(nodeA.pairing).toBe(shown)
+  })
+
+  it('cuts a caller that stays connected, about two seconds after its answer', async () => {
+    const port = await node(new Device('box')).serve(0)
+    // Its end is never closed, and it keeps sending.
+    const call = await dial(port, true)
+    await call.io.writePlain({ t: 'pair', x: 'AAAA' })
+    expect((await call.io.readPlain()).error, 'answered first').toBe(
+      "Aucun ajout d'appareil en cours sur cet appareil"
+    )
+    const answered = Date.now()
+    const chatter = setInterval(() => call.socket.write(Buffer.alloc(64)), 100)
+    const cut = await Promise.race([call.closed.then(() => Date.now()), sleep(3_500).then(() => 0)])
+    clearInterval(chatter)
+    expect(cut, 'cut by the device, not left open').toBeGreaterThan(0)
+    expect(cut - answered, 'not at once: the answer had time to arrive').toBeGreaterThan(1_000)
+  })
+
+  it('joins nothing when the device showing the code fails its own proof', async () => {
+    const invitation = (key: Buffer): Buffer =>
+      Buffer.from(
+        JSON.stringify({ h: 'home', key: b64(key), dev: { id: 'box', name: 'box' } }),
+        'utf8'
+      )
+    // A device that knows the code and answers the joiner's proof with `answer`.
+    const host = (answer: (keys: PakeKeys) => Msg): Promise<number> =>
+      fakeHost(async (io) => {
+        const first = await io.readPlain()
+        const session = new PakeSession('111111', false)
+        const keys = session.keys(unb64(first.x)!)!
+        await io.writePlain({ t: 'pair', x: b64(session.message) })
+        await io.readPlain()
+        await io.writePlain(answer(keys))
+      })
+    const cases: { name: string; message: string; answer: (keys: PakeKeys) => Msg }[] = [
+      {
+        name: 'a wrong proof',
+        message: 'Code incorrect',
+        answer: (keys) => ({
+          t: 'pair',
+          c: b64(Buffer.alloc(32, 1)),
+          box: b64(gcmSeal(keys.enc, invitation(Buffer.alloc(32, 5))))
+        })
+      },
+      {
+        name: 'an invitation sealed with another key',
+        message: 'Échange invalide',
+        answer: (keys) => ({
+          t: 'pair',
+          c: b64(keys.serverConfirm()),
+          box: b64(gcmSeal(Buffer.alloc(32, 9), invitation(Buffer.alloc(32, 5))))
+        })
+      },
+      {
+        name: 'a household key that is not 32 bytes',
+        message: 'Échange invalide',
+        answer: (keys) => ({
+          t: 'pair',
+          c: b64(keys.serverConfirm()),
+          box: b64(gcmSeal(keys.enc, invitation(Buffer.alloc(16, 5))))
+        })
+      }
+    ]
+    for (const c of cases) {
+      const b = new Device('phone')
+      const e = await refusal(node(b).pair(HOST, await host(c.answer), '111111'))
+      expect(e.message, c.name).toBe(c.message)
+      expect((e as PairError).guessed, c.name).toBe(true)
+      expect(b.store.h, c.name).toBeNull()
+      expect(b.store.seenPeers.size, c.name).toBe(0)
+    }
+    // The same stand-in answering properly is joined: the refusals above are for those faults.
+    const b = new Device('phone')
+    const port = await host((keys) => ({
+      t: 'pair',
+      c: b64(keys.serverConfirm()),
+      box: b64(gcmSeal(keys.enc, invitation(Buffer.alloc(32, 5))))
+    }))
+    expect((await node(b).pair(HOST, port, '111111')).id).toBe('box')
+    expect(b.store.h).toEqual({ id: 'home', key: Buffer.alloc(32, 5) })
+  })
+
+  it('holds the first sealed message to 16 KiB, and takes longer ones once the key is proven', async () => {
+    const a = new Device('box')
+    const h = createHousehold()
+    a.store.h = h
+    const bodies: number[] = []
+    const port = await node(a, {
+      onCommand: (_from, body) => {
+        bodies.push(body.length)
+        return null
+      }
+    }).serve(0)
+    // Too long before anything is proven: not read, not answered.
+    const big = await member(port, h)
+    await big.ch
+      .write({ t: 'who', dev: { id: 'phone', name: 'x'.repeat(MAX_PLAIN) }, port: 0, epoch: 'e' })
+      .catch(() => undefined)
+    expect(await refusal(big.ch.read())).toBeInstanceOf(Error)
+    expect(a.store.seenPeers.size, 'not taken as a household device').toBe(0)
+    // The same length after a first message that proves the key: taken.
+    const ok = await member(port, h)
+    await ok.ch.write({ t: 'who', dev: { id: 'phone', name: 'phone' }, port: 0, epoch: 'e' })
+    expect((await ok.ch.read()).t).toBe('who')
+    await ok.ch.write({ t: 'command', body: 'x'.repeat(4 * MAX_PLAIN) })
+    expect(await ok.ch.read()).toEqual({ t: 'ok' })
+    expect(bodies).toEqual([4 * MAX_PLAIN])
+  })
+
+  it('saves its cursor after each page, so a cut connection does not start over', async () => {
+    const b = new Device('phone')
+    const h = createHousehold()
+    b.store.h = h
+    // A device that gives one page, says there is more, and is cut at the next request.
+    const port = await fakeHost(async (io) => {
+      const hello = await io.readPlain()
+      const ns = randomBytes(NONCE_BYTES)
+      await io.writePlain({ t: 'hello', n: b64(ns) })
+      const ch = new SecureChannel(io, h.key, unb64(hello.n)!, ns, false)
+      await ch.read()
+      await ch.write({ t: 'who', dev: { id: 'box', name: 'box' }, port: 0, epoch: 'e1', cursor: 0 })
+      await ch.read()
+      await ch.write({
+        t: 'records',
+        records: [
+          { type: SyncTypes.PROGRESS, key: 'k', value: 'v', updatedAt: 5000, origin: 'box' }
+        ],
+        next: 7,
+        more: true
+      })
+      await ch.read()
+    })
+    expect(await refusal(node(b).syncWith(HOST, port))).toBeInstanceOf(Error)
+    expect(b.progress.data.get('k'), 'the first page was taken in').toBe('v')
+    expect(b.store.cursors.get('box/e1'), 'and is not asked for again').toBe(7)
+  })
+
+  it('says so when another device pushes records that change something', async () => {
+    const a = new Device('box')
+    const b = new Device('phone')
+    const h = createHousehold()
+    a.store.h = h
+    b.store.h = h
+    let merged = 0
+    const port = await node(a, { onMerged: () => merged++ }).serve(0)
+    const nodeB = node(b)
+    // Nothing to take in: nothing said.
+    await nodeB.syncWith(HOST, port)
+    expect(merged).toBe(0)
+    b.progress.data.set('k', 'from the phone')
+    await b.engine.scan()
+    await nodeB.syncWith(HOST, port)
+    expect(a.progress.data.get('k')).toBe('from the phone')
+    expect(merged).toBe(1)
+    await nodeB.syncWith(HOST, port)
+    expect(merged, 'nothing new the third time').toBe(1)
+  })
+
+  it('refuses a joiner whose description is missing or unreadable, and keeps the code', async () => {
+    const a = new Device('box')
+    const joined: string[] = []
+    const nodeA = node(a, { onPaired: (dev) => joined.push(dev.id) })
+    const port = await nodeA.serve(0)
+    const shown = nodeA.startPairing('111111', 60_000)
+    const boxes: ((enc: Buffer) => string | undefined)[] = [
+      // Missing.
+      () => undefined,
+      // Sealed with another key.
+      () => describing(Buffer.alloc(32, 9), 'phone'),
+      // Readable, but no device in it.
+      (enc) => b64(gcmSeal(enc, Buffer.from(JSON.stringify({ port: 0 }), 'utf8')))
+    ]
+    for (const [i, make] of boxes.entries()) {
+      const call = await offer(port, '111111')
+      const box = make(call.keys.enc)
+      const confirm: Msg = { t: 'confirm', c: b64(call.keys.clientConfirm()) }
+      if (box !== undefined) confirm.box = box
+      await call.io.writePlain(confirm)
+      expect(await call.io.readPlain(), `case ${i}`).toEqual({
+        t: 'error',
+        error: 'Échange invalide'
+      })
+      call.socket.destroy()
+      await call.closed
+    }
+    expect(joined).toEqual([])
+    expect(a.store.h).toBeNull()
+    expect(a.store.seenPeers.size).toBe(0)
+    expect(nodeA.pairing, 'still on show').toBe(shown)
+    expect(shown.done).toBe(false)
+    // The code still works for a device that says who it is.
+    const b = new Device('phone')
+    expect((await node(b).pair(HOST, port, '111111')).id).toBe('box')
+    expect(joined).toEqual(['phone'])
+  })
+
+  it('lets one device in when two prove the same code at once', async () => {
+    const a = new Device('box')
+    const joined: string[] = []
+    const nodeA = node(a, { onPaired: (dev) => joined.push(dev.id) })
+    const port = await nodeA.serve(0)
+    nodeA.startPairing('111111', 60_000)
+    // Both are past the first message before either gives its proof.
+    const first = await offer(port, '111111')
+    const second = await offer(port, '111111')
+    await first.io.writePlain({
+      t: 'confirm',
+      c: b64(first.keys.clientConfirm()),
+      box: describing(first.keys.enc, 'phone')
+    })
+    expect((await first.io.readPlain()).t).toBe('pair')
+    await second.io.writePlain({
+      t: 'confirm',
+      c: b64(second.keys.clientConfirm()),
+      box: describing(second.keys.enc, 'tablet')
+    })
+    expect(await second.io.readPlain()).toEqual({ t: 'error', error: 'Code déjà utilisé' })
+    expect(joined).toEqual(['phone'])
+    expect(a.store.seenPeers.has('tablet')).toBe(false)
+  })
+
+  it('gives up on a caller that goes silent in the middle of a message', async () => {
+    let seen: (e: Error) => void = () => undefined
+    const failure = new Promise<Error>((r) => (seen = r))
+    // The node reads with a 15 s limit; the same reader is given 200 ms here.
+    const port = await fakeHost(async (io) => seen(await refusal(io.readFrame(MAX_PLAIN))), 200)
+    const call = await dial(port)
+    const head = Buffer.alloc(4)
+    head.writeInt32BE(10, 0)
+    // Ten bytes announced, four sent, then nothing.
+    call.socket.write(Buffer.concat([head, Buffer.from('half')]))
+    expect((await failure).message).toBe('Délai dépassé')
+  })
+
+  it('refuses a random number of the wrong length, from a caller and from the device called', async () => {
+    const a = new Device('box')
+    const h = createHousehold()
+    a.store.h = h
+    const port = await node(a).serve(0)
+    // As the device called: no answer, the connection ended.
+    const short = await dial(port)
+    await short.io.writePlain({ t: 'hello', h: householdTag(h.id), n: b64(Buffer.alloc(8, 1)) })
+    expect((await refusal(short.io.readPlain())).message).toBe('Connexion fermée')
+    expect(short.socket.bytesRead).toBe(0)
+    // The right length is answered.
+    const right = await dial(port)
+    await right.io.writePlain({
+      t: 'hello',
+      h: householdTag(h.id),
+      n: b64(Buffer.alloc(NONCE_BYTES, 1))
+    })
+    expect(unb64((await right.io.readPlain()).n)?.length).toBe(NONCE_BYTES)
+    // As the caller: a device answering with a short one is left before anything is sent sealed.
+    let sealed = 0
+    const fake = await fakeHost(async (io) => {
+      await io.readPlain()
+      await io.writePlain({ t: 'hello', n: b64(Buffer.alloc(8, 1)) })
+      await io.readFrame(MAX_PLAIN)
+      sealed++
+    })
+    const b = new Device('phone')
+    b.store.h = h
+    expect((await refusal(node(b).syncWith(HOST, fake))).message).toBe('Échange invalide')
+    expect(sealed).toBe(0)
+  })
+
+  it('refuses a sealed message that was altered, or sent a second time', async () => {
+    const key = Buffer.alloc(32, 3)
+    const nc = Buffer.alloc(NONCE_BYTES, 1)
+    const ns = Buffer.alloc(NONCE_BYTES, 2)
+    // What a household device seals, kept instead of sent.
+    const frames: Buffer[] = []
+    const out = {
+      writeFrame: (b: Uint8Array) => Promise.resolve(void frames.push(Buffer.from(b)))
+    } as unknown as FrameIo
+    const sender = new SecureChannel(out, key, nc, ns, true)
+    await sender.write({ t: 'pull', since: 1 })
+    await sender.write({ t: 'pull', since: 2 })
+    // A reader at the other end of a new connection, given `given` frame by frame.
+    const reader = (given: Buffer[]): SecureChannel => {
+      const queue = [...given]
+      const io = { readFrame: () => Promise.resolve(queue.shift()!) } as unknown as FrameIo
+      return new SecureChannel(io, key, nc, ns, false)
+    }
+    const intact = reader([frames[0]!, frames[1]!])
+    expect(await intact.read()).toEqual({ t: 'pull', since: 1 })
+    expect(await intact.read()).toEqual({ t: 'pull', since: 2 })
+    // One bit changed, in the content or in its tag.
+    for (const at of [0, frames[0]!.length - 1]) {
+      const altered = Buffer.from(frames[0]!)
+      altered[at]! ^= 1
+      expect((await refusal(reader([altered]).read())).message, `byte ${at}`).toBe(
+        'Pas de la même maison'
+      )
+    }
+    // The same message twice.
+    const replayed = reader([frames[0]!, frames[0]!])
+    expect(await replayed.read()).toEqual({ t: 'pull', since: 1 })
+    expect((await refusal(replayed.read())).message).toBe('Pas de la même maison')
   })
 })

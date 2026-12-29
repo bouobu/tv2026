@@ -233,6 +233,247 @@ describe('household sync engine', () => {
     expect(records.get(SyncTypes.PROGRESS, 'k')?.pending).toBe(true)
   })
 
+  it('does not record its older value over a newer change that still waits here', async () => {
+    const a = new Device('a', 1000)
+    const b = new Device('b', 1000)
+    a.progress.data.set('k', '10 min')
+    await a.engine.scan()
+    await exchange(a, b)
+    // A moves on; B can't apply it for now.
+    a.progress.data.set('k', '50 min')
+    await a.engine.scan()
+    b.progress.blocked.add('k')
+    await exchange(a, b)
+    expect(b.progress.data.get('k')).toBe('10 min')
+    expect(b.records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', pending: true })
+
+    // B's scans leave the waiting record alone, and A keeps its change.
+    expect(await b.engine.scan()).toBe(false)
+    expect(await b.engine.scan()).toBe(false)
+    await exchange(b, a)
+    expect(a.progress.data.get('k')).toBe('50 min')
+    expect(b.records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', origin: 'a' })
+
+    // Once B can apply it, it does.
+    b.progress.blocked.delete('k')
+    await b.engine.retryPending()
+    expect(b.progress.data.get('k')).toBe('50 min')
+    expect(await b.engine.scan()).toBe(false)
+  })
+
+  it('does not bring back a value whose removal still waits here', async () => {
+    const a = new Device('a', 1000)
+    const b = new Device('b', 1000)
+    a.progress.data.set('k', '10 min')
+    await a.engine.scan()
+    await exchange(a, b)
+    a.progress.data.delete('k')
+    await a.engine.scan()
+    b.progress.blocked.add('k')
+    await exchange(a, b)
+    expect(b.progress.data.get('k'), 'not removed yet').toBe('10 min')
+
+    expect(await b.engine.scan()).toBe(false)
+    await exchange(b, a)
+    expect(a.progress.data.has('k'), 'stays removed').toBe(false)
+    expect(b.records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: null, pending: true })
+  })
+
+  it('still records what the person changes or removes here while a record waits', async () => {
+    const a = new Device('a', 1000)
+    const b = new Device('b', 1000)
+    for (const k of ['changed', 'removed', 'new']) a.progress.data.set(k, '10 min')
+    a.progress.data.delete('new')
+    await a.engine.scan()
+    await exchange(a, b)
+    for (const k of ['changed', 'removed']) a.progress.data.set(k, '50 min')
+    a.progress.data.set('new', '50 min')
+    await a.engine.scan()
+    for (const k of ['changed', 'removed', 'new']) b.progress.blocked.add(k)
+    await exchange(a, b)
+    expect(await b.engine.scan(), 'nothing of its own yet').toBe(false)
+
+    // The person goes on using B.
+    b.progress.data.set('changed', '70 min')
+    b.progress.data.delete('removed')
+    b.progress.data.set('new', '5 min')
+    expect(await b.engine.scan()).toBe(true)
+    expect(b.records.get(SyncTypes.PROGRESS, 'changed')).toMatchObject({
+      value: '70 min',
+      origin: 'b',
+      pending: false
+    })
+    expect(b.records.get(SyncTypes.PROGRESS, 'removed')).toMatchObject({
+      value: null,
+      origin: 'b',
+      pending: false
+    })
+    expect(b.records.get(SyncTypes.PROGRESS, 'new')).toMatchObject({ value: '5 min', origin: 'b' })
+    // Later than what waited, so they win on A too.
+    await exchange(b, a)
+    expect(a.progress.data.get('changed')).toBe('70 min')
+    expect(a.progress.data.has('removed')).toBe(false)
+    expect(a.progress.data.get('new')).toBe('5 min')
+    expect(await b.engine.scan()).toBe(false)
+  })
+
+  it('takes what it has as the starting point again after a restart, for a record that waits', async () => {
+    const records = new MemoryRecordStore()
+    const progress = new MapSource(SyncTypes.PROGRESS)
+    progress.data.set('k', '10 min')
+    progress.blocked.add('k')
+    const before = new SyncEngine(records, [progress], () => 'b')
+    await before.merge([
+      { type: SyncTypes.PROGRESS, key: 'k', value: '50 min', updatedAt: 9000, origin: 'a' }
+    ])
+    // The app closes and opens again: same records, a new engine.
+    const after = new SyncEngine(
+      records,
+      [progress],
+      () => 'b',
+      () => 1000
+    )
+    expect(await after.scan()).toBe(false)
+    expect(records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', pending: true })
+    progress.data.set('k', '70 min')
+    expect(await after.scan()).toBe(true)
+    expect(records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({
+      value: '70 min',
+      updatedAt: 9001,
+      origin: 'b'
+    })
+  })
+
+  it('keeps a record waiting even when what this device has cannot be read just then', async () => {
+    for (const failing of [
+      (): never => {
+        throw new Error('database busy')
+      },
+      () => Promise.reject(new Error('database busy'))
+    ]) {
+      let broken = true
+      const data = new Map([['k', '10 min']])
+      const source: SyncSource = {
+        type: SyncTypes.PROGRESS,
+        snapshot: () =>
+          broken ? failing() : new Map([...data].map(([k, value]) => [k, { value }])),
+        apply: () => false
+      }
+      const records = new MemoryRecordStore()
+      const engine = new SyncEngine(
+        records,
+        [source],
+        () => 'b',
+        () => 1000
+      )
+      expect(
+        await engine.merge([
+          { type: SyncTypes.PROGRESS, key: 'k', value: '50 min', updatedAt: 9000, origin: 'a' }
+        ])
+      ).toBe(true)
+      expect(records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', pending: true })
+      // Readable again: the next scan takes its starting point, and leaves the record alone.
+      broken = false
+      expect(await engine.scan()).toBe(false)
+      data.set('k', '70 min')
+      expect(await engine.scan()).toBe(true)
+      expect(records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '70 min', origin: 'b' })
+    }
+  })
+
+  it('does not take as its starting point what a record of the same batch changed', async () => {
+    const b = new Device('b', 1000)
+    b.progress.data.set('k', '10 min')
+    b.progress.data.set('other', 'x')
+    b.progress.blocked.add('other')
+    const rec = (key: string, value: string, updatedAt: number): SyncRecord => ({
+      type: SyncTypes.PROGRESS,
+      key,
+      value,
+      updatedAt,
+      origin: 'a'
+    })
+    // 'other' waits (what this device has is read), 'k' is applied, then 'k' again waits.
+    const second = rec('k', '50 min', 9001)
+    const engine = b.engine
+    const apply = b.progress.apply.bind(b.progress)
+    let calls = 0
+    b.progress.apply = (key, value) => (key === 'k' && ++calls === 2 ? false : apply(key, value))
+    await engine.merge([rec('other', 'y', 9000), rec('k', '30 min', 9000), second])
+    expect(b.progress.data.get('k')).toBe('30 min')
+    expect(b.records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', pending: true })
+    expect(await engine.scan(), 'the waiting record is left alone').toBe(false)
+    expect(b.records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: '50 min', origin: 'a' })
+  })
+
+  it('only ever dates a record with a whole number of milliseconds', async () => {
+    const times = new Map<string, number | undefined>([
+      ['half', 9000.5],
+      ['nan', Number.NaN],
+      ['endless', Number.POSITIVE_INFINITY],
+      ['negative', -5],
+      ['huge', 2 ** 60],
+      ['whole', 9000],
+      ['unknown', undefined]
+    ])
+    const source: SyncSource = {
+      type: SyncTypes.PROGRESS,
+      snapshot: () => new Map([...times].map(([k, updatedAt]) => [k, { value: 'v', updatedAt }])),
+      apply: () => true
+    }
+    const records = new MemoryRecordStore()
+    const engine = new SyncEngine(
+      records,
+      [source],
+      () => 'me',
+      () => 5000
+    )
+    await engine.scan()
+    const at = (k: string): number | undefined => records.get(SyncTypes.PROGRESS, k)?.updatedAt
+    expect(at('half')).toBe(9000)
+    expect(at('whole')).toBe(9000)
+    for (const k of ['nan', 'endless', 'negative', 'huge', 'unknown'])
+      expect(at(k), `${k}: the clock instead`).toBe(5000)
+    for (const r of engine.since(0).records) expect(Number.isSafeInteger(r.updatedAt)).toBe(true)
+  })
+
+  it('reads a record its source says it applied, and does not keep, as removed here', async () => {
+    // The promise a source makes by answering true (see `SyncSource.apply`): a source that
+    // breaks it has the value removed on every device.
+    const forgetful: SyncSource = {
+      type: SyncTypes.PROGRESS,
+      snapshot: () => new Map(),
+      apply: () => true
+    }
+    const records = new MemoryRecordStore()
+    const engine = new SyncEngine(
+      records,
+      [forgetful],
+      () => 'me',
+      () => 5000
+    )
+    await engine.merge([
+      { type: SyncTypes.PROGRESS, key: 'k', value: 'v', updatedAt: 1, origin: 'o' }
+    ])
+    expect(await engine.scan()).toBe(true)
+    expect(records.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: null, origin: 'me' })
+
+    // Refusing instead keeps it: nothing is sent back.
+    const honest: SyncSource = { ...forgetful, apply: () => false }
+    const records2 = new MemoryRecordStore()
+    const engine2 = new SyncEngine(
+      records2,
+      [honest],
+      () => 'me',
+      () => 5000
+    )
+    await engine2.merge([
+      { type: SyncTypes.PROGRESS, key: 'k', value: 'v', updatedAt: 1, origin: 'o' }
+    ])
+    expect(await engine2.scan()).toBe(false)
+    expect(records2.get(SyncTypes.PROGRESS, 'k')).toMatchObject({ value: 'v', pending: true })
+  })
+
   it('ignores a kind it does not sync, without storing it', async () => {
     const a = new Device('a')
     await a.engine.merge([

@@ -4,7 +4,9 @@
  * sides leave small files in to take turns (see that test for how to run it).
  *
  *  1. PC → Android: the PC types the code shown by an Android node, then syncs with it.
- *  2. Android → PC: the Android node calls the PC's server to sync, and sends it a command.
+ *  2. Android → PC: the Android node calls the PC's server to sync (a removal made on each
+ *     side, the same keys changed on both, more than one page each way, awkward text), and
+ *     sends it a command.
  *  3. A second PC node shows a code; an Android node types a wrong one, then the right one.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -15,6 +17,10 @@ import { Device } from './helpers'
 
 const DIR = process.env['HOUSEHOLD_PEER_DIR']
 const HOST = '127.0.0.1'
+/** A date both sides give to the values they disagree on (the same in PcInteropTest.kt). */
+const CONFLICT_AT = 2_000_000_000_000
+const AWKWARD_KEY = 'A|"k\\\u2028\u{1F600}|'
+const AWKWARD = '"guillemets" \\ barre \u2028 ligne \u{1F600} é€ '
 
 async function waitFor<T>(name: string): Promise<T> {
   const file = join(DIR!, name)
@@ -57,6 +63,29 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     expect(pc.records.get('provider', 'acc')?.value).not.toContain('mot de passe')
 
     pc.progress.data.set('M|acc|4', 'plus tard, sur le PC')
+    // A removal made here, of a value the box took a moment ago.
+    pc.progress.data.delete('M|acc|2')
+    // The same keys changed on both sides before they meet (the box does its half before it
+    // calls): the later one wins, whichever side it is on, and at the same millisecond the
+    // greater device id ("pc" > "box").
+    const times = new Map<string, number>()
+    pc.progress.snapshot = () =>
+      new Map(
+        [...pc.progress.data].map(([k, value]) => {
+          const updatedAt = times.get(k)
+          return [k, updatedAt === undefined ? { value } : { value, updatedAt }]
+        })
+      )
+    const both = (key: string, at: number): void => {
+      pc.progress.data.set(key, 'du PC')
+      times.set(key, at)
+    }
+    both('C|pc-later', CONFLICT_AT + 10)
+    both('C|box-later', CONFLICT_AT + 5)
+    both('C|tie', CONFLICT_AT + 7)
+    // More than one page each way, and text that is awkward to carry.
+    for (let i = 0; i < 1100; i++) pc.progress.data.set(`P|pc|${i}`, `pc ${i}`)
+    pc.progress.data.set(`${AWKWARD_KEY}pc`, `${AWKWARD}pc`)
     await pc.engine.scan()
     say('pc-paired.json', { port: pcPort })
 
@@ -64,6 +93,14 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     await waitFor('android-synced.json')
     expect(pc.progress.data.get('M|acc|3')).toBe('plus tard, sur la box')
     expect(pc.progress.data.has('M|acc|1'), 'removed on the box, so removed here').toBe(false)
+    expect(pc.progress.data.has('M|acc|2'), 'its own removal stands').toBe(false)
+    expect(pc.progress.data.get('C|pc-later')).toBe('du PC')
+    expect(pc.progress.data.get('C|box-later')).toBe('de la box')
+    expect(pc.progress.data.get('C|tie')).toBe('du PC')
+    expect([...pc.progress.data.keys()].filter((k) => k.startsWith('P|box|')).length).toBe(600)
+    expect(pc.progress.data.get('P|box|599')).toBe('box 599')
+    expect(pc.progress.data.get(`${AWKWARD_KEY}box`)).toBe(`${AWKWARD}box`)
+    expect(await pc.engine.scan(), "what came from the box isn't sent back as a change").toBe(false)
     expect(commands).toEqual(['box:lecture', 'box:refuse'])
     node.stop()
 

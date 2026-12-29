@@ -26,7 +26,12 @@ import java.util.concurrent.TimeUnit
 /**
  * A live exchange between this app's real [SyncNode] and the PC app's implementation of the
  * same protocol (`src/main/household/`), over sockets on this machine: pairing in both
- * directions, sync in both directions, a removal, a command, a wrong code.
+ * directions, sync in both directions, a removal made on each side, the same key changed on
+ * both (the later wins, then the greater device id), more than one page each way, awkward
+ * text, a command, a wrong code.
+ *
+ * This is the only check of the encrypted channel between the two implementations (session
+ * keys, nonces, sealed frames, messages): the shared vector file pins none of that.
  *
  * Skipped unless asked for, because it needs the PC project's dependencies installed (Node
  * and `pnpm install` at the repository root). From `android/`:
@@ -58,7 +63,9 @@ class PcInteropTest {
 
     private class Values(override val type: String) : SyncSource {
         val data = java.util.concurrent.ConcurrentHashMap<String, String>()
-        override suspend fun snapshot() = data.mapValues { SyncSource.Local(it.value) }
+        /** When a value changed, where the test decides it (a conflict, a tie). */
+        val times = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        override suspend fun snapshot() = data.mapValues { SyncSource.Local(it.value, times[it.key]) }
         override suspend fun apply(key: String, value: String?): Boolean {
             if (value == null) data.remove(key) else data[key] = value
             return true
@@ -82,6 +89,13 @@ class PcInteropTest {
         val progress = Values(SyncTypes.PROGRESS)
         val engine = SyncEngine(Records(), listOf(providers, progress), { info.id })
         val store = Store(info)
+    }
+
+    private companion object {
+        /** A date both sides give to the values they disagree on (the same in interopPeer.test.ts). */
+        const val CONFLICT_AT = 2_000_000_000_000L
+        const val AWKWARD_KEY = "A|\"k\\\u2028\uD83D\uDE00|"
+        const val AWKWARD = "\"guillemets\" \\ barre \u2028 ligne \uD83D\uDE00 é€ "
     }
 
     private lateinit var dir: File
@@ -140,9 +154,27 @@ class PcInteropTest {
             // 2. This node calls the PC's server: a change, a removal, then commands.
             box.progress.data["M|acc|3"] = "plus tard, sur la box"
             box.progress.data.remove("M|acc|1")
+            // The same keys changed on both sides before they meet (the PC did its half before
+            // writing pc-paired.json): the later one wins, whichever side it is on, and at the
+            // same millisecond the greater device id ("pc" > "box").
+            fun both(key: String, at: Long) { box.progress.data[key] = "de la box"; box.progress.times[key] = at }
+            both("C|pc-later", CONFLICT_AT + 5)
+            both("C|box-later", CONFLICT_AT + 10)
+            both("C|tie", CONFLICT_AT + 7)
+            // More than one page each way (a page is 500 records), and text that is awkward to
+            // carry: quotes, a backslash, a line separator, a character outside the basic plane.
+            repeat(600) { box.progress.data["P|box|$it"] = "box $it" }
+            box.progress.data[AWKWARD_KEY + "box"] = AWKWARD + "box"
             assertTrue(box.engine.scan())
             assertEquals("pc", nodeBox.syncWith("127.0.0.1", pcPort).id)
             assertEquals("plus tard, sur le PC", box.progress.data["M|acc|4"])
+            assertFalse("removed on the PC, so removed here", box.progress.data.containsKey("M|acc|2"))
+            assertEquals("du PC", box.progress.data["C|pc-later"])
+            assertEquals("de la box", box.progress.data["C|box-later"])
+            assertEquals("du PC", box.progress.data["C|tie"])
+            assertEquals(1100, box.progress.data.keys.count { it.startsWith("P|pc|") })
+            assertEquals("pc 1099", box.progress.data["P|pc|1099"])
+            assertEquals(AWKWARD + "pc", box.progress.data[AWKWARD_KEY + "pc"])
             assertFalse("what came from the PC isn't sent back as a change", box.engine.scan())
             nodeBox.send("127.0.0.1", pcPort, "lecture")
             try { nodeBox.send("127.0.0.1", pcPort, "refuse"); fail() } catch (e: SyncException) { assertEquals("Refus du PC", e.message) }

@@ -1,7 +1,13 @@
 /**
  * The PC side of the shared vectors (`test/vectors/household-sync.json`). The Android side
- * is `SyncVectorsTest.kt`, which checks the very same file against the Kotlin code: as long
- * as both pass, the two implementations compute the same bytes from the same inputs.
+ * is `SyncVectorsTest.kt`, which checks the very same file against the Kotlin code.
+ *
+ * What the file pins, and so what both passing proves the two sides agree on: the pairing
+ * computation (`pake`), the household tag (`tags`), which of two records is the newer
+ * (`newer`) and which addresses count as the home network (`lan`). It pins nothing of the
+ * encrypted channel (session keys, nonces, sealed frames) nor of the messages: those are
+ * checked between the two implementations only by the live exchange, `PcInteropTest.kt`
+ * with `interopPeer.test.ts`.
  *
  * To write the file again from this side (then run the Kotlin test, which must still pass):
  * HOUSEHOLD_VECTORS=write npx vitest run test/main/household/vectors.test.ts

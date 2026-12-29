@@ -40,6 +40,11 @@ export interface SyncSource {
   /**
    * Makes the device match a record from elsewhere (null: remove). False when it can't yet
    * (its provider isn't set up); throws [UnreadableValue] when it never can.
+   *
+   * True is a promise: from now on `snapshot` gives this value for this key (or leaves the
+   * key out, for a removal). A source that answers true and keeps nothing has the record
+   * read as removed by the person at the next scan, and removed on every device. What a
+   * source can't keep it must refuse (false, or [UnreadableValue]).
    */
   apply(key: string, value: string | null): Promise<boolean> | boolean
 }
@@ -53,8 +58,29 @@ export interface ValueBox {
 
 export const PLAIN_BOX: ValueBox = { seal: (p) => p, open: (s) => s }
 
+/**
+ * A time as it travels: a whole number of milliseconds (the other devices read nothing
+ * else, and one record they can't read stops every exchange). Anything else a source gives
+ * counts as not known.
+ */
+function wholeTime(t: number | undefined): number | undefined {
+  if (t === undefined || !Number.isFinite(t)) return undefined
+  const whole = Math.floor(t)
+  return whole >= 0 && Number.isSafeInteger(whole) ? whole : undefined
+}
+
+const baseKey = (type: string, key: string): string => `${type}\u0000${key}`
+
 export class SyncEngine {
   private tail: Promise<unknown> = Promise.resolve()
+  /**
+   * For each record that waits (it came from another device and couldn't be applied yet):
+   * what this device had for that key when it arrived, null for nothing. A scan tells by it
+   * the value that simply hasn't caught up — left alone — from one the person changed since,
+   * which is a change like any other. Kept in memory: after a restart it is taken again at
+   * the first scan, so a change made across a restart waits with the record.
+   */
+  private readonly bases = new Map<string, string | null>()
 
   constructor(
     private readonly store: RecordStore,
@@ -110,16 +136,35 @@ export class SyncEngine {
           const r = this.plain(row)
           if (r) held.set(row.key, { value: r.value, updatedAt: r.updatedAt, pending: row.pending })
         }
+        // Only what still waits has a base.
+        for (const k of [...this.bases.keys()]) {
+          if (!k.startsWith(`${s.type}\u0000`)) continue
+          if (!held.get(k.slice(s.type.length + 1))?.pending) this.bases.delete(k)
+        }
+        /** True when the local state of a waiting key is the one it arrived on. */
+        const untouched = (key: string, now: string | null): boolean => {
+          const k = baseKey(s.type, key)
+          if (!this.bases.has(k)) this.bases.set(k, now)
+          return this.bases.get(k) === now
+        }
         for (const [key, l] of local) {
           const h = held.get(key)
           if (h && h.value === l.value) continue
+          // A record that waits is newer than what this device still shows: recording the
+          // old local value over it would undo that change here and on every device.
+          if (h?.pending && untouched(key, l.value)) continue
           // After what is held, even if the clock says otherwise: this change is newer.
-          const at = Math.max(l.updatedAt ?? this.now(), (h?.updatedAt ?? 0) + 1)
+          const at = Math.max(wholeTime(l.updatedAt) ?? this.now(), (h?.updatedAt ?? 0) + 1)
           this.put({ type: s.type, key, value: l.value, updatedAt: at, origin: this.deviceId() })
+          this.bases.delete(baseKey(s.type, key))
           changed = true
         }
         for (const [key, h] of held) {
-          if (h.value === null || h.pending || local.has(key)) continue
+          if (h.value === null || local.has(key)) continue
+          // Waiting and absent here: nothing to remove, unless the person removed since
+          // what was here when the record arrived.
+          if (h.pending && untouched(key, null)) continue
+          this.bases.delete(baseKey(s.type, key))
           this.put({
             type: s.type,
             key,
@@ -144,6 +189,22 @@ export class SyncEngine {
       }
       let changed = false
       let providers = false
+      // What this device has now, read once per kind and only if a record has to wait.
+      const locals = new Map<string, Map<string, LocalValue> | null>()
+      const localNow = async (s: SyncSource, key: string): Promise<string | null | undefined> => {
+        if (!locals.has(s.type)) {
+          let read: Map<string, LocalValue> | null = null
+          try {
+            read = await s.snapshot()
+          } catch {
+            // A source may throw at once (SQLite) or reject: either way, not readable now.
+          }
+          locals.set(s.type, read)
+        }
+        const all = locals.get(s.type)
+        // Not readable now: taken at the next scan instead.
+        return all ? (all.get(key)?.value ?? null) : undefined
+      }
       // A stable sort: records of one type stay in the order received.
       const ordered = records
         .map((r, i) => ({ r, i }))
@@ -158,6 +219,15 @@ export class SyncEngine {
           applied = await source.apply(r.key, r.value)
         } catch (e) {
           if (e instanceof UnreadableValue) continue
+        }
+        const k = baseKey(r.type, r.key)
+        this.bases.delete(k)
+        if (applied) {
+          // What was read of this kind is out of date now.
+          locals.delete(r.type)
+        } else {
+          const base = await localNow(source, r.key)
+          if (base !== undefined) this.bases.set(k, base)
         }
         this.put(r, !applied)
         changed = true

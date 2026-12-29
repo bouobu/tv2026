@@ -16,9 +16,11 @@ import java.security.SecureRandom
 /**
  * The Android side of the vectors shared with the PC app (`test/vectors/household-sync.json`
  * at the repository root; the PC side is `test/main/household/vectors.test.ts`). Each side
- * checks the same file against its own code: while both pass, the PC and Android compute
- * the same bytes from the same inputs. A change here that breaks this test would stop the PC
- * from pairing with Android.
+ * checks the same file against its own code. The file pins the pairing computation, the
+ * household tag, which of two records is the newer and which addresses count as the home
+ * network: a change here that breaks this test would stop the PC from pairing with Android.
+ * It pins nothing of the encrypted channel nor of the messages; those are checked between
+ * the two implementations only by the live exchange, [PcInteropTest].
  */
 class SyncVectorsTest {
     /** Always the same 32 bytes: what the vectors were made with. */
