@@ -1,0 +1,288 @@
+{
+  "about": "Shared by the PC (test/main/household/vectors.test.ts) and Android (SyncVectorsTest.kt) tests of « Appareils de la maison ». Each side checks this file against its own code. Random values are SHA-256 of \"server <n>\" / \"client <n>\".",
+  "pake": [
+    {
+      "serverCode": "123456",
+      "clientCode": "123456",
+      "serverRandom": "89b179d4d09647ae3593371ba32e4a9742f68bf3b24c38a10bd34f780f1783b1",
+      "clientRandom": "ec89a9145e15b75149f6e16f82834d203a8efe006ca7cc024b25ebadcabe7ce0",
+      "serverMessage": "44ed287bdc7d54c3bdccbea3135290d050e5bef17a0452013d39eeaab2e7f6e9c69a0a93c131221c468ab9c4a64766e9d9d9c813e97422ec89e2315702d19e4e7c71d1f23d0d1705da99dd8a4c737f39ab32eaf608ecc2c3e36eaf32d5ba7c75f4fa14150f07cf5ff07ab1afb437fa65c6e62a67dfdef255c308c466a0e41cc3c0cc634ee227dadb3f980fa7619e18ab34e382d94b03fb83e8cd28b2dfa4d3e1f41ed0828c8b892f9245068eb645b14f858969508ef13e893558d899734a43a444871eb7e3b35adb730824986093c849b3061843dbbb9386c9bfa78c6912d524713c967d5fd1b113053e3c829f9effe9bbd2b55fa1a9b685dd859d0e3406632b",
+      "clientMessage": "9f6e516e6679b81327dbb541ef4fb6c76a5e595178141786af6a908840b6a2dd67a9be7abfd72db44d17f16a0facf453d6766186fbe68c5671cf6cea25f413b31f0814a40487bb906b49f629ed656f58b5f8f130665747060739f63dd63d65f1aa18d26a172751f9e708e650db92ce3086ec3a665169d559502516c5b8cd21baeae57ef95e6d53bc3736e24caaf521f5792461b35b785243d99b6395ae2e87d81a1ee1b37186d9f7ca31351f3889bb5231fc5e80cd48d29a35d1db4b6e1c5d08239c71a15f96fc8ab97bf5135b57cefa52873a6f76415c84ebc0393ad444696ac1895332238a176fbf9db117daffa0465a791b0b208196efdc85488e0e750a2a",
+      "serverEnc": "c944043f7e5102fa259b75011b60b4073c0386012e1b3870ef19e6a5bc796ff3",
+      "clientEnc": "c944043f7e5102fa259b75011b60b4073c0386012e1b3870ef19e6a5bc796ff3",
+      "serverSideClientConfirm": "027160bada33a44f0971e869ee15ecd0058b1759cfe70abadc39c7b2c7262d55",
+      "clientSideClientConfirm": "027160bada33a44f0971e869ee15ecd0058b1759cfe70abadc39c7b2c7262d55",
+      "serverSideServerConfirm": "c0040f866493194406b5704de7ade5c4b85349c60d607e18835e44f2f988f93c",
+      "clientSideServerConfirm": "c0040f866493194406b5704de7ade5c4b85349c60d607e18835e44f2f988f93c"
+    },
+    {
+      "serverCode": "000000",
+      "clientCode": "000000",
+      "serverRandom": "5a468e1ce419f7a8e006bb5853e934c62297beb26e0d837e9666cd3b0ab58b42",
+      "clientRandom": "5404442a4fab01dfd71bb0c6c9fbdf5ae5ef8421d3a50412e65238674d7b0399",
+      "serverMessage": "223720e88bb1fe19007e12076aa2c27cbb94497dcf117b46d2dc28cb2506317a451b892a0c18e3d8b547c8a2f25252f7882e7a9eac4f3e2b80d6e0192aadc0dc0d4dc5129d9ef1c9c7e480e6c4809d968eb3d9b7a8a2fb8de142c39155fa25a7d6d9c216e417b2065f52818ba929a5b9aa7fa71a5509b32f12ebc5960019a78d5294640d883dc320b08ef8aecd3d952ae5345bad33c82fdb3e32d18c2b4c729a2c2ceb652bdd4d0c613ddd85f0c7bb0fe3c9d68b21f7e44d5b5b94008977ee3223fe93a4d1386dc3264fefd0a214fd247946ddae6713ddc9b5371e6c687fd4244a8feab5e041f690afa37a49724dafa69a95773036cff1ea2f11353d9f9ee16c",
+      "clientMessage": "e4ae999c4c1feb6769c034b0011de5f2b55620b6a04cb89698a35ed7199933bd4f1d0d52c4ce81c47de774f798cd36892ee50e555207aed731e00a8b282e5a00858236cc692010ec11c5b045beacd7c2d41601ee28050481614cd7de9f3b0329a35bc41cffc690f81a701e3de9e4a8c026f3739987cef71fa272331c73357d21f00b24c922030c3ed95071d46691f2781498190b9358a9f7fc866231aa0066395053d221024cf831fcedae28c22e1cc1d18a7e95b66cbf61ee33b3339c972f7956cfe70eda8c5869c9f9fce35e36d7e6671890fa2ca72cfda55ecd5b27dc7f42c1a4003644b5e3fdc18dee9ec3f38ca875fd0fa7f57a175ec0597e9540947301",
+      "serverEnc": "6cf465668747bc659cf64ee2e0f4931139f196e2b4d29c927bf39b76038da05e",
+      "clientEnc": "6cf465668747bc659cf64ee2e0f4931139f196e2b4d29c927bf39b76038da05e",
+      "serverSideClientConfirm": "9f6f59e2c1d14e400fbdd04caf498f8ee5da5477a833b649f3fcbfdebf653bbb",
+      "clientSideClientConfirm": "9f6f59e2c1d14e400fbdd04caf498f8ee5da5477a833b649f3fcbfdebf653bbb",
+      "serverSideServerConfirm": "c709dd2c12c90fb3bf4931b605c256615eb2ef2c022de90589687bc6eceb033e",
+      "clientSideServerConfirm": "c709dd2c12c90fb3bf4931b605c256615eb2ef2c022de90589687bc6eceb033e"
+    },
+    {
+      "serverCode": "987654",
+      "clientCode": "987654",
+      "serverRandom": "5c0a9d8609ab9b733cfaa7c519e9e19dad10929210128e47a3504fff01fdc536",
+      "clientRandom": "2c4d4ab026677bd5321bbe40f0f1d7932e865fe2ff77f79bf23e12b656e8cdd5",
+      "serverMessage": "b355f247cecafd4f851cec9b65d643b6512b6ecdf3f9b9b590c521ea6ba27427efbd2503c57d518e36015bce8f2d35f427acbe448fb890a7e9a922a6f5f652511c44cbabbe1069d336427be7f15fe6516d92eae4b52bca5de1a17684463cbc1903a87e0774a2995cf51a26a7644918b24d37cd0b49210b14ed320e18efd6c6c54a70dbaf298b250f2e2b6826ade625ae5f69b72d3efeac20ccd75069bbe6ae7c6682a40cac1963669320120e393ea705b86f4941682d538e08507dcb519d38da8ba6504ac373cf2d21ef345b6cad8dc65d5832839d57961b01215093cef2ebfa6a7574704fd574ac289b20f354891ca785a3731454202f765bd83e86bd4dcc4d",
+      "clientMessage": "b4ce8f1e0abc2589f106fcbcc0b09fd416ce927b69147fe5c31472bcf05a5e16efa33c3e033cf7dd3a5c59c33618677240afcc5f14415250be5ce2c9255cd96838b9c762915e56e6c6e67930a67aa43fff96323f3121ba82f310944353ba12b889f02dc9dd8ea5b16ae579495fd11d0373e22e5607ef583b3aa810db8e58f8ad0d7e13acf59bbeba3c51af85ad72bb4fdf3d5611832e4a66ac6e043ff02b2a220aeea531d71e474e70cd7512cbae1763bde6b1c9a568dae72e3b628b69ebd0e3deffca294c86f14356283af0248ccb84b687a9eebae93daaae28c565afab5cc90923f1b7bdf585769807ea83dbb1a281f6b36c3ae3ae20080da9e56c6df04e62",
+      "serverEnc": "dc922c80fe02556d0ec95b202b8c97b112735f05a88caf4c0c3c0d98d312a7d0",
+      "clientEnc": "dc922c80fe02556d0ec95b202b8c97b112735f05a88caf4c0c3c0d98d312a7d0",
+      "serverSideClientConfirm": "2cc47b0a4994996f12d0d06b5a2edf0f039ba17e903f4ea6d193162fef7a98e3",
+      "clientSideClientConfirm": "2cc47b0a4994996f12d0d06b5a2edf0f039ba17e903f4ea6d193162fef7a98e3",
+      "serverSideServerConfirm": "a2eac2964d263d84a35cc9fe74e19bbb8d30601417f90aef9a34fa8910d28058",
+      "clientSideServerConfirm": "a2eac2964d263d84a35cc9fe74e19bbb8d30601417f90aef9a34fa8910d28058"
+    },
+    {
+      "serverCode": "111111",
+      "clientCode": "222222",
+      "serverRandom": "e5bea24f16c5245fc6e7e88545d96888a40fc0a5f1bd159a5ae213d891df87af",
+      "clientRandom": "c756e3394f54df2afdb445d1442e77e2b2beb13cefedf33e98712e9f47d7522a",
+      "serverMessage": "6d72313cadb8c5a44a7d56c7290a31ff151d06f2acf30328590970613c76ff13d62a9e4c1098aa96925e8619fba1ffbd89fc5f89c4d6bec73eb30f23e32a69266641c150a6d63cd46e64f8fbf003286f2136773d99f1bd7353134b4c587aabb952086805b5b384d72e49c92aacc57caf64df116f6dc36d8a8e65325ca2a5eb3fdf7cd6e6d89b6a9cbf58ac033f88843017a54e0bc5140e96e757e21ddff5c68fe94080a2be3807c8ff61206ba4df2bfaea1c0ad2ed15258c39a7779d29510a5a4fdc26418f875ba34bf84df6d877d2aecf8b5e3e9d88604f410216d0ab148237fe07e83ec56232d69ffe3f2a5859b184ac3d6a4449e2b53340b539e4e2b491a8",
+      "clientMessage": "6d5f1d61f5a293f46efa4d4bed33aa711233dea4109447be6ebab8e7106d03735739f8f906e902702674e0b423f51bc4c2ded25f83be01f227594e26287eabe7de340c9566df511965d7f75ac3d6a79c447c6fff4f81bd7767a14429d91a0bae56b3298e337e89fa618f8cd3f1cc14a46db4b8e2846659ede8bbf7214c6ac8f1672f71b7cc3b179188f80bf8a5fabdf92de46f3391a4b49b5b4e70c8b31666c76f92c42466076176ffd69de87281e8df9a7a04b5793c98f89925a38f24afd3ec34559b20ec9df5d54e769daff6a12523f838ef014c3f76871629dbf13e18fa396da9ec3099253ff8bd9b53f9fd5ebd62a64a47107f98e34f3f88bc5554116ee6",
+      "serverEnc": "fef807d2bf81956c690d53c67d715928ef5f55d1694421f3db3daa431b829b1b",
+      "clientEnc": "1585c97404eee0041ac1683a1b5a7a62bba05a6648c89bae036fd547e426d44b",
+      "serverSideClientConfirm": "0f31a871296c8b2964815629aab8077fb0cc20ee0767b4ae0f4b61f4a8a50de4",
+      "clientSideClientConfirm": "88a95c8d919e4eaa8117a255697900880480e9c17d9f27faf82b8b2d81aed6b1",
+      "serverSideServerConfirm": "5529130d3512d9fe80503ded00633c1559499185ce3f002e5d27b586b5a300a4",
+      "clientSideServerConfirm": "49eb1d7a3b79be9b8f68da7d7375ba48ce9aad49b19d66f86e86ad2cbf74225c"
+    }
+  ],
+  "tags": [
+    {
+      "id": "",
+      "tag": "49fea21780ef5572"
+    },
+    {
+      "id": "0123456789abcdef0123456789abcdef",
+      "tag": "e734f81a20048742"
+    },
+    {
+      "id": "maison",
+      "tag": "25c3aef8c2dff4aa"
+    }
+  ],
+  "newer": [
+    {
+      "a": [
+        2,
+        "a"
+      ],
+      "b": [
+        1,
+        "z"
+      ],
+      "newer": true
+    },
+    {
+      "a": [
+        1,
+        "z"
+      ],
+      "b": [
+        2,
+        "a"
+      ],
+      "newer": false
+    },
+    {
+      "a": [
+        5,
+        "b"
+      ],
+      "b": [
+        5,
+        "a"
+      ],
+      "newer": true
+    },
+    {
+      "a": [
+        5,
+        "a"
+      ],
+      "b": [
+        5,
+        "b"
+      ],
+      "newer": false
+    },
+    {
+      "a": [
+        5,
+        "a"
+      ],
+      "b": [
+        5,
+        "a"
+      ],
+      "newer": false
+    },
+    {
+      "a": [
+        5,
+        "B"
+      ],
+      "b": [
+        5,
+        "a"
+      ],
+      "newer": false
+    },
+    {
+      "a": [
+        5,
+        "ab"
+      ],
+      "b": [
+        5,
+        "a"
+      ],
+      "newer": true
+    },
+    {
+      "a": [
+        5,
+        "é"
+      ],
+      "b": [
+        5,
+        "z"
+      ],
+      "newer": true
+    },
+    {
+      "a": [
+        1767000000000,
+        "10"
+      ],
+      "b": [
+        1767000000000,
+        "9"
+      ],
+      "newer": false
+    }
+  ],
+  "lan": [
+    {
+      "address": "192.168.1.20",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "10.0.2.2",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "172.16.0.1",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "172.31.255.254",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "172.32.0.1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "172.15.0.1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "169.254.3.4",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "100.64.0.1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "8.8.8.8",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "0.0.0.0",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "127.0.0.1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "127.0.0.1",
+      "loopback": true,
+      "lan": true
+    },
+    {
+      "address": "fe80::1",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "fec0::1",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "fd12:3456::1",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "fc00::1",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "2a01:cb00::1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "::1",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "::1",
+      "loopback": true,
+      "lan": true
+    },
+    {
+      "address": "::",
+      "loopback": false,
+      "lan": false
+    },
+    {
+      "address": "::ffff:192.168.1.20",
+      "loopback": false,
+      "lan": true
+    },
+    {
+      "address": "::ffff:8.8.8.8",
+      "loopback": false,
+      "lan": false
+    }
+  ]
+}

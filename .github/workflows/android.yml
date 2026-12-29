@@ -1,11 +1,12 @@
 name: Android
 
 on:
+  # test/vectors: values the Android tests check against the PC app's (same file, both sides).
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'test/vectors/**', '.github/workflows/android.yml']
   push:
     branches: [main, android]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'test/vectors/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
