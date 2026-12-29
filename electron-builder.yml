@@ -135,4 +135,4 @@ npmRebuild: false
 publish:
   provider: github
   owner: charles331
-  repo: tv2026
+  repo: zapp

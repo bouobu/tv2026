@@ -257,7 +257,7 @@ class UpdateChecker(
 
     companion object {
         /** Where the app's versions are published. */
-        const val REPO = "charles331/tv2026"
+        const val REPO = "charles331/zapp"
         /** Checksums of a release's APKs (`sha256sum` format). */
         const val SUMS_FILE = "SHA256SUMS.txt"
         private const val PAGE = 10

@@ -74,7 +74,7 @@ describe('feedbackService', () => {
     )
 
     expect(res.mode).toBe('fallback')
-    expect(res.fallbackUrl).toMatch(/^https:\/\/github\.com\/charles331\/tv2026\/issues\/new\?/)
+    expect(res.fallbackUrl).toMatch(/^https:\/\/github\.com\/charles331\/zapp\/issues\/new\?/)
     expect(res.fallbackUrl).toContain('labels=feedback%2Csync-tv')
     expect(res.markdown).toContain('Télécommande iPhone / Mobile')
     expect(res.markdown).toContain('0.30.0')
@@ -96,7 +96,7 @@ describe('feedbackService', () => {
           JSON.stringify({
             ok: true,
             issueNumber: 142,
-            issueUrl: 'https://github.com/charles331/tv2026/issues/142'
+            issueUrl: 'https://github.com/charles331/zapp/issues/142'
           })
         )
       })
@@ -123,7 +123,7 @@ describe('feedbackService', () => {
 
     expect(res.mode).toBe('relay')
     expect(res.issueNumber).toBe(142)
-    expect(res.issueUrl).toBe('https://github.com/charles331/tv2026/issues/142')
+    expect(res.issueUrl).toBe('https://github.com/charles331/zapp/issues/142')
     expect(capturedHeader).toBe('tv2026/0.30.0')
     expect(capturedBody).toMatchObject({
       category: 'bug',
@@ -157,7 +157,7 @@ describe('feedbackService', () => {
 
     expect(res.mode).toBe('fallback')
     expect(res.relayError).toBe('Trop de retours envoyés récemment.')
-    expect(res.fallbackUrl).toContain('github.com/charles331/tv2026/issues/new')
+    expect(res.fallbackUrl).toContain('github.com/charles331/zapp/issues/new')
   })
 
   it('rejects empty or too-short messages', async () => {

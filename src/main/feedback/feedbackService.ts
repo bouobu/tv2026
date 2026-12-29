@@ -26,7 +26,7 @@ import { scrubSecrets } from '../log/scrub'
  */
 export const DEFAULT_FEEDBACK_RELAY_URL = ''
 
-const GITHUB_REPO = 'charles331/tv2026'
+const GITHUB_REPO = 'charles331/zapp'
 const RELAY_TIMEOUT_MS = 12_000
 const MAX_MESSAGE_LEN = 4000
 const MAX_TITLE_LEN = 120

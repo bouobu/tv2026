@@ -17,7 +17,7 @@ const TMDB_BASE = 'https://api.themoviedb.org/3'
 const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w342'
 const IMDB_ID_RE = /^tt\d{6,10}$/
 const POSTER_PATH_RE = /^\/[a-zA-Z0-9._-]+\.(?:jpg|jpeg|png|webp)$/i
-const USER_AGENT = 'tv2026/0.1 (+https://github.com/charles331/tv2026)'
+const USER_AGENT = 'tv2026/0.1 (+https://github.com/charles331/zapp)'
 const HEADERS_TIMEOUT_MS = 10_000
 const BODY_TIMEOUT_MS = 15_000
 

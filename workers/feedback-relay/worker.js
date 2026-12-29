@@ -7,7 +7,7 @@
  * account, while keeping the GitHub token strictly server-side.
  *
  * Security & abuse protections:
- *  - Fine-grained GitHub PAT scoped ONLY to `Issues: Read & Write` on `charles331/tv2026`.
+ *  - Fine-grained GitHub PAT scoped ONLY to `Issues: Read & Write` on `charles331/zapp`.
  *  - Strict 16 KiB body limit, field length caps, and category/source allowlists.
  *  - Defense-in-depth scrubbing of URLs with credentials/tokens inside logs.
  *  - Per-IP rate limiting (5 reports per 10 minutes via Cloudflare Cache API).

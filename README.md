@@ -1,4 +1,6 @@
-# TV2026
+# Zapp
+
+> *Anciennement TV2026 — les identifiants internes (`tv2026`, `io.tv2026.android`, `TV2026App0`) restent inchangés afin de préserver les données locales et les mises à jour automatiques.*
 
 Lecteur multimédia et gestionnaire de téléchargements hors-ligne (**Windows** et **Linux**)
 pour sources **Xtream Codes** et **playlists M3U**, accompagné d’une **télécommande / lecteur PWA mobile (iPhone / Android)**, d’un **client TV Samsung (Tizen 5.0+)** et d’un **client natif Android / Android TV**.
@@ -57,7 +59,7 @@ consultez un professionnel du droit.*
 
 ## Installation (utilisateur)
 
-1. Ouvrez la page **[Releases](https://github.com/charles331/tv2026/releases)** du dépôt.
+1. Ouvrez la page **[Releases](https://github.com/charles331/zapp/releases)** du dépôt.
 2. Téléchargez l'installeur **`TV2026-<version>-x64.exe`**.
 3. Lancez-le. Windows peut afficher un avertissement **SmartScreen** (l'application
    n'est pas signée) → **« Informations complémentaires »** puis

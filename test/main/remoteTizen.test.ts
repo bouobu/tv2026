@@ -2200,8 +2200,8 @@ describe('Remote playback activity tracking (PC "Qui regarde quoi")', () => {
     const sendFeedback = vi.fn(async () => ({
       mode: 'relay' as const,
       issueNumber: 77,
-      issueUrl: 'https://github.com/charles331/tv2026/issues/77',
-      fallbackUrl: 'https://github.com/charles331/tv2026/issues/new',
+      issueUrl: 'https://github.com/charles331/zapp/issues/77',
+      fallbackUrl: 'https://github.com/charles331/zapp/issues/new',
       markdown: 'ok'
     }))
     const srv = new RemoteServer(dir, '127.0.0.1')
