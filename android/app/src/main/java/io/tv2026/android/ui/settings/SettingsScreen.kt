@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.model.AccountInfo
 import io.tv2026.android.core.security.ProviderInfo
+import io.tv2026.android.core.update.UpdateState
 import androidx.compose.runtime.remember
 import io.tv2026.android.ui.common.appContainer
 import io.tv2026.android.ui.common.factory
@@ -192,6 +193,7 @@ fun SettingsScreen() {
             TmdbSettingsCard()
             DownloadSettingsCard()
         }
+        AppUpdateCard()
 
         Text(
             "Zapp est un client générique : il ne fournit aucun contenu ni abonnement. " +
@@ -510,6 +512,83 @@ private fun DownloadSettingsCard() {
         }
     }
 }
+
+/** The app's own updates: installed version, check, download, then Android's installer. */
+@Composable
+private fun AppUpdateCard() {
+    val updater = appContainer().appUpdater
+    val state by updater.state.collectAsStateWithLifecycle()
+    val pill = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    var installFailed by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Mises à jour", style = MaterialTheme.typography.titleMedium)
+            Text("Version installée : ${updater.currentVersion}" + if (updater.official) "" else " (version de test)")
+            val s = state
+            updateStatus(s)?.let { (text, isError) ->
+                Text(text, color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            }
+            val pending = when (s) {
+                is UpdateState.Available -> s.update
+                is UpdateState.Failed -> s.update
+                else -> null
+            }
+            when {
+                s is UpdateState.Checking -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                s is UpdateState.Downloading -> {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(updater::cancel, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Annuler") }
+                }
+                s is UpdateState.Ready -> Button(
+                    onClick = { installFailed = !updater.install() }, modifier = Modifier.tvFocus(pill, 1.05f),
+                ) { Text("Installer") }
+                // A test build can't be replaced by a published APK (another signing key).
+                pending != null && updater.official -> Button(updater::download, modifier = Modifier.tvFocus(pill, 1.05f)) {
+                    Text(if (s is UpdateState.Failed) "Réessayer" else "Télécharger (${sizeLabel(pending.apk.size)})")
+                }
+                pending != null -> Text(
+                    "Cette version de test n'est pas signée comme les versions publiées : Android refuserait la mise à jour. " +
+                        "Pour passer à la version publiée, il faut désinstaller celle-ci une fois, puis installer l'APK publié sur " +
+                        "github.com/${io.tv2026.android.core.update.UpdateChecker.REPO}/releases.\n" +
+                        "Attention : désinstaller efface tout ce que l'app garde sur cet appareil : fournisseurs et mots de passe, " +
+                        "reprises, « Vu », Ma liste, chaînes favorites, rappels, réglages, téléchargements et l'appairage de la maison. " +
+                        "Un autre appareil de la maison resté installé rend fournisseurs, reprises, « Vu », Ma liste, chaînes favorites " +
+                        "et rappels après un nouvel appairage, ainsi que trois réglages (« Seulement en français », clé TMDB, " +
+                        "fournisseur principal) ; les autres réglages et les téléchargements sont à refaire.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> OutlinedButton(updater::check, modifier = Modifier.tvFocus(pill, 1.05f)) { Text("Vérifier les mises à jour") }
+            }
+            if (installFailed && s is UpdateState.Ready) Text(
+                "L'installeur d'Android ne s'est pas ouvert sur cet appareil.", color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                "L'app regarde une fois par jour les versions publiées sur GitHub, sans envoyer aucune donnée vous concernant. " +
+                    "Android demande toujours votre accord avant d'installer ; la première fois, il demande aussi " +
+                    "d'autoriser Zapp à installer des applications.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The line under the installed version: text, and whether it is an error. Null: nothing to say. */
+internal fun updateStatus(s: UpdateState): Pair<String, Boolean>? = when (s) {
+    UpdateState.Idle -> null
+    UpdateState.Checking -> "Recherche d'une nouvelle version…" to false
+    UpdateState.UpToDate -> "Zapp est à jour." to false
+    is UpdateState.Available -> "La version ${s.update.version} est disponible." to false
+    is UpdateState.Downloading -> ("Téléchargement de la version ${s.update.version}… " +
+        if (s.total > 0) "${(s.done * 100 / s.total).coerceIn(0, 100)} %" else sizeLabel(s.done)) to false
+    is UpdateState.Ready -> "La version ${s.update.version} est téléchargée et vérifiée." to false
+    is UpdateState.Failed -> s.message to true
+}
+
+/** "48 Mo" */
+internal fun sizeLabel(bytes: Long): String = "${(bytes + 512 * 1024) / (1024 * 1024)} Mo"
 
 /** "Abonnement : jusqu'au 3 juillet 2027" — in red from two weeks before the end. */
 @Composable

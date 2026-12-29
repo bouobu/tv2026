@@ -1,0 +1,7 @@
+# SHA-256 of the certificate of the key that signs the published APKs (not a secret).
+# The release workflow refuses to publish an APK signed with any other key, and refuses
+# to publish at all while no fingerprint is written here. See README.md, "Release".
+#
+# One line of 64 hex digits; colons, and the "SHA256:" label before them, are allowed, so
+# keytool's line can be pasted as it is. To read it from the keystore:
+#   keytool -list -v -keystore release.jks -alias zapp      (the "SHA256:" line)

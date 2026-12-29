@@ -30,7 +30,7 @@ TV2026 ne contacte **que** les services suivants :
 2. **Votre réseau local (LAN)** uniquement si vous activez volontairement l’option *Télécommande sur téléphone / TV Samsung* (désactivée par défaut), ou, sur Android, si vous appairez des *Appareils de la maison*.
 3. **TMDB** (`api.themoviedb.org`) uniquement si vous choisissez de saisir votre propre clé API TMDB dans les Réglages. Sur Android, les titres et années du catalogue lui sont alors envoyés pour trouver genres, distribution et titres similaires.
 4. **Le service de reconnaissance vocale de l’appareil** (Android TV) uniquement quand vous utilisez le bouton micro de la recherche.
-5. **GitHub Releases** (`github.com`) pour vérifier la disponibilité des mises à jour de TV2026 (aucune donnée utilisateur n’est envoyée).
+5. **GitHub Releases** (`github.com`, `api.github.com` et le serveur de fichiers de GitHub `release-assets.githubusercontent.com`) pour vérifier la disponibilité des mises à jour de TV2026, y compris de l’application Android (une fois par jour et à la demande dans les Réglages), et les télécharger (aucune donnée utilisateur n’est envoyée).
 
 ## 3. Contenu & responsabilité
 

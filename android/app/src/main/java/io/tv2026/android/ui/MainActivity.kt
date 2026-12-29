@@ -140,6 +140,14 @@ class MainActivity : ComponentActivity() {
                     // boot also cause (no import in a process nobody looks at).
                     // App scope: the player covering this screen doesn't cancel an import.
                     c.appScope.launch { runCatching { c.guide.refresh(force = false) } }
+                    // The app's own updates, once a day: a new version is said once, in passing.
+                    launch {
+                        c.appUpdater.checkIfDue()?.let { v ->
+                            android.widget.Toast.makeText(
+                                this@MainActivity, "Zapp $v est disponible : Réglages › Mises à jour", android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
                     kotlinx.coroutines.delay(UPDATE_CHECK_EVERY_MS)
                 }
             }

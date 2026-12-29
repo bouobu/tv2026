@@ -6,6 +6,18 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The published version ("0.40.0", the Git tag without its "v"): `-PappVersion=…`, given by
+// the release workflow. Without it this is a local build, older than every published version.
+val publishedVersion: String? = (findProperty("appVersion") as String?)?.takeIf { it.isNotBlank() }
+val appVersion: String = publishedVersion ?: "0.1.0"
+val appVersionParts: List<Int> = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})""").matchEntire(appVersion)
+    ?.groupValues?.drop(1)?.map(String::toInt)
+    ?: throw GradleException("appVersion must be MAJOR.MINOR.PATCH (each under 1000), got '$appVersion'")
+
+// The publishing key, from the environment (never in the repository). Without it, release
+// APKs stay unsigned as before and the other build types keep the debug key.
+val releaseKeystore: String? = System.getenv("TV2026_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "io.tv2026.android"
     compileSdk = 36
@@ -14,17 +26,37 @@ android {
         applicationId = "io.tv2026.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // 0.40.0 → 40000: grows with every published version, which Android requires of an update.
+        // A local build keeps the code it always had (1): Android refuses a lower code over a higher
+        // one, so a build of any branch still installs over a build of any other.
+        versionCode =
+            if (publishedVersion == null) 1
+            else appVersionParts[0] * 1_000_000 + appVersionParts[1] * 1_000 + appVersionParts[2]
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Signed with the publishing key: only then can a published APK install over this one.
+        buildConfigField("boolean", "OFFICIAL", "false")
     }
     // Migration tests (androidTest) read the exported schemas.
     sourceSets { getByName("androidTest").assets.srcDir("$projectDir/schemas") }
+
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("TV2026_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("TV2026_KEY_ALIAS")
+            keyPassword = System.getenv("TV2026_KEY_PASSWORD")
+        }
+    }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
+                buildConfigField("boolean", "OFFICIAL", "true")
+            }
         }
         // For sideloading on the phone / TV box: like debug (same key, so it installs over it
         // and keeps the data) but not debuggable, so ART fully optimises the code. A debuggable
@@ -41,7 +73,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions { unitTests.isReturnDefaultValues = true }
 
     // libVLC ships ~25-50 MB of native code per CPU type: one APK per ABI,

@@ -22,3 +22,11 @@ webos-app/dist/
 .env
 .env.*
 !.env.example
+
+# clés de signature Android (jamais committées ; à garder hors du dépôt)
+*.jks
+*.jks.*
+*.keystore
+*.keystore.*
+*.p12
+*.pfx

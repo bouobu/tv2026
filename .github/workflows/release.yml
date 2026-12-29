@@ -5,6 +5,7 @@ name: Release
 # et publie une Release GitHub avec des notes générées automatiquement.
 # Le job `release-linux` (Ubuntu) ajoute ensuite à cette même Release le .deb,
 # l'AppImage et latest-linux.yml (mise à jour automatique sous Linux).
+# Le job `release-android` y ajoute les APK signés et leurs empreintes SHA-256.
 # Aucun bump manuel de version : c'est entièrement piloté par les messages de commit.
 on:
   push:
@@ -175,3 +176,89 @@ jobs:
             release/latest-linux.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release-android:
+    # APK signés (téléphone, Android TV, Fire TV) ajoutés à la même Release, avec leurs
+    # empreintes : l'app Android y cherche ses mises à jour (Réglages › Mises à jour).
+    # Sans la clé de signature dans les secrets, le job passe sans rien publier.
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+
+    steps:
+      - name: Clé de signature présente ?
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Secret ANDROID_KEYSTORE_BASE64 absent : aucun APK publié (voir android/README.md, « Release »)."
+          fi
+
+      - name: Checkout (tag publié)
+        if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+
+      - name: Setup Java
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        if: steps.key.outputs.present == 'true'
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+
+      - name: Build des APK signés
+        if: steps.key.outputs.present == 'true'
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TV2026_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TV2026_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TV2026_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # La clé reste hors du dépôt cloné et disparaît avec le runner.
+          export TV2026_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$TV2026_KEYSTORE_FILE"
+          ./gradlew --no-daemon assembleRelease "-PappVersion=${TAG#v}"
+          rm -f "$TV2026_KEYSTORE_FILE"
+
+      - name: Vérifier la signature, nommer, empreintes
+        if: steps.key.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          mkdir apk
+          for abi in arm64-v8a armeabi-v7a universal; do
+            src="android/app/build/outputs/apk/release/app-$abi-release.apk"
+            # Un APK non signé, ou signé avec une autre clé que celle de publication
+            # (android/release-cert-sha256.txt), ne doit jamais sortir.
+            bash android/scripts/check-apk-signer.sh "$apksigner" android/release-cert-sha256.txt "$src"
+            cp "$src" "apk/Zapp-Android-$version-$abi.apk"
+          done
+          # Noms attendus par l'app : core/update/AppUpdate.kt (apkAbi, SUMS_FILE).
+          (cd apk && sha256sum Zapp-Android-*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Ajouter les APK à la Release
+        if: steps.key.outputs.present == 'true'
+        run: |
+          version="${TAG#v}"
+          # Les empreintes en dernier : l'app n'offre une version qu'une fois APK et empreintes présents.
+          gh release upload "$TAG" --clobber \
+            "apk/Zapp-Android-$version-arm64-v8a.apk#Android : téléphones récents (arm64)" \
+            "apk/Zapp-Android-$version-armeabi-v7a.apk#Android TV / Fire TV Stick 32 bits (armeabi-v7a)" \
+            "apk/Zapp-Android-$version-universal.apk#Android : tous les appareils (universel)"
+          gh release upload "$TAG" --clobber "apk/SHA256SUMS.txt#Empreintes SHA-256 des APK Android"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
