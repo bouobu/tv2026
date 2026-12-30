@@ -1195,7 +1195,8 @@ scenario('deux films n° 7', { fixture: { tvPlaying: false } }, async ({ page, f
   check('la fiche est celle de « b »', await appears(heading(page, 'Marée noire')))
   check(
     'le PC est interrogé avec la source',
-    JSON.stringify(gets(fixture, '/api/movie')[0]) === '{"id":"7","sourceId":"b"}',
+    JSON.stringify(gets(fixture, '/api/movie')[0]) ===
+      '{"id":"7","sourceId":"b","source":"master"}',
     JSON.stringify(gets(fixture, '/api/movie'))
   )
   await button(page, 'Reprendre à 38:05 sur la TV').click()
@@ -1229,6 +1230,35 @@ scenario('fiche d’un film', { fixture: { tvPlaying: false } }, async ({ page, 
   await button(page, 'Autre écran').click()
   await sheet(page).getByRole('button', { name: /^PC/ }).click()
   check('le grand bouton nomme le PC', await appears(button(page, 'Reprendre à 38:05 sur le PC')))
+})
+
+scenario('choix de la version', { fixture: { tvPlaying: false } }, async ({ page, fixture }) => {
+  await button(page, 'Films').click()
+  await card(page, /^Trois Sommets/).click()
+  const version = (name) => page.getByRole('group', { name: 'Version' }).getByText(name)
+  await version('FR · 4K').waitFor()
+  check(
+    'la carte demande la copie regardée en dernier',
+    gets(fixture, '/api/movie')[0].latest === '1'
+  )
+  await version('VOSTFR · HD').click()
+  check(
+    'l’autre copie s’ouvre, celle-là et pas une autre',
+    await received(() =>
+      gets(fixture, '/api/movie').some((q) => q.id === '88' && q.latest === undefined)
+    )
+  )
+  await page
+    .getByRole('group', { name: 'Version' })
+    .getByRole('button', { name: 'VOSTFR · HD', pressed: true })
+    .waitFor()
+  await button(page, 'Télécharger').click()
+  check(
+    'et c’est elle qui part',
+    await received(() => sentTo(fixture, '/api/download')[0]?.id === 88)
+  )
+  await button(page, 'Retour').click()
+  check('Retour mène à la liste', await appears(card(page, /^Contre-marée 1 /)))
 })
 
 scenario(
@@ -1483,7 +1513,7 @@ scenario('relue après une lecture', {}, async ({ page, fixture }) => {
 
 scenario('réponse en retard', { fixture: { tvPlaying: false } }, async ({ page }) => {
   await openMine(page)
-  const release = await hold(page, '**/api/movie?id=7&sourceId=a')
+  const release = await hold(page, '**/api/movie?id=7&sourceId=a&*')
   await card(page, /^La Marée haute/).click()
   await button(page, 'Retour').click()
   await card(page, /^Marée noire/).click()
