@@ -726,6 +726,77 @@ describe('household resume points and « Vu » marks', () => {
     expect(await engine.scan()).toBe(false)
   })
 
+  it('moves every row at once when two accounts are typed again in the other order, whichever row comes first', async () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    for (const first of ['default', 'conn-a']) {
+      const { rows, accounts, records, engine } = device()
+      accounts.list = [
+        ['default', ACC],
+        ['conn-a', OTHER]
+      ]
+      // Both providers have a film 7; the table lists one or the other first.
+      const mine = (): void =>
+        rows.save({ kind: 'movie', itemId: 7, positionSecs: 120, watched: false })
+      if (first === 'default') mine()
+      rows.save({ kind: 'movie', itemId: 7, positionSecs: 300, watched: false }, 'conn-a')
+      if (first !== 'default') mine()
+      await engine.scan()
+      const before = records.all(SyncTypes.PROGRESS).map((r) => [r.key, r.value])
+      expect(before).toHaveLength(2)
+      // The file is lost; the second account is typed first and becomes the main connection.
+      accounts.list = [
+        ['default', OTHER],
+        ['c-new', ACC]
+      ]
+      // One look: the row that waits for the main connection's place gets it in that look.
+      expect(await engine.scan(), `${first} first: nothing to tell`).toBe(false)
+      const after = records.all(SyncTypes.PROGRESS)
+      expect(
+        after.filter((r) => r.value === null),
+        `${first} first`
+      ).toEqual([])
+      expect(after.map((r) => [r.key, r.value])).toEqual(before)
+      expect(rows.get('default', 'movie', 7)).toMatchObject({
+        positionSecs: 300,
+        hhIdentity: OTHER
+      })
+      expect(rows.get('c-new', 'movie', 7)).toMatchObject({ positionSecs: 120, hhIdentity: ACC })
+      expect(rows.get('conn-a', 'movie', 7)).toBeNull()
+    }
+  })
+
+  it('keeps what was watched since under the new connection over the older row that joins it', async () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    const { rows, accounts, records, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['c-old', OTHER]
+    ]
+    rows.save({ kind: 'movie', itemId: 9, positionSecs: 300, watched: false }, 'c-old')
+    await engine.scan()
+    // Typed again elsewhere, and the film watched further there before any look: that row
+    // is not « Vu » and has nothing of the household's yet.
+    accounts.list = [
+      ['default', ACC],
+      ['c-new', OTHER]
+    ]
+    rows.save(
+      {
+        kind: 'movie',
+        itemId: 9,
+        positionSecs: 900,
+        watched: false,
+        updatedAt: 200_000,
+        hhIdentity: OTHER
+      },
+      'c-new'
+    )
+    await engine.scan()
+    expect(rows.get('c-old', 'movie', 9)).toBeNull()
+    expect(rows.get('c-new', 'movie', 9)).toMatchObject({ positionSecs: 900, watched: false })
+    expect(held(records, SyncTypes.PROGRESS, mediaKey('movie', OTHER, 9))).toContain('"pos":900000')
+  })
+
   it('leaves where they are the films of an account set up twice here', async () => {
     const { rows, accounts, engine } = device()
     accounts.list = [

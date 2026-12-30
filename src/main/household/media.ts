@@ -305,32 +305,40 @@ function rowsAtHome(store: MediaStore, shared: Shared): MediaRow[] {
   const at = (r: Pick<MediaRow, 'sourceId' | 'kind' | 'itemId'>): string =>
     `${r.sourceId}/${r.kind}/${r.itemId}`
   const rows = new Map(store.all().map((r) => [at(r), r]))
-  for (const [was, row] of [...rows]) {
-    const home = row.hhIdentity === null ? null : shared.connection(row.hhIdentity)
-    if (home === null || home === row.sourceId) continue
-    // Its own connection still has that account (the same one set up twice): it stays.
-    if (shared.account(row.sourceId) === row.hhIdentity) continue
-    const moved = { ...row, sourceId: home }
-    const standing_ = rows.get(at(moved))
-    let kept = moved
-    if (standing_ !== undefined) {
-      // Another provider's film left at that place is not this one: nothing is mixed.
-      if (standing_.hhIdentity !== null && standing_.hhIdentity !== row.hhIdentity) continue
-      kept = { ...standing_, hhWatched: standing_.hhWatched ?? row.hhWatched }
-      if (standing_.watched && standing_.hhProgress === null && row.hhProgress !== null) {
-        kept = {
-          ...kept,
-          positionSecs: row.positionSecs,
-          durationSecs: row.durationSecs,
-          hhProgress: row.hhProgress,
-          hhProgressFp: row.hhProgressFp
+  // A row may find its place still held by a row that is itself about to move (two
+  // accounts typed again in the other order): the pass is done again until nothing moves,
+  // or that row would be left out of this look and told as removed until the next.
+  let again = true
+  while (again) {
+    again = false
+    for (const [was, row] of [...rows]) {
+      const home = row.hhIdentity === null ? null : shared.connection(row.hhIdentity)
+      if (home === null || home === row.sourceId) continue
+      // Its own connection still has that account (the same one set up twice): it stays.
+      if (shared.account(row.sourceId) === row.hhIdentity) continue
+      const moved = { ...row, sourceId: home }
+      const standing_ = rows.get(at(moved))
+      let kept = moved
+      if (standing_ !== undefined) {
+        // Another provider's film left at that place is not this one: nothing is mixed.
+        if (standing_.hhIdentity !== null && standing_.hhIdentity !== row.hhIdentity) continue
+        kept = { ...standing_, hhWatched: standing_.hhWatched ?? row.hhWatched }
+        if (standing_.watched && standing_.hhProgress === null && row.hhProgress !== null) {
+          kept = {
+            ...kept,
+            positionSecs: row.positionSecs,
+            durationSecs: row.durationSecs,
+            hhProgress: row.hhProgress,
+            hhProgressFp: row.hhProgressFp
+          }
         }
       }
+      store.remove(row.sourceId, row.kind, row.itemId)
+      store.put(kept)
+      rows.delete(was)
+      rows.set(at(kept), kept)
+      again = true
     }
-    store.remove(row.sourceId, row.kind, row.itemId)
-    store.put(kept)
-    rows.delete(was)
-    rows.set(at(kept), kept)
   }
   return [...rows.values()]
 }

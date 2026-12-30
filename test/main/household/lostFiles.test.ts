@@ -320,6 +320,28 @@ describe('files of this PC gone with no gesture of the app', () => {
     expect(h.engine.withheld(SyncTypes.SETTING)).toBe(true)
   })
 
+  it('does not remove the TMDB key on the word of an older note, the providers being all there', async () => {
+    const h = await home()
+    // Cleared, then typed again: the household holds the key anew, at a later date.
+    tmdb.clearTmdbKey()
+    await h.engine.scan()
+    tmdb.setTmdbKey('k3y')
+    await h.engine.scan()
+    expect(h.told()).toEqual(ALL)
+    // The note from before that date is back with a restored folder, and the key file is
+    // gone; the connections are whole, so nothing else holds the settings back.
+    const held = h.records.get(SyncTypes.SETTING, 'tmdbKey')!.updatedAt
+    writeFileSync(notes, JSON.stringify({ setting: { tmdbKey: held - 1 } }))
+    rmSync(keyFile)
+    await saysNothing(h, 'old note for the key, key file gone')
+    expect(h.engine.withheld(SyncTypes.SETTING)).toBe(true)
+    expect(h.engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    // A note from after that date is a gesture: the key leaves as removed.
+    writeFileSync(notes, JSON.stringify({ setting: { tmdbKey: held + 1 } }))
+    expect(await h.engine.scan()).toBe(true)
+    expect(h.told()).toContain('setting tmdbKey=REMOVED')
+  })
+
   it('reads notes without a date, or damaged, as no note', async () => {
     const h = await home()
     for (const text of [
