@@ -298,7 +298,7 @@ describe('favourite channels, as the household sync sees them', () => {
     star(1, 100)
     expect(await engine.scan()).toBe(true)
     expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 1))?.value).toBe(
-      '{"pos":0,"at":100}'
+      '{"pos":1000000,"at":100}'
     )
     expect(await engine.scan(), 'the text written down is given back as it is').toBe(false)
 
@@ -312,7 +312,7 @@ describe('favourite channels, as the household sync sees them', () => {
     star(3, 1000)
     await engine.scan()
     expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 3))?.value).toBe(
-      '{"pos":8,"at":1000}'
+      '{"pos":1000001,"at":1000}'
     )
 
     await engine.merge([rec(liveFavKey(ACC, 2), null, 9_100_000_000_000)])

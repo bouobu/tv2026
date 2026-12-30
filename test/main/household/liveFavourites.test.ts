@@ -12,6 +12,7 @@ import {
   LiveFavSource,
   decodeLiveFav,
   encodeLiveFav,
+  FIRST_OWN_POS,
   liveFavKey,
   parseLiveFavKey,
   type LiveFavRow,
@@ -85,14 +86,14 @@ const rec = (key: string, value: string | null, updatedAt = 9000): SyncRecord =>
   origin: 'box'
 })
 
-function device(): {
+/** `rows`: the table of a PC that was in a household before (its records are new). */
+function device(rows = new Rows()): {
   rows: Rows
   accounts: { list: [string, string][]; unreadable: boolean }
   records: MemoryRecordStore
   engine: SyncEngine
   told: { count: number }
 } {
-  const rows = new Rows()
   const accounts = { list: [['default', ACC]] as [string, string][], unreadable: false }
   const told = { count: 0 }
   const identities = {
@@ -197,11 +198,119 @@ describe('household favourite channels', () => {
     expect(held(records, liveFavKey(ACC, 6))).toBe('{"pos":5,"at":2000}')
   })
 
-  it('starts at the first place when nothing is starred yet', async () => {
+  it('starts far after any place chosen by hand when it knows none of its provider yet', async () => {
     const { rows, records, engine } = device()
     rows.star(5, 1000)
     await engine.scan()
-    expect(held(records, liveFavKey(ACC, 5))).toBe('{"pos":0,"at":1000}')
+    expect(held(records, liveFavKey(ACC, 5))).toBe(`{"pos":${FIRST_OWN_POS},"at":1000}`)
+  })
+
+  it('keeps the order chosen on Android when a PC with stars of its own joins the household', async () => {
+    const { rows, records, engine } = device()
+    rows.catalogue.add('default|9').add('default|12')
+    // Starred on this PC before it was in any household.
+    rows.star(5, 3000)
+    rows.star(9, 4000)
+    rows.star(12, 5000)
+    // The look made at joining: dated by the day of each star, not by the joining.
+    await engine.scan()
+    expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 5))?.updatedAt).toBe(3000)
+    // The household's own, in the order chosen there (9, 5, 7), each last changed after
+    // this PC's stars and before the joining.
+    const theirs: [number, string][] = [
+      [9, '{"pos":0,"at":2000}'],
+      [5, '{"pos":1,"at":2500}'],
+      [7, '{"pos":2,"at":2600}']
+    ]
+    await engine.merge(theirs.map(([id, text]) => rec(liveFavKey(ACC, id), text, 50_000)))
+    for (const [id, text] of theirs) {
+      expect(held(records, liveFavKey(ACC, id)), `channel ${id}`).toBe(text)
+      expect(rows.find('default', id)?.hh, `channel ${id}`).toBe(text)
+    }
+    // This PC's own star goes after the last one received, not among them.
+    const own = decodeLiveFav(held(records, liveFavKey(ACC, 12))!)
+    expect(own.pos).toBeGreaterThan(2)
+    expect(own).toEqual({ pos: FIRST_OWN_POS + 2, at: 5000 })
+    expect(await engine.scan(), 'and nothing is sent back about the others').toBe(false)
+    expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 9))?.origin).toBe('box')
+  })
+
+  it('does not undo what was reordered on Android when the PC leaves and pairs again', async () => {
+    const before = device()
+    const first = '{"pos":1,"at":1000}'
+    await before.engine.merge([rec(liveFavKey(ACC, 5), first)])
+    before.rows.star(6, 2000)
+    await before.engine.scan()
+    const mine = held(before.records, liveFavKey(ACC, 6))!
+    // Left: the records are gone, the favourites still carry the texts they had. Paired
+    // again: the look at joining tells them dated by their star, not by this moment.
+    const { rows, records, engine } = device(before.rows)
+    await engine.scan()
+    expect(held(records, liveFavKey(ACC, 5))).toBe(first)
+    expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 5))?.updatedAt).toBe(1000)
+    expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 6))?.updatedAt).toBe(2000)
+    // Meanwhile both were moved on Android: those places stand.
+    const moved5 = '{"pos":0,"at":1000}'
+    const moved6 = '{"pos":7,"at":2000}'
+    await engine.merge([
+      rec(liveFavKey(ACC, 5), moved5, 60_000),
+      rec(liveFavKey(ACC, 6), moved6, 60_001)
+    ])
+    expect(rows.find('default', 5)?.hh).toBe(moved5)
+    expect(rows.find('default', 6)?.hh).toBe(moved6)
+    expect(mine).not.toBe(moved6)
+    expect(await engine.scan()).toBe(false)
+    expect(held(records, liveFavKey(ACC, 6))).toBe(moved6)
+  })
+
+  it('weighs a star of before the household against a removal there by their dates', async () => {
+    const { rows, records, engine } = device()
+    rows.star(5, 3000)
+    rows.star(6, 3000)
+    await engine.scan()
+    await engine.merge([
+      // Un-starred in the household before it was starred here: the star stands.
+      rec(liveFavKey(ACC, 5), null, 2000),
+      // Un-starred there after: it is the later gesture.
+      rec(liveFavKey(ACC, 6), null, 4000)
+    ])
+    expect(rows.find('default', 5)).toBeDefined()
+    expect(held(records, liveFavKey(ACC, 5))).not.toBeNull()
+    expect(rows.find('default', 6)).toBeUndefined()
+    expect(held(records, liveFavKey(ACC, 6))).toBeNull()
+  })
+
+  it('dates a star at this moment at the latest, whatever a text from a clock ahead says', async () => {
+    const before = device()
+    const ahead = Date.now() + 86_400_000
+    const text = `{"pos":1,"at":${ahead}}`
+    await before.engine.merge([rec(liveFavKey(ACC, 5), text)])
+    const { records, engine } = device(before.rows)
+    await engine.scan()
+    const told = records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 5))!
+    expect(told.value).toBe(text)
+    expect(told.updatedAt).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('dates at the look a favourite whose kept text cannot be read', async () => {
+    const { rows, records, engine } = device()
+    rows.rows.push({ sourceId: 'default', itemId: 5, addedAt: 1000, hh: 'x', identity: ACC })
+    await engine.scan()
+    // The engine's clock, not 1970: told that old it would lose against anything.
+    expect(records.get(SyncTypes.LIVE_FAVORITE, liveFavKey(ACC, 5))).toMatchObject({
+      value: 'x',
+      updatedAt: 100_000
+    })
+  })
+
+  it('keeps the text received as it came, with what a later version may add to it', async () => {
+    const { rows, records, engine } = device()
+    const text = '{"at":1000,"pos":3,"group":"sport"}'
+    await engine.merge([rec(liveFavKey(ACC, 5), text)])
+    expect(rows.find('default', 5)?.hh).toBe(text)
+    expect(await engine.scan()).toBe(false)
+    expect(held(records, liveFavKey(ACC, 5))).toBe(text)
+    expect(engine.since(0).records.map((r) => r.value)).toEqual([text])
   })
 
   it('keeps a favourite received exactly, order included, and sends nothing back about it', async () => {
@@ -340,9 +449,9 @@ describe('household favourite channels', () => {
       after.filter((r) => r.value === null),
       'nothing told as removed'
     ).toEqual([])
-    expect(held(records, liveFavKey(ACC2, 5))).toBe('{"pos":0,"at":1000}')
+    expect(held(records, liveFavKey(ACC2, 5))).toBe('{"pos":1000000,"at":1000}')
     expect(held(records, liveFavKey(ACC2, 6))).toBe(moved)
-    expect(held(records, liveFavKey(ACC, 5))).toBe('{"pos":0,"at":3000}')
+    expect(held(records, liveFavKey(ACC, 5))).toBe('{"pos":1000000,"at":3000}')
     expect(rows.rows.filter((r) => r.sourceId === 'c-old')).toEqual([])
     expect(rows.find('c-new', 5)).toMatchObject({ identity: ACC2, addedAt: 1000 })
     expect(rows.find('c-new', 6)).toMatchObject({ identity: ACC2, hh: moved })
@@ -427,7 +536,7 @@ describe('household favourite channels', () => {
     rows.star(7, 3000)
     await engine.scan()
     expect(held(records, liveFavKey(ACC2, 6)), 'the first of its provider').toBe(
-      '{"pos":0,"at":2000}'
+      '{"pos":1000000,"at":2000}'
     )
     expect(held(records, liveFavKey(ACC, 7))).toBe('{"pos":5,"at":3000}')
   })
@@ -454,7 +563,7 @@ describe('household favourite channels', () => {
     accounts.unreadable = false
     rows.unreadable = true
     expect(await engine.scan()).toBe(false)
-    expect(held(records, liveFavKey(ACC, 5))).toBe('{"pos":0,"at":1000}')
+    expect(held(records, liveFavKey(ACC, 5))).toBe('{"pos":1000000,"at":1000}')
   })
 
   it('drops what can never be read', async () => {

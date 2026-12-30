@@ -7,7 +7,11 @@
  * The PC has no such order (its list is sorted by date). So each favourite also remembers,
  * as text, the record the household has for it, and gives that text back as it is: the PC
  * never changes an order it does not show, and nothing is sent back as a change. A channel
- * starred on the PC goes after the last one of its provider.
+ * starred on the PC goes after the last one of its provider, and is told dated by the day
+ * it was starred: at a first meeting, what the household said of that channel since stands.
+ * The texts stay on the favourites when the PC leaves a household; cleared, a PC pairing
+ * again would write another text for the same star, of the same date and the same author,
+ * and neither side would ever take the other's.
  *
  * A favourite received for a channel this PC's catalogue doesn't have yet waits (it has no
  * name to show); nothing is concluded when the accounts or the table can't be read.
@@ -110,6 +114,29 @@ export function decodeLiveFav(text: string): LiveFavValue {
   return { pos, at }
 }
 
+/**
+ * The place of the first channel starred on a PC that knows none of its provider's places
+ * yet: after any list a person orders by hand on Android (which numbers from 0).
+ */
+export const FIRST_OWN_POS = 1_000_000
+
+/**
+ * The date a favourite is told with when the household doesn't hold this text: the day the
+ * channel was starred, not the moment of the look. A PC that joins a household (or leaves
+ * and pairs again, still carrying the texts it had) would otherwise date all its favourites
+ * at that moment, and its places would replace, on every device, the ones chosen on Android
+ * for the channels starred on both sides. undefined (the look's own time) for a text that
+ * can't be read.
+ */
+function starredAt(hh: string): number | undefined {
+  try {
+    // Never later than now: a date written by a device whose clock runs ahead.
+    return Math.min(decodeLiveFav(hh).at, Date.now())
+  } catch {
+    return undefined
+  }
+}
+
 function posOf(hh: string | null): number | null {
   if (hh === null) return null
   try {
@@ -193,7 +220,9 @@ export class LiveFavSource implements SyncSource {
       // Starred on the provider this connection had before: not this provider's channel.
       return fits && now !== undefined && (r.identity === null || r.identity === now)
     })
-    // Where the next channel starred here goes: after the last one of its provider.
+    // Where the next channel starred here goes: after the last one of its provider. While
+    // this PC knows no place of that provider (before it has heard a household), far enough
+    // to go after the ones it will receive, not among them.
     const last = new Map<string, number>()
     for (const r of rows) {
       const pos = posOf(r.hh)
@@ -207,14 +236,14 @@ export class LiveFavSource implements SyncSource {
       if (r.hh !== null) {
         // One that said no account takes the one its connection has at this look.
         if (r.identity === null) this.store.keep(r.sourceId, r.itemId, r.hh, identity)
-        out.set(key, { value: r.hh })
+        out.set(key, { value: r.hh, updatedAt: starredAt(r.hh) })
         continue
       }
-      const pos = Math.min((last.get(r.sourceId) ?? -1) + 1, MAX_POS)
+      const pos = Math.min((last.get(r.sourceId) ?? FIRST_OWN_POS - 1) + 1, MAX_POS)
       last.set(r.sourceId, pos)
       const value = encodeLiveFav({ pos, at: Math.max(0, Math.floor(r.addedAt)) })
       this.store.keep(r.sourceId, r.itemId, value, identity)
-      out.set(key, { value })
+      out.set(key, { value, updatedAt: starredAt(value) })
     }
     return out
   }

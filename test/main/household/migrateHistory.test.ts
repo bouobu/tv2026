@@ -18,6 +18,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/store/db')
 const { MIGRATIONS, LATEST_VERSION } = await import('../../../src/main/store/schema')
 const repo = await import('../../../src/main/store/progressRepo')
+const liveFavourites = await import('../../../src/main/store/liveFavouritesRepo')
 
 const ACC = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const HELD = '{"pos":754500,"dur":5400123,"title":"Le Film","at":1767000000000}'
@@ -49,6 +50,11 @@ function seed(version: 16 | 17): void {
   conn
     .prepare(
       `INSERT INTO favorites (source_id, kind, item_id, name, added_at) VALUES ('default', 'live', 55, 'Chaîne', 1767000000000)`
+    )
+    .run()
+  conn
+    .prepare(
+      `INSERT INTO favorites (source_id, kind, item_id, name, added_at) VALUES ('default', 'movie', 7, 'Le Film', 1767000000500)`
     )
     .run()
   conn.close()
@@ -153,8 +159,44 @@ describe('a database that already has history, opened by this version', () => {
           hh_identity: null
         }
       ])
-      const favourites = getDb().prepare('SELECT kind, item_id, name FROM favorites').all()
-      expect(favourites).toEqual([{ kind: 'live', item_id: 55, name: 'Chaîne' }])
+      // The favourites, with the two columns of the household (schema 19) empty on each.
+      const favourites = getDb()
+        .prepare(
+          'SELECT kind, item_id, name, added_at, hh, hh_identity FROM favorites ORDER BY kind'
+        )
+        .all()
+      expect(favourites).toEqual([
+        {
+          kind: 'live',
+          item_id: 55,
+          name: 'Chaîne',
+          added_at: 1767000000000,
+          hh: null,
+          hh_identity: null
+        },
+        {
+          kind: 'movie',
+          item_id: 7,
+          name: 'Le Film',
+          added_at: 1767000000500,
+          hh: null,
+          hh_identity: null
+        }
+      ])
+      // The household sync reads the channel, and only it, as it found it.
+      expect(liveFavourites.householdLiveFavourites.all()).toEqual([
+        { sourceId: 'default', itemId: 55, addedAt: 1767000000000, hh: null, identity: null }
+      ])
+      // Its first telling is written on the old row, and stays.
+      liveFavourites.householdLiveFavourites.keep(
+        'default',
+        55,
+        '{"pos":0,"at":1767000000000}',
+        ACC
+      )
+      expect(
+        getDb().prepare(`SELECT hh, hh_identity FROM favorites WHERE kind = 'live'`).get()
+      ).toEqual({ hh: '{"pos":0,"at":1767000000000}', hh_identity: ACC })
 
       // The household sync reads them (films and episodes), as it found them.
       const media = repo.householdMedia.all()
