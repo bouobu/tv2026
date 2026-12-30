@@ -112,6 +112,11 @@ class ProviderSource(
     private val remove: suspend (identity: String) -> Unit,
     /** What the household has for this provider (its record's text), null when nothing. */
     private val held: suspend (identity: String) -> String? = { null },
+    /**
+     * Every provider set up here, those [list] can't give included: a password that can't be
+     * opened (the Keystore not answering, its key lost) is not a provider removed.
+     */
+    private val present: () -> Collection<String> = { emptyList() },
 ) : SyncSource {
     override val type = SyncTypes.PROVIDER
 
@@ -136,6 +141,7 @@ class ProviderSource(
             else held(a.identity) ?: continue
             out[a.identity] = SyncSource.Local(text)
         }
+        for (identity in present()) if (identity !in out) held(identity)?.let { out[identity] = SyncSource.Local(it) }
         return out
     }
 
@@ -171,9 +177,17 @@ class ProviderSource(
 class SettingSource(
     private val read: () -> Map<String, String>,
     private val write: suspend (key: String, value: String?) -> Boolean,
+    /** Set here though [read] may not give them (a key that can't be opened): not removed. */
+    private val present: () -> Collection<String> = { emptyList() },
+    /** What the household has for this setting. */
+    private val held: suspend (key: String) -> String? = { null },
 ) : SyncSource {
     override val type = SyncTypes.SETTING
-    override suspend fun snapshot() = read().mapValues { SyncSource.Local(it.value) }
+    override suspend fun snapshot(): Map<String, SyncSource.Local> {
+        val out = read().toMutableMap()
+        for (key in present()) if (key !in out) held(key)?.let { out[key] = it }
+        return out.mapValues { SyncSource.Local(it.value) }
+    }
     override suspend fun apply(key: String, value: String?) = write(key, value)
 }
 

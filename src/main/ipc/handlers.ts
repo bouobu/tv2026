@@ -32,7 +32,12 @@ import {
   REMOTE_SERVER_MIN_PORT
 } from '@shared/index'
 import { remoteServer } from '../remoteServer/RemoteServer'
-import { household, householdChanged, householdProgressChanged } from '../household/service'
+import {
+  firstCatalogueState,
+  household,
+  householdChanged,
+  householdProgressChanged
+} from '../household/service'
 import { SyncError } from '../household/wire'
 import type {
   AppSettings,
@@ -288,7 +293,13 @@ export const handlers: IpcHandlers = {
     }
   },
 
-  [InvokeChannels.CONNECTIONS_LIST]: () => ok(connectionsStore.listConnectionProfiles()),
+  [InvokeChannels.CONNECTIONS_LIST]: () =>
+    ok(
+      connectionsStore.listConnectionProfiles().map((c) => {
+        const catalogueLoad = firstCatalogueState(c.id)
+        return catalogueLoad ? { ...c, catalogueLoad } : c
+      })
+    ),
 
   [InvokeChannels.CONNECTIONS_SAVE]: (req) => {
     assert(isObject(req), 'request must be an object')

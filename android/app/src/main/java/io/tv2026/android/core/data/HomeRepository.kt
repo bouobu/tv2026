@@ -154,7 +154,8 @@ class HomeRepository(
         refreshTrending(force = true).getOrThrow()
     }
 
-    suspend fun clearTmdbKey() {
+    /** The error is returned, not thrown: the storage may refuse the write. */
+    suspend fun clearTmdbKey(): Result<Unit> = runCatching {
         keyStore.clear()
         trendingDao.clear()
         cache.edit().remove(K_FETCHED).apply()

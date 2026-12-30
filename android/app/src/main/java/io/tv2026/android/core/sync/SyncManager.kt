@@ -88,8 +88,13 @@ class SyncManager(
                 },
                 remove = { catalog.removeSyncedProvider(it) },
                 held = { heldProvider(it) },
+                present = { providerStore.identities() },
             ),
-            SettingSource(read = ::readSettings, write = ::writeSetting),
+            SettingSource(
+                read = ::readSettings, write = ::writeSetting,
+                present = { if (tmdbKey.stored) listOf("tmdbKey") else emptyList() },
+                held = { heldSetting(it) },
+            ),
             ProgressSource(dao, database.progressDao(), ids),
             WatchedSource(dao, database.progressDao(), ids),
             MyListSource(
@@ -118,6 +123,8 @@ class SyncManager(
     )
 
     private suspend fun heldProvider(identity: String): String? = engine.heldValue(SyncTypes.PROVIDER, identity)
+
+    private suspend fun heldSetting(key: String): String? = engine.heldValue(SyncTypes.SETTING, key)
 
     /** True when the household has this provider: its other devices keep it whatever is edited here. */
     suspend fun holdsProvider(id: Int): Boolean = providerStore.identity(id)?.let { heldProvider(it) } != null
@@ -190,8 +197,10 @@ class SyncManager(
     }
 
     private suspend fun writeSetting(key: String, value: String?): Boolean = when (key) {
-        "frenchOnly" -> { settings.setFrenchOnly(value == "1"); true }
-        "tmdbKey" -> { if (value == null) tmdbKey.clear() else if (tmdbKey.get() != value) tmdbKey.set(value); true }
+        "frenchOnly" -> { settings.setFrenchOnly(value == "1") }
+        // Written even when it looks the same: after a refused write (storage full) the memory has
+        // the new value and the disk the old one. The same for "main" ([CatalogRepository.applySyncedMain]).
+        "tmdbKey" -> { if (value == null) tmdbKey.clear() else tmdbKey.set(value); true }
         "main" -> catalog.applySyncedMain(value)
         // A setting this version doesn't know (a newer app, another kind of device): kept
         // waiting, never "applied". Answering true without keeping it would make the next

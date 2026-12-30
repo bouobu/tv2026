@@ -501,3 +501,57 @@ describe('the main provider', () => {
     expect(store.chosenMainIdentity()).toBeNull()
   })
 })
+
+describe('the catalogue owed to a provider received', () => {
+  const none = (): boolean => false
+  const received = { name: 'Reçu', ...HOME }
+
+  it('is written down on receiving it, kept over a restart, until fetched whole', () => {
+    const { id } = store.saveHouseholdAccount(idHome, received)!
+    expect(store.connectionsOwedCatalogue(none)).toEqual([{ id, identity: idHome }])
+    const child = store.saveHouseholdAccount(idOther, { name: 'Autre', ...OTHER })!
+    // The main provider first, whatever their order.
+    store.setMasterConnection(child.id)
+    expect(store.connectionsOwedCatalogue(none).map((o) => o.id)).toEqual([child.id, id])
+    store.catalogueFetched(id)
+    store.catalogueFetched(child.id)
+    expect(store.connectionsOwedCatalogue(none)).toEqual([])
+    // Received again with another password: its catalogue is there already.
+    store.saveHouseholdAccount(idHome, { ...received, password: 'pw-new' })
+    expect(store.connectionsOwedCatalogue(none)).toEqual([])
+    store.catalogueFetched('no-such-connection')
+  })
+
+  it('is found owed when an earlier version received it and fetched nothing', () => {
+    const { id } = store.saveHouseholdAccount(idHome, received)!
+    store.catalogueFetched(id)
+    store.saveConnectionProfile({
+      name: 'Liste',
+      sourceType: 'm3u',
+      m3u: { inputKind: 'file', location: '/lists/tv.m3u' }
+    })
+    // Typed here and not known to a household: the person asks for it as before.
+    add('À moi', OTHER)
+    expect(store.connectionsOwedCatalogue(() => true)).toEqual([{ id, identity: idHome }])
+    // Written down: fetched in part before the app closes, it is not empty any more.
+    expect(store.connectionsOwedCatalogue(none)).toEqual([{ id, identity: idHome }])
+  })
+
+  it('is not owed to a connection switched to an M3U list', () => {
+    const { id } = store.saveHouseholdAccount(idHome, received)!
+    store.saveConnectionProfile({
+      id,
+      name: 'Liste',
+      sourceType: 'm3u',
+      m3u: { inputKind: 'file', location: '/lists/tv.m3u' }
+    })
+    expect(store.connectionsOwedCatalogue(() => true)).toEqual([])
+  })
+
+  it('is no longer owed once the household removed the provider', () => {
+    store.saveHouseholdAccount(idHome, received)
+    store.removeHouseholdAccount(idHome)
+    expect(store.connectionsOwedCatalogue(() => true)).toEqual([])
+    expect(onDisk()).not.toContain('catalogueOwed')
+  })
+})

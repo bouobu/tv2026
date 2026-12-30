@@ -89,6 +89,11 @@ vi.mock('@main/store', async (original) => ({
       remove: () => undefined
     }
   },
+  liveRepo: {
+    onChannelsWritten: (fn: (() => void) | null) => {
+      channelsWritten = fn
+    }
+  },
   favoritesRepo: {
     onFavouriteWritten: (fn: (() => void) | null) => {
       starred = fn
@@ -149,6 +154,7 @@ const choiceMoves: string[][] = []
 let chosen: (() => void) | null = null
 let choiceAccount: ((sourceId: string) => string | null) | null = null
 let starred: (() => void) | null = null
+let channelsWritten: (() => void) | null = null
 let channelAccount: ((sourceId: string) => string | null) | null = null
 
 let dated: unknown = null
@@ -295,7 +301,9 @@ describe('the household as the app starts it', () => {
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(3)
 
+      expect(channelsWritten).not.toBeNull()
       stopHousehold()
+      expect(channelsWritten).toBeNull()
       expect(starred).toBeNull()
       expect(channelAccount).toBeNull()
       expect(chosen).toBeNull()
