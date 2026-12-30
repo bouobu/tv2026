@@ -424,6 +424,8 @@ describe('/api/progress : « Ma liste »', () => {
       await say(body, 615)
     }
     await watch({ type: 'episode', id: 70, seriesId: 3, sourceId: 'b' })
+    // Another episode of that series, opened at its own resume point: another playback.
+    await say({ type: 'episode', id: 71, seriesId: 3, sourceId: 'b' }, 900)
     await watch({ type: 'library', id: 1 })
     await watch({ type: 'library', id: 3 })
     // A file whose provider is not known, a film the catalogue no longer has.

@@ -25,6 +25,13 @@ describe('a playback only its positions tell', () => {
     expect(t.report('movie', 'a', 7, 1210, 11_000)).toBe(1000)
   })
 
+  it('is watched when it is put back to the beginning and played', () => {
+    const t = new StartedTitles()
+    expect(t.report('movie', 'a', 7, 1200, 1000)).toBeNull()
+    expect(t.report('movie', 'a', 7, 6, 4000)).toBeNull()
+    expect(t.report('movie', 'a', 7, 31, 29_000)).toBe(1000)
+  })
+
   it('is another one after ten minutes without a report: a pause, then closed, says nothing', () => {
     const t = new StartedTitles()
     t.report('movie', 'a', 7, 1200, 0)
