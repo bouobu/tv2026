@@ -21,14 +21,18 @@ class TmdbKeyStore(context: Context) {
 
     fun get(): String? = prefs.getString(K_KEY, null)?.let { runCatching { crypto.decrypt(it) }.getOrNull() }
 
+    /** One is stored, even if it can't be opened just now ([get] then gives null). */
+    val stored: Boolean get() = prefs.contains(K_KEY)
+
+    /** On the disk when this returns, like a provider (see [ProviderStore.save]). */
     fun set(key: String) {
-        prefs.edit().putString(K_KEY, crypto.encrypt(key.trim())).apply()
+        check(prefs.edit().putString(K_KEY, crypto.encrypt(key.trim())).commit()) { "Enregistrement impossible sur cet appareil." }
         _hasKey.value = true
         _changes.value++
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        check(prefs.edit().clear().commit()) { "Enregistrement impossible sur cet appareil." }
         _hasKey.value = false
         _changes.value++
     }

@@ -136,8 +136,7 @@ class CatalogRepository(
     suspend fun applySyncedProvider(identity: String, name: String, baseUrl: String, username: String, password: String): Boolean {
         val existing = providerStore.idOf(identity)
         val id = existing ?: providerStore.newId()
-        providerStore.save(id, name, XtreamCredentials(baseUrl, username, password))
-        providerStore.setIdentity(id, identity)
+        providerStore.save(id, name, XtreamCredentials(baseUrl, username, password), identity)
         changed()
         // A new provider has no titles yet: the update that fetches them regroups.
         return existing == null

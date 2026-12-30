@@ -74,7 +74,7 @@ class AppSettings(context: Context) {
     val frenchOnly: StateFlow<Boolean> = _frenchOnly.asStateFlow()
 
     fun setFrenchOnly(value: Boolean) {
-        prefs.edit().putBoolean(K_FRENCH_ONLY, value).apply()
+        prefs.edit().putBoolean(K_FRENCH_ONLY, value).commit()
         _frenchOnly.value = value
     }
 
