@@ -251,6 +251,7 @@ describe('PlayerController — screen targeting, reuse on zap, VOD reconnect, ke
     expect(player.getStatus().state).toBe('playing')
 
     // If it immediately hits EOF again right at 1200s (no progress past 1198+5), treat as real end
+    ipc.emit('property-change', { name: 'time-pos', data: 1198 })
     ipc.emit('property-change', { name: 'time-pos', data: 1200 })
     ipc.emit('end-file', { reason: 'eof' })
     expect(player.getStatus().state).toBe('ended')

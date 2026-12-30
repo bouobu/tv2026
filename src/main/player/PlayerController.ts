@@ -63,6 +63,7 @@ import { setPlaybackKeepAwake } from './keepAwake'
 import { resolveMpvBinary } from './mpvBinary'
 import { mpvPlatformArgs } from './mpvPlatform'
 import { remoteBindings } from './remoteBindings'
+import { PlayedTrack } from './playedTrack'
 import { MpvIpc, type MpvEndFile, type MpvPropertyChange } from './mpvIpc'
 import type { PlaybackProgressSink } from './progressTracker'
 import {
@@ -95,6 +96,9 @@ const OBS = {
 const POSITION_THROTTLE_MS = 500
 /** How often the position of a movie / episode is saved while it plays. */
 const PROGRESS_REPORT_MS = 10_000
+const STREAM_EMPTY =
+  'Le fournisseur n’a rien renvoyé à cet endroit. Votre position est gardée : réessayez plus tard.'
+const FILE_EMPTY = 'Rien n’a pu être lu à cet endroit du fichier. Votre position est gardée.'
 const ARCHIVE_UNAVAILABLE =
   'Rattrapage indisponible : le fournisseur n’a pas renvoyé l’archive de ce programme.'
 
@@ -150,6 +154,8 @@ export class PlayerController {
   private lastPaused = false
   /** True once the active playback reached `playing` (gates VOD auto-reconnect). */
   private hadPlayed = false
+  /** What was really played of the current film (see playedTrack.ts). */
+  private readonly played = new PlayedTrack()
   /** Where the last VOD reconnect resumed (prevents looping if the file truly ends there). */
   private vodResumedAtSecs: number | null = null
   /** True while switching media in place on a reused mpv (suppresses stale pause events before load). */
@@ -287,7 +293,8 @@ export class PlayerController {
    */
   private trackProgress(final: boolean, ended = false): void {
     const req = this.currentReq
-    if (!this.progress || !req) return
+    // Nothing played: neither its place nor « Vu » may change.
+    if (!this.progress || !req || !this.played.any) return
     const now = Date.now()
     if (!final && now - this.lastProgressReport < PROGRESS_REPORT_MS) return
     this.lastProgressReport = now
@@ -388,6 +395,7 @@ export class PlayerController {
     // Remember the request so a drop can auto-reconnect; reset carried-over
     // track/pause selections for this fresh playback.
     this.currentReq = req
+    this.played.reset()
     this.currentAid = null
     this.currentSid = null
     this.lastPaused = false
@@ -792,7 +800,7 @@ export class PlayerController {
     switch (change.name) {
       case 'time-pos': {
         const pos = asNumber(change.data)
-        if (pos !== null) {
+        if (pos !== null && this.played.accept(pos, this.status.durationSecs)) {
           this.status.positionSecs = pos
           // Once a resumed VOD reconnect makes real progress, clear the guard
           // and reset the retry budget for any later drop.
@@ -944,6 +952,16 @@ export class PlayerController {
           `Coupure VOD prématurée à ${Math.floor(this.status.positionSecs)} s / ${Math.floor(this.status.durationSecs ?? 0)} s — reprise automatique`
         )
         this.reconnectVod()
+        return
+      }
+      // Neither the end of the film nor a drop to resume: nothing came. The place is
+      // kept, and no 'ended' is sent (it would start the next episode).
+      if (this.currentReq?.mediaKind !== 'archive' && !this.played.isRealEnd(this.status.durationSecs)) {
+        appLog.warn('player', 'Fin de fichier sans rien de lu : position et « Vu » inchangés')
+        this.trackProgress(true)
+        const local = this.currentReq?.kind === 'local'
+        void this.teardown()
+        this.toError(local ? FILE_EMPTY : STREAM_EMPTY)
         return
       }
       appLog.info('player', 'Fin de lecture (eof)')
@@ -1120,6 +1138,7 @@ export class PlayerController {
    */
   private async attemptReconnect(req: PlayRequest, startSecs?: number): Promise<void> {
     if (this.currentReq !== req) return // superseded by stop()/new play()
+    this.played.reload()
     const effectiveReq: PlayRequest =
       typeof startSecs === 'number' && startSecs > 0 ? { ...req, startSecs } : req
     const retryOnFailure = (): void => {
