@@ -178,8 +178,15 @@ export class FirstCatalogues {
       // Removed, or replaced by another account, during the wait: nothing is asked for it.
       if (!this.host.holds(o)) return this.gone(o)
       // The guide that comes with the channels can take minutes.
-      if (part === 'live') await group()
-      if (signal.aborted) return
+      if (part === 'live' && ungrouped) {
+        await group()
+        if (signal.aborted) return
+        // What was asked for while the app did not answer is done now: looked at again.
+        this.show(o.id, { state: 'loading' })
+        await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
+        if (signal.aborted) return
+        if (!this.host.holds(o)) return this.gone(o)
+      }
       // Fetched by the person meanwhile.
       if (!this.host.missing(o.id).includes(part)) continue
       this.show(o.id, { state: 'loading' })

@@ -163,6 +163,60 @@ describe('the first catalogue of a provider received', () => {
     expect(it.state('b')?.state).toBe('failed')
   })
 
+  it('asks no channels of an account removed or replaced while its titles were grouped', async () => {
+    for (const next of [null, 'another']) {
+      const home = new Home()
+      home.receive('a')
+      home.grouping = () => {
+        home.grouping = () => undefined
+        if (next) home.accounts.set('a', next)
+        else home.accounts.delete('a')
+        home.has.delete('a')
+      }
+      home.start().received('a')
+      await settle()
+      expect(home.asked.slice(2)).toEqual(next ? ['a films', 'a series', 'a live'] : [])
+    }
+  })
+
+  it('asks no channels over a playback begun while the titles were grouped', async () => {
+    const home = new Home()
+    home.receive('a')
+    let plays = false
+    home.grouping = () => {
+      plays = true
+      setTimeout(() => (plays = false), 2_000)
+    }
+    home.free = async (_, waiting) => {
+      while (plays) {
+        waiting()
+        await new Promise((r) => setTimeout(r, 50))
+      }
+    }
+    const over: string[] = []
+    home.during = (key) => void (plays && over.push(key))
+    home.start().received('a')
+    await settle()
+    expect(home.asked).toEqual(['a films', 'a series', 'a live'])
+    expect(over).toEqual([])
+    expect(home.states.slice(-4)).toEqual(['a loading', 'a waiting', 'a loading', 'a none'])
+  })
+
+  it('owes nothing to an account removed during the last grouping, its channels already there', async () => {
+    const home = new Home()
+    home.receive('a')
+    home.parts('a').add('live')
+    home.grouping = () => {
+      home.grouping = () => undefined
+      home.accounts.set('a', 'another')
+      home.has.delete('a')
+    }
+    home.start().received('a')
+    await settle()
+    // The one that took its place gets its own catalogue.
+    expect(home.asked.slice(2)).toEqual(['a films', 'a series', 'a live'])
+  })
+
   it('groups nothing when no title came, nor once the app closes', async () => {
     const home = new Home()
     home.receive('a')
