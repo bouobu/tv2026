@@ -35,6 +35,8 @@ interface ServerBehaviour {
   totalChangesFrom?: { nth: number; total: number }
   /** Cut the body after N bytes (simulates a dropped connection) on the Nth request. */
   cutAfterOn?: { nth: number; bytes: number }
+  /** The same for the block that starts there: requests sent together arrive in any order. */
+  cutBlockAt?: { start: number; bytes: number }
   /** Ignore the end bound and stream the whole tail, without Content-Length. */
   unboundedOn?: number
   /** Body for a forced 200 (e.g. an HTML error page). */
@@ -96,6 +98,10 @@ async function startServer(
     }
     res.writeHead(206, headers)
 
+    if (behaviour.cutBlockAt?.start === start) {
+      res.write(slice.subarray(0, behaviour.cutBlockAt.bytes))
+      return res.destroy()
+    }
     if (behaviour.cutAfterOn?.nth === n) {
       res.write(slice.subarray(0, behaviour.cutAfterOn.bytes))
       return res.destroy() // drop the connection mid-body
@@ -424,19 +430,17 @@ describe('runBlockDownload — le fournisseur refuse le parallèle', () => {
 
   it('salvages the blocks that DID arrive (no wasted re-download)', async () => {
     const content = payload(40_000)
-    // Block 1 is sequential; in the first wave (requests 2,3,4) kill the 3rd, so
+    // Block 1 is sequential; in the first wave (blocks 2, 3 and 4) kill the 3rd, so
     // the 2nd must still be kept.
-    const { url } = await startServer(content, { cutAfterOn: { nth: 3, bytes: 100 } })
+    const { url } = await startServer(content, { cutBlockAt: { start: 2 * 4096, bytes: 100 } })
     const part = await tempPart()
 
     const res = await run(url, part, { connections: 3 })
 
     expect(res.outcome).toBe('fallback')
     const written = await readFile(part)
-    // Whatever was written is a valid contiguous prefix, and more than just the
-    // first sequential block.
-    expect(written).toEqual(content.subarray(0, written.length))
-    expect(written.length).toBeGreaterThan(4096)
+    // A valid contiguous prefix: the first sequential block and the 2nd, not the 4th.
+    expect(written).toEqual(content.subarray(0, 2 * 4096))
   })
 
   it('still honours an interrupt during a parallel wave', async () => {
