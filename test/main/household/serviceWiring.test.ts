@@ -69,13 +69,33 @@ vi.mock('@main/store', async (original) => ({
       // Whatever goes wrong there, the household still starts.
       throw new Error('the connections cannot be read')
     },
-    moveAccount: (...args: string[]) => void moves.push(args),
+    moveAccount: (...args: string[]) => {
+      moves.push(args)
+      // The history can't be moved: the favourite channels still follow their account.
+      throw new Error('the table cannot be written')
+    },
     householdMedia: {
       all: () => [],
       get: () => null,
       put: () => undefined,
       remove: () => undefined
     }
+  },
+  favoritesRepo: {
+    onLiveFavouriteWritten: (fn: (() => void) | null) => {
+      starred = fn
+    },
+    onLiveFavouriteAccount: (fn: ((sourceId: string) => string | null) | null) => {
+      channelAccount = fn
+    }
+  },
+  liveFavouritesRepo: {
+    householdLiveFavourites: { all: () => [] },
+    noteMissingLiveAccounts: (lookup: (sourceId: string) => string | null) => {
+      notedChannels.push(lookup('default'))
+      throw new Error('the connections cannot be read')
+    },
+    moveLiveAccount: (...args: string[]) => void channelMoves.push(args)
   },
   syncRecordsRepo: {
     store: {
@@ -88,6 +108,11 @@ vi.mock('@main/store', async (original) => ({
 const noted: (string | null)[] = []
 /** The histories moved to an account's new identity. */
 const moves: string[][] = []
+/** The same two, for the favourite channels. */
+const notedChannels: (string | null)[] = []
+const channelMoves: string[][] = []
+let starred: (() => void) | null = null
+let channelAccount: ((sourceId: string) => string | null) | null = null
 
 let dated: unknown = null
 vi.mock('@main/secrets/householdRemovals', async (original) => ({
@@ -121,13 +146,14 @@ describe('the household as the app starts it', () => {
         SyncTypes.PROVIDER,
         SyncTypes.SETTING,
         SyncTypes.PROGRESS,
-        SyncTypes.WATCHED
+        SyncTypes.WATCHED,
+        SyncTypes.LIVE_FAVORITE
       ])
 
       // Before the first look nothing is known of the providers: nothing is concluded
       // about what was watched on them. Nor later, whenever the providers are kept back.
       expect(early).toBe('nothing concluded')
-      for (const media of [options.sources[2]!, options.sources[3]!]) {
+      for (const media of [options.sources[2]!, options.sources[3]!, options.sources[4]!]) {
         expect(reads(media)).toBe('read')
         silent.add(SyncTypes.PROVIDER)
         expect(reads(media), media.type).toBe('nothing concluded')
@@ -182,7 +208,25 @@ describe('the household as the app starts it', () => {
         ]
       ])
 
+      expect(channelMoves, 'and its favourite channels').toEqual(moves)
+
+      // The favourite channels: one starred here is told at once, says its account, and
+      // those starred before rows said one are noted at the start.
+      expect(notedChannels).toEqual([null])
+      expect(channelAccount!('no-such-connection')).toBeNull()
+      const scans = requestScan.mock.calls.length
+      starred!()
+      expect(requestScan).toHaveBeenCalledTimes(scans + 1)
+      // What the household changes in them is shown: the screens are told, once.
+      const channels = options.sources[4] as unknown as { changed(): void }
+      channels.changed()
+      channels.changed()
+      vi.advanceTimersByTime(1000)
+      expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(1)
+
       stopHousehold()
+      expect(starred).toBeNull()
+      expect(channelAccount).toBeNull()
       connections.syncMasterXtreamFromLegacy(home)
       expect(moves, 'no longer once stopped').toHaveLength(1)
       expect(written).toBeNull()

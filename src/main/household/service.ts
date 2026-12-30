@@ -12,7 +12,8 @@ import { appLog } from '../log/logger'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
 import * as removals from '../secrets/householdRemovals'
-import { progressRepo, syncRecordsRepo } from '../store'
+import { favoritesRepo, liveFavouritesRepo, progressRepo, syncRecordsRepo } from '../store'
+import { LiveFavSource } from './liveFavourites'
 import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
 import { HouseholdManager } from './manager'
@@ -70,11 +71,27 @@ export function startHousehold(emit: Emit): void {
   } catch {
     // The connections can't be read now: tried again the next time the app starts.
   }
+  // The same for the favourite channels: each says which provider it is a channel of.
+  favoritesRepo.onLiveFavouriteAccount((sourceId) => connectionsStore.accountIdentity(sourceId))
+  try {
+    liveFavouritesRepo.noteMissingLiveAccounts((sourceId) =>
+      connectionsStore.accountIdentity(sourceId)
+    )
+  } catch {
+    // As above.
+  }
+  // A channel starred or un-starred here (on this PC, from the phone or a TV): told at once.
+  favoritesRepo.onLiveFavouriteWritten(() => manager?.requestScan())
+  favouritesShown = gathered(() => emit(EventChannels.FAVORITES_CHANGED, {}), SHOWN_MS)
   // Out of a household an account corrected in place (its address, its user name) is known
   // by another identity: what was watched on it follows, as an edit in a household keeps it.
-  connectionsStore.onAccountEdited((id, before, after) =>
-    progressRepo.moveAccount(id, before, after)
-  )
+  connectionsStore.onAccountEdited((id, before, after) => {
+    try {
+      progressRepo.moveAccount(id, before, after)
+    } finally {
+      liveFavouritesRepo.moveLiveAccount(id, before, after)
+    }
+  })
   const records = new SplitRecordStore(state.secretRecords, syncRecordsRepo.store)
   // A removal the person makes is dated after the record it removes, even when that record
   // was dated by a device whose clock runs ahead.
@@ -97,7 +114,10 @@ export function startHousehold(emit: Emit): void {
         progressShown,
         (key) => records.get(SyncTypes.PROGRESS, key)?.pending === true
       ),
-      new WatchedSource(progressRepo.householdMedia, accounts, progressShown)
+      new WatchedSource(progressRepo.householdMedia, accounts, progressShown),
+      new LiveFavSource(liveFavouritesRepo.householdLiveFavourites, accounts, () =>
+        favouritesShown?.call()
+      )
     ],
     unshared: () => ({
       ...connectionsStore.unsharedAccounts(),
@@ -133,6 +153,7 @@ const PLAYBACK_MS = 60_000
 /** How long the screens wait for the rest of what a device is sending. */
 const SHOWN_MS = 250
 let shown: Gathered | null = null
+let favouritesShown: Gathered | null = null
 
 /**
  * The player saves its position every few seconds: the household hears of it once a minute
@@ -149,6 +170,10 @@ export function stopHousehold(): void {
   progressRepo.onProgressWritten(null)
   progressRepo.onProgressAccount(null)
   connectionsStore.onAccountEdited(null)
+  favoritesRepo.onLiveFavouriteWritten(null)
+  favoritesRepo.onLiveFavouriteAccount(null)
+  favouritesShown?.cancel()
+  favouritesShown = null
   removals.onRemovalDated(null)
   playback.cancel()
   shown?.cancel()

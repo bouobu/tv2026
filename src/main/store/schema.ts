@@ -679,6 +679,23 @@ export const MIGRATIONS: readonly Migration[] = [
       -- the first time the household sync looks at it.
       ALTER TABLE watch_progress ADD COLUMN hh_identity TEXT;
     `
+  },
+  {
+    version: 19,
+    description:
+      '« Appareils de la maison »: each favourite channel remembers the household record it stands for',
+    up: /* sql */ `
+      -- The Android app keeps its favourite channels in an order the person chose, which
+      -- this table has no column for. A favourite channel keeps the text of the record the
+      -- household has for it (see src/main/household/liveFavourites.ts), given back
+      -- unchanged. NULL for films and series, and for a PC that never joined a household.
+      ALTER TABLE favorites ADD COLUMN hh TEXT;
+      -- The provider account a favourite channel was starred on, as the household knows it
+      -- (as watch_progress.hh_identity): a connection given another provider must not tell
+      -- the old one's channels as the new one's. NULL for what was starred before; the app
+      -- notes it when it starts.
+      ALTER TABLE favorites ADD COLUMN hh_identity TEXT;
+    `
   }
 ]
 
