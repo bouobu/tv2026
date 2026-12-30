@@ -50,7 +50,7 @@ export async function sendPower(action: PowerAction): Promise<boolean> {
 }
 
 const ASKED: Record<PowerAction, string> = {
-  quit: 'Fermeture de Zapp demandée.',
+  quit: 'Fermeture de Zapp sur le PC demandée.',
   sleep: 'Mise en veille du PC demandée.',
   shutdown: 'Extinction du PC demandée.'
 }

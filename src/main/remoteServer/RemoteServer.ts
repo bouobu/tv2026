@@ -1549,7 +1549,7 @@ export class RemoteServer {
         sendHtml(
           res,
           403,
-          renderUnpairedHtml('QR code expiré ou invalide. Scanne le nouveau QR code dans Zapp.', nonce),
+          renderUnpairedHtml('QR code expiré ou invalide. Scanne le nouveau QR code dans Zapp sur le PC.', nonce),
           undefined,
           nonce
         )
@@ -1588,7 +1588,7 @@ export class RemoteServer {
       if (!isValidPairingPin(pin, token)) {
         this.pinLimiter.recordFailure(clientKey)
         deps.log('warn', `Télécommande /pair-pin : code PIN incorrect (${clientKey})`)
-        sendJson(res, 403, { error: 'Code PIN incorrect. Vérifie le code à 6 chiffres dans Zapp.' })
+        sendJson(res, 403, { error: 'Code PIN incorrect. Vérifie le code à 6 chiffres dans Zapp sur le PC.' })
         return
       }
       this.pinLimiter.reset(clientKey)
@@ -1712,7 +1712,7 @@ export class RemoteServer {
 
     // 3. Everything else requires a valid paired session cookie
     if (!authed) {
-      sendJson(res, 401, { error: 'Appareil non appairé. Scanne le QR code dans Zapp.' })
+      sendJson(res, 401, { error: 'Appareil non appairé. Scanne le QR code dans Zapp sur le PC.' })
       return
     }
 
@@ -1755,7 +1755,7 @@ export class RemoteServer {
     const reason =
       pairParam === null
         ? undefined
-        : 'Le QR code a changé dans Zapp. Saisis le nouveau code à 6 chiffres affiché dans Réglages → Application.'
+        : 'Le QR code a changé dans Zapp sur le PC. Saisis le nouveau code à 6 chiffres affiché dans Réglages → Application.'
     sendHtml(res, 200, renderUnpairedHtml(reason, nonce), undefined, nonce)
   }
 

@@ -16,6 +16,8 @@ const KEPT: Record<string, string[]> = {
   'src/shared/changelog.ts': ["'Première version de TV2026.',"]
 }
 
+const source = (file: string): string => readFileSync(join(ROOT, file), 'utf8')
+
 function files(path: string): string[] {
   if (/\.\w+$/.test(path)) return /\.(tsx?|js|html)$/.test(path) ? [path] : []
   return readdirSync(join(ROOT, path)).flatMap((name) => files(`${path}/${name}`))
@@ -24,7 +26,7 @@ function files(path: string): string[] {
 /** Le nom en toutes lettres, hors commentaires et hors identifiants (`TV2026Api`, `__TV2026_…`). */
 function named(code: string): string[] {
   return code
-    .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '')
+    .replace(/(?<!\*)\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '')
     .split('\n')
     .filter((line) => !/^\s*\/\//.test(line) && /\bTV2026\b/.test(line))
     .map((line) => line.trim())
@@ -36,17 +38,27 @@ describe('nom affiché', () => {
     expect(all.length).toBeGreaterThan(200)
     const found = Object.fromEntries(
       all
-        .map((file) => [file, named(readFileSync(join(ROOT, file), 'utf8'))] as const)
+        .map((file) => [file, named(source(file))] as const)
         .filter(([, lines]) => lines.length > 0)
     )
     expect(found).toEqual(KEPT)
   })
 
   it('garde les identifiants dont dépendent les données et les mises à jour', () => {
-    const builder = readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')
+    const builder = source('electron-builder.yml')
     expect(builder).toMatch(/^appId: io\.github\.charles331\.tv2026$/m)
     expect(builder).toMatch(/^productName: TV2026$/m)
+    expect(JSON.parse(source('package.json')).name).toBe('tv2026')
+    expect(source('src/main/store/db.ts')).toContain("join(app.getPath('userData'), 'tv2026.db')")
+    expect(source('src/main/index.ts')).toContain(
+      "setAppUserModelId('io.github.charles331.tv2026')"
+    )
+  })
+
+  it('installe l’app sous le nom de Zapp', () => {
+    const builder = source('electron-builder.yml')
     expect(builder).toMatch(/^ {2}shortcutName: Zapp$/m)
-    expect(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name).toBe('tv2026')
+    expect(builder).toMatch(/^ {2}uninstallDisplayName: Zapp \$\{version\}$/m)
+    expect(builder).toMatch(/^ {6}Name: Zapp$/m)
   })
 })

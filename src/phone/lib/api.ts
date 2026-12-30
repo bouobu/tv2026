@@ -6,7 +6,7 @@ const TIMEOUT_MS = 12_000
 /** Démarrer la lecture attend le fournisseur. */
 const HLS_START_TIMEOUT_MS = 25_000
 
-const HINT = 'Vérifie le Wi-Fi et que Zapp est ouvert.'
+const HINT = 'Vérifie le Wi-Fi et que Zapp est ouvert sur le PC.'
 
 export class ApiError extends Error {
   constructor(

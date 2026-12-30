@@ -61,7 +61,7 @@ export function MenuSheet(): ReactElement {
       {row('feedback', 'Signaler un problème', <IconMessage size={22} />)}
       {row(
         'power',
-        canPowerOff ? 'Éteindre ou mettre en veille le PC' : 'Quitter Zapp',
+        canPowerOff ? 'Éteindre ou mettre en veille le PC' : 'Quitter Zapp sur le PC',
         <IconPower size={22} />,
         'Une confirmation est demandée'
       )}

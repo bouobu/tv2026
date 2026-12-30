@@ -373,7 +373,7 @@ describe('identité Zapp sur le téléphone', () => {
       'id="pinForm"',
       '/pair-pin',
       'Zapp',
-      'Scanne le QR code dans Zapp (Réglages → Application) ou saisis le code à 6 chiffres affiché sur le PC.',
+      'Scanne le QR code de Zapp sur le PC (Réglages → Application) ou saisis le code à 6 chiffres affiché au même endroit.',
       'inputmode="numeric"',
       'autocomplete="one-time-code"',
       '<label for="pinInput">',
@@ -406,18 +406,18 @@ describe('identité Zapp sur le téléphone', () => {
 
     const badQr = await fetch(`${st.baseUrl}/pair?t=faux`)
     expect(badQr.status).toBe(403)
-    expect(await badQr.text()).toContain('Scanne le nouveau QR code dans Zapp.')
+    expect(await badQr.text()).toContain('Scanne le nouveau QR code dans Zapp sur le PC.')
     const stale = await fetch(`${st.baseUrl}/?pair=faux`)
     expect(await stale.text()).toContain('Saisis le nouveau code à 6 chiffres')
     const unpaired = await fetch(`${st.baseUrl}/api/state`)
     expect(unpaired.status).toBe(401)
     expect(await unpaired.json()).toEqual({
-      error: 'Appareil non appairé. Scanne le QR code dans Zapp.'
+      error: 'Appareil non appairé. Scanne le QR code dans Zapp sur le PC.'
     })
     const wrong = await post()
     expect(wrong.status).toBe(403)
     expect(await wrong.json()).toEqual({
-      error: 'Code PIN incorrect. Vérifie le code à 6 chiffres dans Zapp.'
+      error: 'Code PIN incorrect. Vérifie le code à 6 chiffres dans Zapp sur le PC.'
     })
     for (let i = 0; i < 4; i++) await post()
     const throttled = await post()
@@ -507,7 +507,7 @@ describe('saisie du code sur la page d’appairage', () => {
     page.type('12')
     page.submit()
     expect(page.sent).toHaveLength(0)
-    expect(page.pinErr.textContent).toBe('Saisis les 6 chiffres affichés dans Zapp.')
+    expect(page.pinErr.textContent).toBe('Saisis les 6 chiffres affichés dans Zapp sur le PC.')
     expect(page.pinInput.attributes['aria-invalid']).toBe('true')
     expect(page.pinBtn.disabled).toBe(false)
     page.type('123')

@@ -1,4 +1,4 @@
-# Tests unitaires — TV2026
+# Tests unitaires — Zapp
 
 Suite de tests **Vitest** ciblant la **logique pure** de l'application. Ces tests
 sont volontairement indépendants des modules à dépendances natives ou Electron

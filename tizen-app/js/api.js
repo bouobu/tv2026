@@ -60,7 +60,7 @@
       var timer = setTimeout(function () {
         if (done) return;
         done = true;
-        var err = new Error('Délai dépassé — vérifiez que le PC est allumé et Zapp ouvert.');
+        var err = new Error('Délai dépassé — vérifiez que le PC est allumé et que Zapp y est ouvert.');
         err.networkError = true;
         reject(err);
       }, timeoutMs || 12000);
@@ -76,7 +76,7 @@
           if (done) return;
           done = true;
           clearTimeout(timer);
-          var err = new Error('PC injoignable — vérifiez l’adresse IP et que Zapp est lancé.');
+          var err = new Error('PC injoignable — vérifiez l’adresse IP et que Zapp est lancé sur le PC.');
           err.networkError = true;
           reject(err);
         }

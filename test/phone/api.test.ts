@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Api = typeof import('@phone/lib/api')
 
-const UNREACHABLE = 'PC injoignable. Vérifie le Wi-Fi et que Zapp est ouvert.'
-const TIMEOUT = 'Délai dépassé. Vérifie le Wi-Fi et que Zapp est ouvert.'
+const UNREACHABLE = 'PC injoignable. Vérifie le Wi-Fi et que Zapp est ouvert sur le PC.'
+const TIMEOUT = 'Délai dépassé. Vérifie le Wi-Fi et que Zapp est ouvert sur le PC.'
 
 const fetchMock = vi.fn()
 const reload = vi.fn()

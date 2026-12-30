@@ -12,7 +12,7 @@ const ACTIONS: { action: PowerAction; title: string; confirm: string; detail: st
   {
     action: 'quit',
     title: 'Quitter Zapp sur le PC',
-    confirm: 'Touche encore pour quitter Zapp',
+    confirm: 'Touche encore pour quitter Zapp sur le PC',
     detail: `${LOSES}à sa réouverture sur le PC.`
   },
   {
@@ -63,7 +63,7 @@ export function PowerSheet(): ReactElement {
   }
 
   return (
-    <Sheet name="power" title={canPowerOff ? 'Alimentation du PC' : 'Quitter Zapp'}>
+    <Sheet name="power" title={canPowerOff ? 'Alimentation du PC' : 'Quitter Zapp sur le PC'}>
       <div aria-live="polite">
         {ACTIONS.filter(({ action }) => canPowerOff || action === 'quit').map(
           ({ action, title, confirm, detail }) => {

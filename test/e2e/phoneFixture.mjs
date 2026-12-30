@@ -87,7 +87,7 @@ export const REFUSALS = {
   },
   noFolder: {
     status: 400,
-    error: 'Aucun dossier de téléchargement configuré dans Zapp (Réglages → Téléchargements).'
+    error: 'Aucun dossier de téléchargement configuré dans Zapp sur le PC (Réglages → Téléchargements).'
   },
   noAccount: { status: 400, error: 'Aucun identifiant IPTV configuré.' },
   internal: { status: 500, error: 'Erreur interne.' }
