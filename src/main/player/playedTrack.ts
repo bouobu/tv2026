@@ -82,4 +82,13 @@ export class PlayedTrack {
     if (this.last / durationSecs >= WATCHED_RATIO) return true
     return this.stretch >= PLAYED_SECS && this.total >= SHORT_END_MIN_SECS
   }
+
+  /**
+   * That end is far from the announced length: a film shorter than it says, or a provider
+   * cutting twice at the same place. Nothing tells them apart, so the place is kept: « Vu »
+   * would erase it for good.
+   */
+  isShortEnd(durationSecs: number | null): boolean {
+    return durationSecs !== null && this.last !== null && this.last / durationSecs < WATCHED_RATIO
+  }
 }

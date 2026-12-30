@@ -974,7 +974,7 @@ export class PlayerController {
         return
       }
       appLog.info('player', 'Fin de lecture (eof)')
-      this.trackProgress(true, true)
+      this.trackProgress(true, !this.played.isShortEnd(this.status.durationSecs))
       // Recording (if any) stops with the stream — clear the flag BEFORE emitting
       // 'ended' so the renderer never briefly shows "ended" while still REC.
       this.recordingPath = null
