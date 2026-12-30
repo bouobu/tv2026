@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 import { titleOf, versionsBadge } from '@shared/displayName'
-import { notTheSame, onePerTitle } from '@main/store/recoRepo'
+import { notTheSame, onePerTitle, suggested, toItem, type CandidateRow } from '@main/store/recoRepo'
 import {
   bestCopies,
   bestCopiesSql,
@@ -218,6 +218,67 @@ describe('suggestions, one per title', () => {
   it('keeps every row that is not grouped, and the first of two equally good copies', () => {
     const rows = [copy(1, '', 0), copy(2, '', 0), copy(3, 'heat|1995', 5), copy(4, 'heat|1995', 5)]
     expect(onePerTitle(rows).map((r) => r.id)).toEqual([1, 2, 3])
+  })
+
+  it('decides between two equally good copies as a grid does: main source, then source, then id', () => {
+    const of = (
+      sourceId: string,
+      itemId: number,
+      versionRank = 5
+    ): { sourceId: string; itemId: number; groupKey: string; versionRank: number } => ({
+      sourceId,
+      itemId,
+      groupKey: 'heat|1995',
+      versionRank
+    })
+    const shown = (rows: ReturnType<typeof of>[], main?: string): string =>
+      onePerTitle(rows, main).map((r) => `${r.sourceId}/${r.itemId}`)[0]!
+    // Whatever the order they come in.
+    expect(shown([of('a', 11), of('a', 10)], 'a')).toBe('a/10')
+    expect(shown([of('a', 10), of('a', 11)], 'a')).toBe('a/10')
+    expect(shown([of('a', 1), of('b', 2)], 'b')).toBe('b/2')
+    expect(shown([of('b', 2), of('a', 1)], 'b')).toBe('b/2')
+    expect(shown([of('c', 1), of('b', 2)], 'a')).toBe('b/2')
+    // A better copy wins over the main source's.
+    expect(shown([of('a', 1), of('b', 2, 6)], 'a')).toBe('b/2')
+  })
+
+  it('compares the copies of « Pour vous » by how good they are, not by their number', () => {
+    const film = (itemId: number, versionRank: number): CandidateRow => ({
+      sourceId: 'default',
+      itemId,
+      name: 'Dune',
+      image: null,
+      rating: 8,
+      year: 2021,
+      categoryId: 'films',
+      categoryName: 'FILMS',
+      containerExtension: 'mkv',
+      addedAt: 1,
+      groupKey: 'dune|2021',
+      displayName: 'Dune',
+      versionRank
+    })
+    const lists = [
+      [toItem('movie', film(5, 10), 'taste')],
+      [toItem('movie', film(10, 40), 'taste')]
+    ]
+    expect(suggested(lists, 18).map((i) => i.itemId)).toEqual([10])
+    // Equally good: the main source's copy, as in a grid.
+    const tie = [
+      [toItem('movie', { ...film(1, 40), sourceId: 'a' }, 'taste')],
+      [toItem('movie', { ...film(2, 40), sourceId: 'b' }, 'taste')]
+    ]
+    onSourceOrder(() => ['b', 'a'])
+    expect(suggested(tie, 18).map((i) => i.sourceId)).toEqual(['b'])
+    onSourceOrder(null)
+    expect(suggested(tie, 18).map((i) => i.sourceId)).toEqual(['a'])
+    // A film and a series with the same TMDB number are two titles.
+    const two = [[toItem('movie', film(1, 40), 'taste'), toItem('series', film(2, 50), 'taste')]]
+    expect(suggested(two, 18).map((i) => i.kind)).toEqual(['movie', 'series'])
+    // The limit counts titles, not copies.
+    const next = toItem('movie', { ...film(3, 1), groupKey: 'heat|1995' }, 'taste')
+    expect(suggested([[...lists[0]!, ...lists[1]!, next]], 2).map((i) => i.itemId)).toEqual([10, 3])
   })
 
   it('does not suggest another copy of the title whose page is open', () => {

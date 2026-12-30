@@ -320,6 +320,8 @@ describe('one card per title', () => {
   it('suggests a title once, and not another copy of the film whose page is open', () => {
     catalogRepo.upsertStreams(
       [
+        // The worst copy has the smallest number: it is not the one suggested.
+        film(5, 'FR - Dune (2021) SD', { rating: 8 }),
         film(10, 'FR - Dune (2021) 4K', { rating: 8 }),
         film(11, 'MULTI - Dune (2021) FHD', { rating: 8 }),
         film(13, 'Blade Runner (1982)', { rating: 9, tmdbId: 78 })

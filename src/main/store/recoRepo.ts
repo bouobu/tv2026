@@ -24,6 +24,7 @@ import type {
   SimilarRequest
 } from '@shared/index'
 import { getDb } from './db'
+import { currentSourceOrder } from './versionsRepo'
 
 const DAY_MS = 86_400_000
 /** A title added within this window counts as "recent" (epoch seconds math). */
@@ -140,7 +141,7 @@ function tasteSignals(sourceIds: string[]): TasteSignal[] {
   return [...movies, ...series, ...favorites]
 }
 
-interface CandidateRow {
+export interface CandidateRow {
   sourceId: string
   itemId: number
   name: string
@@ -156,21 +157,46 @@ interface CandidateRow {
   versionRank: number
 }
 
+interface Ranked {
+  kind?: RecoKind
+  groupKey?: string
+  versionRank?: number
+  sourceId?: string
+  itemId?: number
+}
+
 /**
- * Pure: one row per title. Among the copies of a title (same group key) the best one stays
- * (version_rank; the first on a tie), at the place of the first copy met. A row not grouped
- * yet ('') is a title of its own.
+ * True when copy `a` is shown rather than `b`, as a grid decides (versionsRepo.bestCopiesSql):
+ * the better one, then the main source's, then a fixed order (source, id).
  */
-export function onePerTitle<T extends { groupKey?: string; versionRank?: number }>(rows: T[]): T[] {
+function shownOver(a: Ranked, b: Ranked, main: string | undefined): boolean {
+  const rank = (a.versionRank ?? 0) - (b.versionRank ?? 0)
+  if (rank !== 0) return rank > 0
+  const aMain = a.sourceId !== undefined && a.sourceId === main
+  const bMain = b.sourceId !== undefined && b.sourceId === main
+  if (aMain !== bMain) return aMain
+  const as = a.sourceId ?? ''
+  const bs = b.sourceId ?? ''
+  if (as !== bs) return as < bs
+  return a.itemId !== undefined && b.itemId !== undefined && a.itemId < b.itemId
+}
+
+/**
+ * Pure: one row per title. Among the copies of a title (same group key) the one a grid
+ * would show stays (see shownOver; `main` is the main source), at the place of the first
+ * copy met. A row not grouped yet ('') is a title of its own. A film and a series are two
+ * titles even with the same key: TMDB numbers them separately.
+ */
+export function onePerTitle<T extends Ranked>(rows: T[], main?: string): T[] {
   const at = new Map<string, number>()
   const out: T[] = []
   for (const r of rows) {
-    const key = r.groupKey ?? ''
+    const key = r.groupKey ? `${r.kind ?? ''}|${r.groupKey}` : ''
     const i = key === '' ? undefined : at.get(key)
     if (i === undefined) {
       if (key !== '') at.set(key, out.length)
       out.push(r)
-    } else if ((r.versionRank ?? 0) > (out[i]!.versionRank ?? 0)) {
+    } else if (shownOver(r, out[i]!, main)) {
       out[i] = r
     }
   }
@@ -274,7 +300,7 @@ function coldSeries(sourceId: string, limit: number): CandidateRow[] {
   return [...rated, ...latest]
 }
 
-function toItem(kind: RecoKind, row: CandidateRow, reasonKind: RecoReasonKind): RecoItem {
+export function toItem(kind: RecoKind, row: CandidateRow, reasonKind: RecoReasonKind): RecoItem {
   return {
     sourceId: row.sourceId,
     kind,
@@ -289,6 +315,7 @@ function toItem(kind: RecoKind, row: CandidateRow, reasonKind: RecoReasonKind): 
     addedAt: row.addedAt,
     displayName: row.displayName,
     groupKey: row.groupKey,
+    versionRank: row.versionRank,
     reasonKind,
     reason: reasonText(reasonKind, row.categoryName)
   }
@@ -378,9 +405,9 @@ export function forYou(
  * The row shown: the lists taken in turn, each title once. A film listed in two categories
  * or at two providers would otherwise be suggested twice.
  */
-function suggested(lists: RecoItem[][], limit: number): RecoItem[] {
+export function suggested(lists: RecoItem[][], limit: number): RecoItem[] {
   const all = lists.reduce((n, l) => n + l.length, 0)
-  return onePerTitle(interleave(lists, all)).slice(0, limit)
+  return onePerTitle(interleave(lists, all), currentSourceOrder()[0]).slice(0, limit)
 }
 
 interface Self {
