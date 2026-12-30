@@ -8,12 +8,22 @@
  *     side, the same keys changed on both, more than one page each way, awkward text), and
  *     sends it a command.
  *  3. A second PC node shows a code; an Android node types a wrong one, then the right one.
+ *  4. A third PC node and an Android node exchange providers through each app's real
+ *     provider source: one set up on each side, then a change and a removal made on the PC.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import {
+  ProviderSource,
+  identityOf,
+  type Account,
+  type LocalAccount
+} from '@main/household/accounts'
+import { SyncEngine } from '@main/household/engine'
 import { SyncNode } from '@main/household/node'
-import { Device } from './helpers'
+import { MemoryRecordStore } from '@main/household/records'
+import { Device, MemStore, REVERSING_BOX } from './helpers'
 
 const DIR = process.env['HOUSEHOLD_PEER_DIR']
 const HOST = '127.0.0.1'
@@ -21,6 +31,20 @@ const HOST = '127.0.0.1'
 const CONFLICT_AT = 2_000_000_000_000
 const AWKWARD_KEY = 'A|"k\\\u2028\u{1F600}|'
 const AWKWARD = '"guillemets" \\ barre \u2028 ligne \u{1F600} é€ '
+/** The two providers of step 4 (the same in PcInteropTest.kt). No real name or address. */
+const PC_ACCOUNT: Account = {
+  name: 'Salon "PC"',
+  baseUrl: 'http://panel.example:8080',
+  username: 'user pc',
+  password: ' p"\\ é€ \u{1F600} '
+}
+const TABLET_ACCOUNT: Account = {
+  name: 'Tablette',
+  // Typed `Http://…` on the tablet: sent with the scheme in lower case.
+  baseUrl: 'http://Box.example/portail',
+  username: 'user-tab',
+  password: '\tmot de passe\u2028 '
+}
 
 async function waitFor<T>(name: string): Promise<T> {
   const file = join(DIR!, name)
@@ -125,6 +149,55 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     expect(first.progress.data.get('M|acc2|9')).toBe('film du téléphone')
     expect(closed).toBe(0)
     host.stop()
+
+    // 4. Providers, through the real source of each app: one set up on each side, the
+    //    password kept to the character, a change and a removal made on the PC.
+    const saved = new Map<string, Account>()
+    const list = (): LocalAccount[] =>
+      [...saved].map(([identity, a]) => ({ ...a, identity, held: true }))
+    const records = new MemoryRecordStore()
+    let clock = Date.now()
+    const engine = new SyncEngine(
+      records,
+      [
+        new ProviderSource({
+          list,
+          save: (identity, a) => (saved.set(identity, a), true),
+          remove: (identity) => void saved.delete(identity)
+        })
+      ],
+      () => 'pc3',
+      () => clock++,
+      REVERSING_BOX
+    )
+    const store = new MemStore({ id: 'pc3', name: 'pc3' })
+    const third = new SyncNode(store, engine, { allowLoopback: true })
+    const thirdPort = await third.serve(0)
+    const mine = identityOf(PC_ACCOUNT.baseUrl, PC_ACCOUNT.username)!
+    saved.set(mine, PC_ACCOUNT)
+    expect(await engine.scan()).toBe(true)
+    third.startPairing('161803', 60_000)
+    say('pc-providers.json', { port: thirdPort, code: '161803', identity: mine })
+
+    // The tablet joined and synced: its provider is here, under the identity this PC would
+    // give it, its scheme in lower case, its password untouched.
+    const theirs = (await waitFor<{ identity: string }>('android-providers.json')).identity
+    expect(theirs).toBe(identityOf(TABLET_ACCOUNT.baseUrl, TABLET_ACCOUNT.username))
+    expect(saved.get(theirs)).toEqual(TABLET_ACCOUNT)
+    expect(await engine.scan(), 'written back as the tablet wrote it').toBe(false)
+    expect(records.get('provider', theirs)?.value, 'sealed, never as received').not.toContain(
+      TABLET_ACCOUNT.username
+    )
+    // Renamed here, and this PC's own provider removed.
+    saved.set(theirs, { ...TABLET_ACCOUNT, name: 'Renommé sur le PC' })
+    saved.delete(mine)
+    expect(await engine.scan()).toBe(true)
+    say('pc-providers-changed.json', {})
+
+    await waitFor('android-providers-done.json')
+    expect([...saved.keys()]).toEqual([theirs])
+    expect(await engine.scan()).toBe(false)
+    third.stop()
     say('pc-done.json', { ok: true })
   }, 90_000)
 })

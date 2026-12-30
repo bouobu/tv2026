@@ -3,6 +3,7 @@ package io.tv2026.android.core.sync
 import io.tv2026.android.core.db.MediaKind
 import io.tv2026.android.core.db.ProgressEntity
 import io.tv2026.android.core.db.WatchedEntity
+import io.tv2026.android.core.security.ProviderStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +29,8 @@ import java.util.concurrent.TimeUnit
  * same protocol (`src/main/household/`), over sockets on this machine: pairing in both
  * directions, sync in both directions, a removal made on each side, the same key changed on
  * both (the later wins, then the greater device id), more than one page each way, awkward
- * text, a command, a wrong code.
+ * text, a command, a wrong code — then providers through the real [ProviderSource] of each
+ * app: same identity, same text, the password to the character, a change and a removal.
  *
  * This is the only check of the encrypted channel between the two implementations (session
  * keys, nonces, sealed frames, messages): the shared vector file pins none of that.
@@ -96,6 +98,10 @@ class PcInteropTest {
         const val CONFLICT_AT = 2_000_000_000_000L
         const val AWKWARD_KEY = "A|\"k\\\u2028\uD83D\uDE00|"
         const val AWKWARD = "\"guillemets\" \\ barre \u2028 ligne \uD83D\uDE00 é€ "
+
+        /** The two providers of step 4 (the same in interopPeer.test.ts). No real name or address. */
+        val PC_ACCOUNT = ProviderSource.Account("Salon \"PC\"", "http://panel.example:8080", "user pc", " p\"\\ é€ \uD83D\uDE00 ")
+        val TABLET_ACCOUNT = ProviderSource.Account("Tablette", "http://Box.example/portail", "user-tab", "\tmot de passe\u2028 ")
     }
 
     private lateinit var dir: File
@@ -199,6 +205,41 @@ class PcInteropTest {
             assertEquals("secret du PC", phone.providers.data["acc2"])
             assertEquals("épisode du PC", phone.progress.data["E|acc2|7"])
             say("android-joined.json", "{}")
+
+            // 4. Providers, through the real source of each app: one set up on each side, the
+            //    password kept to the character, a change and a removal made on the PC.
+            val third = waitFor("pc-providers.json")
+            val thirdPort = third.getValue("port").jsonPrimitive.int
+            val pcIdentity = third.getValue("identity").jsonPrimitive.content
+            assertEquals("both apps give a provider the same identity", ProviderStore.identityOf(PC_ACCOUNT.baseUrl, PC_ACCOUNT.username), pcIdentity)
+            val saved = java.util.concurrent.ConcurrentHashMap<String, ProviderSource.Account>()
+            val tabletInfo = DeviceInfo("tablet", "Tablette")
+            lateinit var tabletEngine: SyncEngine
+            val source = ProviderSource(
+                list = { saved.map { it.value.copy(identity = it.key) } },
+                save = { identity, a -> saved[identity] = a },
+                remove = { saved.remove(it) },
+                held = { tabletEngine.heldValue(SyncTypes.PROVIDER, it) },
+            )
+            tabletEngine = SyncEngine(Records(), listOf(source), { tabletInfo.id })
+            val tabletStore = Store(tabletInfo)
+            val nodeTablet = SyncNode(tabletStore, tabletEngine, allowLoopback = true)
+            // Typed with a capital in the scheme, as a person might.
+            val mine = ProviderStore.identityOf(TABLET_ACCOUNT.baseUrl, TABLET_ACCOUNT.username)
+            saved[mine] = TABLET_ACCOUNT.copy(baseUrl = "Http://Box.example/portail")
+            assertTrue(tabletEngine.scan())
+            assertEquals(DeviceInfo("pc3", "pc3"), nodeTablet.pair("127.0.0.1", thirdPort, third.getValue("code").jsonPrimitive.content))
+            assertEquals("pc3", nodeTablet.syncWith("127.0.0.1", thirdPort).id)
+            assertEquals("the PC's provider, to the character", PC_ACCOUNT, saved[pcIdentity])
+            assertFalse("and it is written back as the PC wrote it", tabletEngine.scan())
+            say("android-providers.json", """{"identity":"$mine"}""")
+
+            waitFor("pc-providers-changed.json")
+            assertEquals("pc3", nodeTablet.syncWith("127.0.0.1", thirdPort).id)
+            assertEquals("renamed on the PC", TABLET_ACCOUNT.copy(name = "Renommé sur le PC"), saved[mine])
+            assertFalse("removed on the PC, so removed here", saved.containsKey(pcIdentity))
+            assertFalse(tabletEngine.scan())
+            say("android-providers-done.json", "{}")
 
             waitFor("pc-done.json")
             assertTrue("the PC side did not finish:\n${log()}", pc.waitFor(60, TimeUnit.SECONDS))
