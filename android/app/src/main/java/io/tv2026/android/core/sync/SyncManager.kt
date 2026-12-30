@@ -119,6 +119,9 @@ class SyncManager(
 
     private suspend fun heldProvider(identity: String): String? = engine.heldValue(SyncTypes.PROVIDER, identity)
 
+    /** True when the household has this provider: its other devices keep it whatever is edited here. */
+    suspend fun holdsProvider(id: Int): Boolean = providerStore.identity(id)?.let { heldProvider(it) } != null
+
     val node = SyncNode(
         prefs, engine,
         onMerged = { scope.launch { delay(DEBOUNCE_MS); syncAll() } },

@@ -66,12 +66,13 @@ data class SettingsUiState(
 /**
  * What the form adds after saving a provider whose address the other devices of the
  * household can't read (an underscore or an accent in the server's name): said, not
- * silently left out. [before]: the address this provider had, null for a new one. A
- * provider they already have is not theirs to add by hand: they keep it as it was.
+ * silently left out. [held]: the household has this provider (it holds a record for it),
+ * which is what the sync itself goes by. A provider they already have is not theirs to add
+ * by hand: they keep it as it was, however many times it is edited here since.
  */
-internal fun unsharedAddressNote(url: String, before: String?): String = when {
+internal fun unsharedAddressNote(url: String, held: Boolean): String = when {
     ProviderSource.validUrl(url) -> ""
-    before != null && ProviderSource.validUrl(before) ->
+    held ->
         " Vos autres appareils ne savent pas lire cette adresse : la modification reste sur cet appareil, et ils gardent ce fournisseur tel qu’ils l’ont."
     else -> " Cette adresse ne peut pas être partagée avec vos autres appareils : ajoutez-y ce fournisseur à la main."
 }
@@ -79,6 +80,8 @@ internal fun unsharedAddressNote(url: String, before: String?): String = when {
 class SettingsViewModel(
     private val repo: CatalogRepository,
     private val updater: io.tv2026.android.core.data.CatalogUpdater,
+    /** True when the household has this provider (see [unsharedAddressNote]). */
+    private val held: suspend (id: Int) -> Boolean = { false },
 ) : ViewModel() {
     val credentials = repo.credentials
     val providers = repo.providers
@@ -109,9 +112,10 @@ class SettingsViewModel(
     /** [id] null: a new provider. [onDone] after a successful check (closes the form). */
     fun save(id: Int?, name: String, baseUrl: String, username: String, password: String, onDone: () -> Unit) = run("Vérification…") {
         val url = normalizeUrl(baseUrl)
-        val before = id?.let { edited -> providers.value.firstOrNull { it.id == edited }?.baseUrl }
+        // Asked before saving: what the household has is about the provider as it was.
+        val shared = id != null && held(id)
         val info = repo.saveProvider(id, name, url, username.trim(), password)
-        val alone = unsharedAddressNote(url, before)
+        val alone = unsharedAddressNote(url, shared)
         _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».$alone") }
         onDone()
     }
@@ -151,7 +155,7 @@ class SettingsViewModel(
 @Composable
 fun SettingsScreen() {
     val container = appContainer()
-    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog, container.updater) })
+    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog, container.updater, container.sync::holdsProvider) })
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val vod by vm.vodCount.collectAsStateWithLifecycle(0)
