@@ -96,7 +96,25 @@ vi.mock('@main/store', async (original) => ({
       notedChannels.push(lookup('default'))
       throw new Error('the connections cannot be read')
     },
-    moveFavouriteAccount: (...args: string[]) => void channelMoves.push(args)
+    moveFavouriteAccount: (...args: string[]) => {
+      channelMoves.push(args)
+      // Nor the favourites: the choices follow all the same.
+      throw new Error('the table cannot be written')
+    }
+  },
+  titleChoicesRepo: {
+    onChoiceWritten: (fn: (() => void) | null) => {
+      chosen = fn
+    },
+    onChoiceAccount: (fn: ((sourceId: string) => string | null) | null) => {
+      choiceAccount = fn
+    },
+    householdTitleChoices: { all: () => [] },
+    noteMissingChoiceAccounts: (lookup: (sourceId: string) => string | null) => {
+      notedChoices.push(lookup('default'))
+      throw new Error('the connections cannot be read')
+    },
+    moveChoiceAccount: (...args: string[]) => void choiceMoves.push(args)
   },
   syncRecordsRepo: {
     store: {
@@ -112,6 +130,11 @@ const moves: string[][] = []
 /** The same two, for the favourite channels. */
 const notedChannels: (string | null)[] = []
 const channelMoves: string[][] = []
+/** And for the version of each title last watched. */
+const notedChoices: (string | null)[] = []
+const choiceMoves: string[][] = []
+let chosen: (() => void) | null = null
+let choiceAccount: ((sourceId: string) => string | null) | null = null
 let starred: (() => void) | null = null
 let channelAccount: ((sourceId: string) => string | null) | null = null
 
@@ -149,7 +172,8 @@ describe('the household as the app starts it', () => {
         SyncTypes.PROGRESS,
         SyncTypes.WATCHED,
         SyncTypes.LIVE_FAVORITE,
-        SyncTypes.MY_LIST
+        SyncTypes.MY_LIST,
+        SyncTypes.TITLE_CHOICE
       ])
 
       // Before the first look nothing is known of the providers: nothing is concluded
@@ -211,6 +235,7 @@ describe('the household as the app starts it', () => {
       ])
 
       expect(channelMoves, 'and its favourite channels').toEqual(moves)
+      expect(choiceMoves, 'and the versions last watched').toEqual(moves)
 
       // The favourite channels: one starred here is told at once, says its account, and
       // those starred before rows said one are noted at the start.
@@ -219,6 +244,11 @@ describe('the household as the app starts it', () => {
       const scans = requestScan.mock.calls.length
       starred!()
       expect(requestScan).toHaveBeenCalledTimes(scans + 1)
+      // The same for a film started here.
+      expect(notedChoices).toEqual([null])
+      expect(choiceAccount!('no-such-connection')).toBeNull()
+      chosen!()
+      expect(requestScan).toHaveBeenCalledTimes(scans + 2)
       // What the household changes in them is shown: the screens are told, once.
       const channels = options.sources[4] as unknown as { changed(): void }
       const myList = options.sources[5] as unknown as { changed(): void }
@@ -231,6 +261,8 @@ describe('the household as the app starts it', () => {
       stopHousehold()
       expect(starred).toBeNull()
       expect(channelAccount).toBeNull()
+      expect(chosen).toBeNull()
+      expect(choiceAccount).toBeNull()
       connections.syncMasterXtreamFromLegacy(home)
       expect(moves, 'no longer once stopped').toHaveLength(1)
       expect(written).toBeNull()

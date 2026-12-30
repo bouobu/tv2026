@@ -12,9 +12,16 @@ import { appLog } from '../log/logger'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
 import * as removals from '../secrets/householdRemovals'
-import { favoritesRepo, householdFavouritesRepo, progressRepo, syncRecordsRepo } from '../store'
+import {
+  favoritesRepo,
+  householdFavouritesRepo,
+  progressRepo,
+  syncRecordsRepo,
+  titleChoicesRepo
+} from '../store'
 import { LiveFavSource } from './liveFavourites'
 import { MyListSource } from './myList'
+import { TitleChoiceSource } from './titleChoices'
 import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
 import { HouseholdManager } from './manager'
@@ -81,6 +88,16 @@ export function startHousehold(emit: Emit): void {
   } catch {
     // As above.
   }
+  // The same for the version of each title last watched.
+  titleChoicesRepo.onChoiceAccount((sourceId) => connectionsStore.accountIdentity(sourceId))
+  try {
+    titleChoicesRepo.noteMissingChoiceAccounts((sourceId) =>
+      connectionsStore.accountIdentity(sourceId)
+    )
+  } catch {
+    // As above.
+  }
+  titleChoicesRepo.onChoiceWritten(() => manager?.requestScan())
   // A favourite starred or un-starred here (on this PC, from the phone or a TV): told at once.
   favoritesRepo.onFavouriteWritten(() => manager?.requestScan())
   favouritesShown = gathered(() => emit(EventChannels.FAVORITES_CHANGED, {}), SHOWN_MS)
@@ -90,7 +107,11 @@ export function startHousehold(emit: Emit): void {
     try {
       progressRepo.moveAccount(id, before, after)
     } finally {
-      householdFavouritesRepo.moveFavouriteAccount(id, before, after)
+      try {
+        householdFavouritesRepo.moveFavouriteAccount(id, before, after)
+      } finally {
+        titleChoicesRepo.moveChoiceAccount(id, before, after)
+      }
     }
   })
   const records = new SplitRecordStore(state.secretRecords, syncRecordsRepo.store)
@@ -101,7 +122,8 @@ export function startHousehold(emit: Emit): void {
     state,
     records,
     // Kept in step so far: the providers, the TMDB key, the main provider, the resume
-    // points and the « Vu » marks of films and episodes, the favourite channels, « Ma liste ».
+    // points and the « Vu » marks of films and episodes, the favourite channels, « Ma liste »,
+    // the version of each title last watched.
     sources: [
       ...sharedSources({
         changed: () => emit(EventChannels.CONNECTIONS_CHANGED, {}),
@@ -121,7 +143,9 @@ export function startHousehold(emit: Emit): void {
       ),
       new MyListSource(householdFavouritesRepo.householdMyList, accounts, () =>
         favouritesShown?.call()
-      )
+      ),
+      // Read when a title's page opens: nothing on screen has to be told.
+      new TitleChoiceSource(titleChoicesRepo.householdTitleChoices, accounts)
     ],
     unshared: () => ({
       ...connectionsStore.unsharedAccounts(),
@@ -176,6 +200,8 @@ export function stopHousehold(): void {
   connectionsStore.onAccountEdited(null)
   favoritesRepo.onFavouriteWritten(null)
   favoritesRepo.onFavouriteAccount(null)
+  titleChoicesRepo.onChoiceWritten(null)
+  titleChoicesRepo.onChoiceAccount(null)
   favouritesShown?.cancel()
   favouritesShown = null
   removals.onRemovalDated(null)

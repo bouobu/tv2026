@@ -759,6 +759,16 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (kind, source_id, item_id)
       );
     `
+  },
+  {
+    version: 22,
+    description: 'the provider account each title choice was made on',
+    up: /* sql */ `
+      -- As for the history and the favourites (migrations 18 and 19): a connection can be
+      -- given another provider, whose title of the same number is another title. NULL until
+      -- noted (a playlist, or a choice made before this column).
+      ALTER TABLE title_choices ADD COLUMN hh_identity TEXT;
+    `
   }
 ]
 
