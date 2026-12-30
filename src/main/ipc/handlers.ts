@@ -833,8 +833,8 @@ export const handlers: IpcHandlers = {
   [InvokeChannels.CATALOG_GROUPING_NEEDED]: () =>
     ok({ needed: versionsRepo.ungrouped(getDb()).length > 0 }),
 
-  [InvokeChannels.CATALOG_GROUP]: () => {
-    versionsRepo.groupPending(getDb)
+  [InvokeChannels.CATALOG_GROUP]: async () => {
+    await versionsRepo.groupPending(getDb)
     return ok({ ok: true as const })
   },
 

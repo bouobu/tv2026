@@ -337,20 +337,97 @@ describe('one card per title', () => {
       expect(m3u).toContain('await versionsRepo.importThenGroup(getDb, write)')
     })
 
+    /** Requests one after the other, each keeping the app busy for a while. */
+    const requests = (n: number, eachMs: number, answered: () => void): void => {
+      if (n === 0) return
+      setImmediate(() => {
+        for (const until = performance.now() + eachMs; performance.now() < until;);
+        answered()
+        requests(n - 1, eachMs, answered)
+      })
+    }
+
+    it('waits for requests that take time, but not for ever', async () => {
+      let answered = 0
+      requests(6, 80, () => answered++)
+      const write = (): void => catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      await versionsRepo.importThenGroup(getDb, write)
+      expect(answered).toBe(6)
+      requests(60, 80, () => answered++)
+      const from = performance.now()
+      await versionsRepo.importThenGroup(getDb, write)
+      expect(performance.now() - from).toBeLessThan(4_000)
+      expect(answered).toBeLessThan(66)
+    })
+
     it('groups at the end of a part when a window reloaded meanwhile asked for it', async () => {
+      const seen: string[] = []
+      let told: Promise<unknown> = Promise.resolve()
       await versionsRepo.groupingLater(async () => {
         catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
-        versionsRepo.groupPending(getDb)
+        told = Promise.resolve(handlers[InvokeChannels.CATALOG_GROUP](undefined as never)).then(
+          () => seen.push(`told ${count()}`)
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(seen, 'the window still says it groups').toEqual([])
         expect(count(), 'not in the middle of the part').toBe(5)
+        // Asked while the import held the app: answered before the grouping.
+        setTimeout(() => seen.push(`request ${count()}`), 10)
       })
-      expect(count()).toBe(4)
+      await told
+      expect(seen).toEqual(['request 5', 'told 4'])
       // Asked once: the next part leaves its grouping for the end again.
       await versionsRepo.groupingLater(async () => {
         catalogRepo.upsertStreams([film(15, 'Dune (2021) SD')], 'default')
       })
       expect(count()).toBe(5)
-      versionsRepo.groupPending(getDb)
+      await versionsRepo.groupPending(getDb)
       expect(count()).toBe(4)
+    })
+
+    it('leaves the grouping of a part for the end of the whole update', async () => {
+      await versionsRepo.groupingLater(() =>
+        versionsRepo.importThenGroup(getDb, () =>
+          catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        )
+      )
+      expect(count()).toBe(5)
+      expect(versionsRepo.ungrouped(getDb())).toEqual(['vod_streams'])
+    })
+
+    it('goes on grouping after an import that could not be written', async () => {
+      await expect(
+        versionsRepo.importThenGroup(getDb, () => {
+          throw new Error('disk full')
+        })
+      ).rejects.toThrow('disk full')
+      catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      expect(count()).toBe(4)
+    })
+
+    it('keeps the result of an update whose grouping cannot be done, and says so', async () => {
+      const said: string[] = []
+      versionsRepo.onGroupingFailed((message) => said.push(message))
+      const broken = (): never => {
+        throw new Error('base fermée')
+      }
+      try {
+        let told: Promise<void> = Promise.resolve()
+        const update = versionsRepo.groupingLater(async () => {
+          told = versionsRepo.groupPending(broken)
+          return 'imported'
+        })
+        expect(await update).toBe('imported')
+        await told
+        const failing = versionsRepo.groupingLater(async () => {
+          void versionsRepo.groupPending(broken)
+          throw new Error('provider gone')
+        })
+        await expect(failing).rejects.toThrow('provider gone')
+      } finally {
+        versionsRepo.onGroupingFailed(null)
+      }
+      expect(said).toEqual(Array(2).fill('Copies non regroupées : base fermée'))
     })
 
     it('groups an import whose pause saw a longer update begin', async () => {

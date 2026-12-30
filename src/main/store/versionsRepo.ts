@@ -154,8 +154,13 @@ export function onGroupingFailed(fn: ((message: string) => void) | null): void {
 /** How many updates under way want their grouping left for the end, and what it then owes. */
 let held = 0
 const owed = new Set<VersionsTable>()
-/** The grouping was asked for during such an update: done as soon as none is under way. */
-let asked: (() => Database.Database) | null = null
+/**
+ * The grouping was asked for during such an update: done as soon as none is under way, and
+ * those who wait for it are told.
+ */
+let asked: { connection: () => Database.Database; done: (() => void)[] } | null = null
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : 'erreur inconnue')
 
 /**
  * Groups the table after an import. Best effort: if it fails, the import stands, the new rows
@@ -172,9 +177,7 @@ export function regroup(connection: () => Database.Database, table: VersionsTabl
     owed.delete(table)
   } catch (e) {
     owed.add(table)
-    failed?.(
-      `Copies des ${NAMES[table]} non regroupées : ${e instanceof Error ? e.message : 'erreur inconnue'}`
-    )
+    failed?.(`Copies des ${NAMES[table]} non regroupées : ${messageOf(e)}`)
   }
 }
 
@@ -188,17 +191,37 @@ export async function groupingLater<T>(work: () => Promise<T>): Promise<T> {
     return await work()
   } finally {
     held--
-    if (held === 0 && asked) {
-      const connection = asked
-      asked = null
-      await breathe()
-      groupPending(connection)
-    }
+    await groupAsked()
   }
 }
 
-/** Long enough for the requests that arrived meanwhile to be read, then answered. */
-const breathe = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 100))
+/** Ends the longer updates: groups if it was asked for meanwhile. Never fails. */
+async function groupAsked(): Promise<void> {
+  if (held > 0 || !asked) return
+  await breathe()
+  // Another update may have begun during the pause: its end does it.
+  if (held > 0 || !asked) return
+  const { connection, done } = asked
+  asked = null
+  groupNow(connection)
+  for (const tell of done) tell()
+}
+
+const PAUSE_MS = 100
+/** A pause that lasted longer than this was spent answering: there may be more to answer. */
+const IDLE_PAUSE_MS = 130
+const MAX_PAUSES_MS = 3_000
+
+/** Lets the requests that arrived meanwhile be read and answered, for three seconds at most. */
+async function breathe(): Promise<void> {
+  const from = performance.now()
+  for (;;) {
+    const at = performance.now()
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS))
+    const now = performance.now()
+    if (now - at <= IDLE_PAUSE_MS || now - from >= MAX_PAUSES_MS) return
+  }
+}
 
 /**
  * Writes an import, then groups what it wrote. Each holds the app for seconds with a large
@@ -218,21 +241,34 @@ export async function importThenGroup(
   if (held > 0) return
   await breathe()
   // An update that leaves its grouping for later may have begun during the pause.
-  if (held > 0) asked = connection
+  if (held > 0) asked ??= { connection, done: [] }
   else for (const table of [...owed]) regroup(connection, table)
 }
 
 /**
  * Groups, once each, the tables imported under [groupingLater] and not grouped since, and
  * those with rows the grouping never saw. Asked for during such an update (its window was
- * reloaded, and will not ask at the end), it is done when that part ends.
+ * reloaded, and will not ask at the end), it is done when that part ends: the promise is
+ * kept then, so the part itself must not wait for it.
  */
-export function groupPending(connection: () => Database.Database): void {
+export function groupPending(connection: () => Database.Database): Promise<void> {
   if (held > 0) {
-    asked = connection
+    const ask = (asked ??= { connection, done: [] })
+    return new Promise((resolve) => ask.done.push(resolve))
+  }
+  groupNow(connection)
+  return Promise.resolve()
+}
+
+function groupNow(connection: () => Database.Database): void {
+  let tables: VersionsTable[]
+  try {
+    tables = ungrouped(connection())
+  } catch (e) {
+    failed?.(`Copies non regroupées : ${messageOf(e)}`)
     return
   }
-  for (const table of ungrouped(connection())) regroup(connection, table)
+  for (const table of tables) regroup(connection, table)
 }
 
 /** The tables an update left to group, and those with a row to group (see [regroupedSql]). */
