@@ -37,13 +37,13 @@ describe('the copy a card opens on', () => {
 
   it('opens on the one watched last, told apart by its source too', () => {
     const watched = { sourceId: 'b', id: 1 }
-    expect(copyToOpen(card, { versions: [card, other], watched }, id)).toBe(other)
+    expect(copyToOpen(card, { versions: [card, other], toOpen: watched }, id)).toBe(other)
   })
 
   it('opens on the card’s own when none was watched, is offered, or can be known', () => {
-    expect(copyToOpen(card, { versions: [card, other], watched: null }, id)).toBe(card)
+    expect(copyToOpen(card, { versions: [card, other], toOpen: null }, id)).toBe(card)
     const gone = { sourceId: 'c', id: 1 }
-    expect(copyToOpen(card, { versions: [card, other], watched: gone }, id)).toBe(card)
+    expect(copyToOpen(card, { versions: [card, other], toOpen: gone }, id)).toBe(card)
     expect(copyToOpen(card, null, id)).toBe(card)
   })
 })

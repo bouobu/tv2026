@@ -52,6 +52,11 @@ describe('la fiche d’un titre', () => {
       'nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })'
     )
     expect(chips).not.toContain('nav.push')
+    // Toucher la version affichée ne recharge pas la fiche.
+    expect(chips).toMatch(/if \(Number\(i\) !== current\)\s+nav\.replace/)
+    // Celle d'une carte n'est pas celle d'un favori ; relue au retour, elle suit la dernière lecture.
+    expect(src('lib/pageData.ts')).toContain("(route.latest ? ':latest' : '')")
+    expect(src('lib/pageData.ts')).toContain('if (data && read !== arrivedWith && !opened)')
     // La fiche gardée d'une recherche n'est pas celle d'une autre portée.
     expect(src('lib/pageData.ts')).toContain('(route.scope ? `:${route.scope}` : ')
     // Une fois lue, la fiche reste sur la copie ouverte.

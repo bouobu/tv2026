@@ -76,12 +76,12 @@ export interface TitleCopy {
 }
 
 /**
- * The copies of a title its page offers under « Version », the best first, and the one last
- * watched among them (null: none was played yet).
+ * The copies of a title its page offers under « Version », the best first, and the one its
+ * card opens on: last watched, else downloaded (null: none, the card's own copy).
  */
 export interface TitleVersions<T> {
   versions: T[]
-  watched: { sourceId: string; id: number } | null
+  toOpen: { sourceId: string; id: number } | null
 }
 
 /**

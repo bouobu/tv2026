@@ -14,7 +14,7 @@ interface Copy {
 type Answer = Result<TitleVersions<Copy>>
 const card: Copy = { sourceId: 'a', id: 1, versionCount: 2 }
 const other: Copy = { sourceId: 'b', id: 2 }
-const watched = ok({ versions: [card, other], watched: { sourceId: 'b', id: 2 } })
+const watched = ok({ versions: [card, other], toOpen: { sourceId: 'b', id: 2 } })
 
 function page(answers: (Answer | Promise<Answer>)[]) {
   const shown: Copy[] = []
@@ -46,7 +46,7 @@ describe('opening a title from its card', () => {
 
   it('opens the card’s copy when none was watched, or when the versions can’t be read', async () => {
     const p = page([
-      ok({ versions: [card, other], watched: null }),
+      ok({ versions: [card, other], toOpen: null }),
       err('UNKNOWN', 'x') as Answer,
       Promise.reject(new Error('gone'))
     ])
@@ -67,7 +67,7 @@ describe('opening a title from its card', () => {
     const q = page([new Promise<Answer>((resolve) => (slow = resolve)), watched])
     const one = q.open(card)
     await q.open({ ...card, id: 9 })
-    slow(ok({ versions: [card], watched: null }))
+    slow(ok({ versions: [card], toOpen: null }))
     await one
     expect(q.shown).toEqual([other])
   })

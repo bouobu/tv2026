@@ -783,7 +783,7 @@ export const handlers: IpcHandlers = {
       resolveRequestSourceIds(req)
     )
     const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.streamId }))
-    return ok({ versions, watched: titleChoicesRepo.lastPlayedAmong('movie', copies) })
+    return ok({ versions, toOpen: titleChoicesRepo.versionToOpen('movie', copies) })
   },
 
   [InvokeChannels.CATALOG_ANALYZE_FILE]: async (req) => {
@@ -881,7 +881,7 @@ export const handlers: IpcHandlers = {
       resolveRequestSourceIds(req)
     )
     const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.seriesId }))
-    return ok({ versions, watched: titleChoicesRepo.lastPlayedAmong('series', copies) })
+    return ok({ versions, toOpen: titleChoicesRepo.versionToOpen('series', copies) })
   },
 
   [InvokeChannels.SERIES_GET_INFO]: async (req) => {

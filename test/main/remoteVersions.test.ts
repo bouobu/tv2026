@@ -214,6 +214,14 @@ describe('the page of a title on the phone and the TVs', () => {
     ).toEqual(['b/4'])
   })
 
+  it('tells the versions with what sets two of the same label apart', () => {
+    expect(titleCopies('movie', 10, 'a', ['a', 'b']).versions[0]).toMatchObject({
+      id: 10,
+      sourceId: 'a',
+      containerExtension: 'mkv'
+    })
+  })
+
   it('offers the versions, the one shown marked, and names the source when it matters', async () => {
     const { get } = await start()
     const { versions } = await get<MovieDetail>('/api/movie?id=11&sourceId=a&source=all')

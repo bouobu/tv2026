@@ -1,10 +1,10 @@
 /**
  * What the phone and TV pages of a title need of the store: its copies among the sources
- * shown, and the one watched last. The same rule as the PC's own page.
+ * shown, and the one a card opens on. The same rule as the PC's own page.
  */
 import * as catalogRepo from '../store/catalogRepo'
 import * as seriesRepo from '../store/seriesRepo'
-import { lastPlayedAmong } from '../store/titleChoicesRepo'
+import { versionToOpen } from '../store/titleChoicesRepo'
 import type { TitleCopies } from './RemoteServer'
 
 export function titleCopies(
@@ -26,5 +26,5 @@ export function titleCopies(
           sourceId: v.sourceId ?? sourceId,
           versionLabel: v.versionLabel
         }))
-  return { versions, watched: lastPlayedAmong(kind, versions) }
+  return { versions, toOpen: versionToOpen(kind, versions) }
 }

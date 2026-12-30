@@ -60,18 +60,18 @@ export function versionTexts<
 }
 
 /**
- * The copy a title's card opens on: the one watched last among those its page offers, else
- * `opened` (the card's own). `idOf` reads a copy's id in its source.
+ * The copy a title's card opens on: the one watched last, or downloaded, among those its page
+ * offers, else `opened` (the card's own). `idOf` reads a copy's id in its source.
  */
 export function copyToOpen<T extends { sourceId?: string }>(
   opened: T,
   title: {
     versions: readonly T[]
-    watched: { sourceId: string; id: number } | null
+    toOpen: { sourceId: string; id: number } | null
   } | null,
   idOf: (copy: T) => number
 ): T {
-  const w = title?.watched
+  const w = title?.toOpen
   if (!title || !w) return opened
   return title.versions.find((v) => idOf(v) === w.id && v.sourceId === w.sourceId) ?? opened
 }

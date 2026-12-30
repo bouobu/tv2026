@@ -7,6 +7,7 @@
  */
 import { mergeChoice, type ChoiceRow, type ChoiceStore } from '../household/titleChoices'
 import { getDb } from './db'
+import { getCompletedPath } from './downloadsRepo'
 import { copiesOf, type CopyRef, type VersionsTable } from './versionsRepo'
 
 export type TitleKind = 'movie' | 'series'
@@ -111,6 +112,17 @@ export function lastPlayedAmong(kind: TitleKind, copies: readonly CopyRef[]): Co
     return Math.max(choice?.updatedAt ?? 0, history[i]!)
   })
   return latest(copies, at)
+}
+
+/**
+ * The version a title's card opens on: the one last watched, else, for a film, the first
+ * already downloaded (its card says so: the page must not offer to fetch it again). null:
+ * the card's own copy. The file is not looked for: a sleeping disk would hold the app.
+ */
+export function versionToOpen(kind: TitleKind, copies: readonly CopyRef[]): CopyRef | null {
+  const watched = lastPlayedAmong(kind, copies)
+  if (watched || kind !== 'movie') return watched
+  return copies.find((c) => getCompletedPath(c.id, 'movie', c.sourceId) !== null) ?? null
 }
 
 let listener: (() => void) | null = null

@@ -12,6 +12,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tv2026-title-versions-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 
 const { initDatabase, closeDatabase, getDb } = await import('../../src/main/store/db')
+const downloadsRepo = await import('@main/store/downloadsRepo')
 const catalogRepo = await import('../../src/main/store/catalogRepo')
 const seriesRepo = await import('../../src/main/store/seriesRepo')
 const versionsRepo = await import('../../src/main/store/versionsRepo')
@@ -63,7 +64,14 @@ describe('the page of a title', () => {
   })
   beforeEach(() => {
     const db = getDb()
-    for (const t of ['vod_streams', 'series', 'title_choices', 'watch_progress']) {
+    for (const t of [
+      'vod_streams',
+      'series',
+      'title_choices',
+      'watch_progress',
+      'download_queue',
+      'download_history'
+    ]) {
       db.prepare(`DELETE FROM ${t}`).run()
     }
     versionsRepo.catalogueWritten('vod_streams')
@@ -114,25 +122,59 @@ describe('the page of a title', () => {
       handlers[InvokeChannels.CATALOG_VERSIONS]({ streamId: 10, sourceId: 'default' })
     const series = async (): Promise<unknown> =>
       handlers[InvokeChannels.SERIES_VERSIONS]({ seriesId: 1, sourceId: 'default' })
-    const read = (r: unknown): { copies: string[]; watched: unknown } => {
-      const { data } = r as { data: { versions: SeriesStream[]; watched: unknown } }
-      return { copies: refs(data.versions).sort(), watched: data.watched }
+    const read = (r: unknown): { copies: string[]; toOpen: unknown } => {
+      const { data } = r as { data: { versions: SeriesStream[]; toOpen: unknown } }
+      return { copies: refs(data.versions).sort(), toOpen: data.toOpen }
     }
     try {
       expect(read(await movie())).toEqual({
         copies: ['conn-b/10', 'default/10', 'default/5'],
-        watched: { sourceId: 'default', id: 5 }
+        toOpen: { sourceId: 'default', id: 5 }
       })
       expect(read(await series())).toEqual({
         copies: ['conn-b/10', 'default/1', 'default/2'],
-        watched: { sourceId: 'conn-b', id: 10 }
+        toOpen: { sourceId: 'conn-b', id: 10 }
       })
       shown.mockReturnValue(['default'])
       expect(read(await movie()).copies).toEqual(['default/10', 'default/5'])
-      expect(read(await series())).toEqual({ copies: ['default/1', 'default/2'], watched: null })
+      expect(read(await series())).toEqual({ copies: ['default/1', 'default/2'], toOpen: null })
     } finally {
       shown.mockRestore()
     }
+  })
+
+  it('opens a film never watched on the copy already downloaded', () => {
+    const copies = [
+      { sourceId: 'default', id: 10 },
+      { sourceId: 'conn-b', id: 10 },
+      { sourceId: 'default', id: 5 }
+    ]
+    const download = (sourceId: string, streamId: number, status: string): void => {
+      downloadsRepo.archiveToHistory(
+        downloadsRepo.addDownload({
+          sourceId,
+          streamId,
+          kind: 'movie',
+          name: 'Dune',
+          fileName: 'dune.mkv',
+          destPath: '/films/dune.mkv',
+          containerExtension: 'mkv'
+        }).id,
+        status as 'completed'
+      )
+    }
+    expect(choices.versionToOpen('movie', copies)).toBeNull()
+    download('default', 5, 'canceled')
+    expect(choices.versionToOpen('movie', copies), 'not finished').toBeNull()
+    // The same number at the other provider is not the one downloaded.
+    download('conn-b', 10, 'completed')
+    expect(choices.versionToOpen('movie', copies)).toEqual({ sourceId: 'conn-b', id: 10 })
+    expect(choices.versionToOpen('series', copies), 'a series of that number').toBeNull()
+    choices.played('movie', 'default', 5, 1_000)
+    expect(choices.versionToOpen('movie', copies), 'watched first').toEqual({
+      sourceId: 'default',
+      id: 5
+    })
   })
 
   it('always lists the copy whose page is open: from a source not shown, or not grouped yet', () => {

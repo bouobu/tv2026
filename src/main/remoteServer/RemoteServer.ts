@@ -229,7 +229,7 @@ export type RemoteRefreshTarget = RefreshTarget
 export type RemoteRefreshState = RefreshState
 export type RemoteConnectionInfo = PhoneConnection
 
-/** Les copies d'un titre, la meilleure d'abord, et celle regardée en dernier. */
+/** Les copies d'un titre, la meilleure d'abord, et celle qu'ouvre sa carte (regardée en dernier, sinon téléchargée). */
 export interface TitleCopies {
   versions: {
     id: number
@@ -237,7 +237,7 @@ export interface TitleCopies {
     versionLabel?: string
     containerExtension?: string | null
   }[]
-  watched: { id: number; sourceId: string } | null
+  toOpen: { id: number; sourceId: string } | null
 }
 
 export interface RemoteServerDeps {
@@ -384,7 +384,7 @@ export interface RemoteServerDeps {
   saveProgress?: (entry: Omit<WatchProgress, 'updatedAt'> & { updatedAt?: number }) => void
   /** A phone or a TV watched it through this PC (« Ma liste », `household/startedTitles.ts`). */
   titleWatched?: TitleWatched
-  /** Les copies du titre parmi ces sources, et celle regardée en dernier. */
+  /** Les copies du titre parmi ces sources, et celle qu'ouvre sa carte. */
   titleVersions?: (
     kind: 'movie' | 'series',
     itemId: number,
@@ -1845,7 +1845,7 @@ export class RemoteServer {
 
     /**
      * La copie que montre une fiche : celle demandée ou, avec `latest=1` (une carte de
-     * grille), celle du titre regardée en dernier. Et les versions à proposer.
+     * grille), celle du titre regardée en dernier, sinon téléchargée. Et les versions à proposer.
      */
     const openTitle = (
       kind: 'movie' | 'series',
@@ -1860,8 +1860,8 @@ export class RemoteServer {
         deps.log('warn', `Versions du titre (télécommande) : ${scrubSecrets((e as Error).message)}`)
       }
       if (!title) return { id, sourceId, versions: [] }
-      const watched = url.searchParams.get('latest') === '1' ? title.watched : null
-      const shown = watched ?? { id, sourceId: asked }
+      const toOpen = url.searchParams.get('latest') === '1' ? title.toOpen : null
+      const shown = toOpen ?? { id, sourceId: asked }
       if (title.versions.length < 2) return { ...shown, versions: [] }
       const several = new Set(title.versions.map((v) => v.sourceId)).size > 1
       const labels = versionTexts(title.versions, (v) =>
