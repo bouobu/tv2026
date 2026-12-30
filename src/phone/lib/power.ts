@@ -50,14 +50,14 @@ export async function sendPower(action: PowerAction): Promise<boolean> {
 }
 
 const ASKED: Record<PowerAction, string> = {
-  quit: 'Fermeture de TV2026 demandée.',
+  quit: 'Fermeture de Zapp demandée.',
   sleep: 'Mise en veille du PC demandée.',
   shutdown: 'Extinction du PC demandée.'
 }
 const GONE: Record<PowerAction, string> = {
-  quit: 'TV2026 est fermé. Rouvre-le sur le PC pour reprendre Zapp.',
+  quit: 'Zapp est fermé sur le PC. Rouvre-le pour reprendre.',
   sleep: 'PC en veille. Réveille-le pour reprendre Zapp.',
-  shutdown: 'PC éteint. Rallume-le et ouvre TV2026 pour reprendre Zapp.'
+  shutdown: 'PC éteint. Rallume-le et ouvre Zapp pour reprendre.'
 }
 
 export function powerMessage({ action, lost }: NonNullable<PhoneStoreState['power']>): string {

@@ -60,7 +60,7 @@
       var timer = setTimeout(function () {
         if (done) return;
         done = true;
-        var err = new Error('Délai dépassé — vérifiez que le PC est allumé et TV2026 ouvert.');
+        var err = new Error('Délai dépassé — vérifiez que le PC est allumé et Zapp ouvert.');
         err.networkError = true;
         reject(err);
       }, timeoutMs || 12000);
@@ -76,7 +76,7 @@
           if (done) return;
           done = true;
           clearTimeout(timer);
-          var err = new Error('PC injoignable — vérifiez l’adresse IP et que TV2026 est lancé.');
+          var err = new Error('PC injoignable — vérifiez l’adresse IP et que Zapp est lancé.');
           err.networkError = true;
           reject(err);
         }
@@ -144,7 +144,7 @@
           runtimeMode = 'direct';
           return { mode: 'direct', fallbackFromPc: true, pcAuthExpired: true };
         }
-        return { mode: 'pair', reason: 'Session expirée — saisissez le nouveau code PIN affiché sur TV2026.' };
+        return { mode: 'pair', reason: 'Session expirée — saisissez le nouveau code PIN affiché dans Zapp, sur le PC.' };
       }
       if (hasDirect) {
         runtimeMode = 'direct';
@@ -183,7 +183,7 @@
     }
     var res = await fetchWithTimeout(cfg.serverUrl + path, fetchOpts, options.timeoutMs || 12000);
     if (res.status === 401) {
-      var err401 = new Error('Session expirée — saisissez le nouveau code PIN affiché sur TV2026.');
+      var err401 = new Error('Session expirée — saisissez le nouveau code PIN affiché dans Zapp, sur le PC.');
       err401.code = 401;
       throw err401;
     }

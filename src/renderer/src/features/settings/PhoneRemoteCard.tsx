@@ -154,7 +154,7 @@ export function PhoneRemoteCard({
       </div>
 
       <p className="mt-1 text-xs text-gray-500">
-        Pilotez TV2026 et parcourez tout votre catalogue depuis un téléphone connecté au même Wi-Fi,
+        Pilotez Zapp et parcourez tout votre catalogue depuis un téléphone connecté au même Wi-Fi,
         sans installer d’application. L’accès est protégé par appairage QR code obligatoire.
       </p>
 
@@ -287,8 +287,8 @@ export function PhoneRemoteCard({
               </div>
               <p className="text-[11px] text-gray-500">
                 Régénérer le QR code déconnecte immédiatement les téléphones déjà appairés. Sous
-                Windows, autorisez TV2026 sur le <strong>réseau privé</strong> si le pare-feu le
-                demande.
+                Windows, si le pare-feu le demande, autorisez l’app (il l’affiche sous le nom
+                TV2026) sur le <strong>réseau privé</strong>.
               </p>
               <div className="rounded-lg border border-accent/25 bg-accent/10 px-3 py-2 text-[11.5px] leading-relaxed text-gray-200">
                 <p className="font-medium text-accent-hover">
@@ -324,7 +324,7 @@ export function PhoneRemoteCard({
             <div className="rounded-2xl bg-white p-3 shadow-lg">
               <img
                 src={qrDataUri}
-                alt="QR code d’appairage TV2026"
+                alt="QR code d’appairage Zapp"
                 className="h-44 w-44"
                 style={{ imageRendering: 'pixelated' }}
               />

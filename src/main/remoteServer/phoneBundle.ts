@@ -35,9 +35,9 @@ export const MISSING_PHONE_PAGE = `<!doctype html>
   </head>
   <body>
     <h1>Zapp ne peut pas s’ouvrir</h1>
-    <p>Il manque des fichiers à TV2026 sur le PC. Ton téléphone reste appairé.</p>
-    <p>Réinstalle TV2026 sur le PC, puis relance-le.</p>
-    <p>Depuis le code source : <code>npm run build:phone</code>, puis relance TV2026.</p>
+    <p>Il manque des fichiers à Zapp sur le PC. Ton téléphone reste appairé.</p>
+    <p>Réinstalle Zapp sur le PC, puis relance-le.</p>
+    <p>Depuis le code source : <code>npm run build:phone</code>, puis relance Zapp.</p>
     <p><a href="/">Réessayer</a></p>
   </body>
 </html>

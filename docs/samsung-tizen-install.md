@@ -1,16 +1,16 @@
-# Installer TV2026 sur une TV Samsung (Tizen 5.0+)
+# Installer Zapp sur une TV Samsung (Tizen 5.0+)
 
-Ce guide explique comment installer le client dédié **TV2026** directement sur votre téléviseur Samsung **Tizen 5.0+** (modèles 2019 et suivants) pour lire vos films téléchargés, vos séries et vos chaînes en direct directement avec la télécommande Samsung.
+Ce guide explique comment installer le client dédié **Zapp** directement sur votre téléviseur Samsung **Tizen 5.0+** (modèles 2019 et suivants) pour lire vos films téléchargés, vos séries et vos chaînes en direct directement avec la télécommande Samsung.
 
 ---
 
 ## Avant de commencer : est-ce que mon PC devra rester allumé ?
 
-**Non, plus obligatoirement !** L’application Samsung **TV2026** fonctionne désormais en **mode hybride** :
+**Non, plus obligatoirement !** L’application Samsung **Zapp** fonctionne désormais en **mode hybride** :
 
 | Mode | Quand il s’active | Ce qui fonctionne |
 |---|---|---|
-| **🖥 Mode PC (recommandé)** | Automatique dès que le PC est allumé (TV2026 réduit dans la barre des tâches, écran PC éteint possible) | **Tout** : Bibliothèque locale (films téléchargés sur le PC), catalogue IPTV, synchro Reprendre/Favoris avec PC & iPhone, conversion audio **DTS / TrueHD → Dolby 5.1 / AAC** sur le PC (~2 % CPU), verrou 1 connexion. |
+| **🖥 Mode PC (recommandé)** | Automatique dès que le PC est allumé (Zapp réduit dans la barre des tâches, écran PC éteint possible) | **Tout** : Bibliothèque locale (films téléchargés sur le PC), catalogue IPTV, synchro Reprendre/Favoris avec PC & iPhone, conversion audio **DTS / TrueHD → Dolby 5.1 / AAC** sur le PC (~2 % CPU), verrou 1 connexion. |
 | **⚡ Mode Autonome (PC éteint)** | Automatique si le PC est éteint (ou seul sans jamais configurer de PC), après saisie unique de vos accès Xtream dans `⚙ Connexion` | **Films, Séries et Direct IPTV** en direct depuis votre fournisseur, recherche, Favoris & Reprendre **partagés avec le PC** : la TV en garde une copie, et renvoie au PC, dès son retour, ce que vous avez regardé sans lui (source principale Xtream uniquement). *(Limites PC éteint : pas d’accès aux fichiers du disque dur PC, pistes audio uniquement DTS/TrueHD non décodées par Samsung 2020.)* |
 
 Vous pouvez basculer ou **Reconnecter au PC** en 1 clic depuis le menu latéral de la TV dès que vous rallumez le PC.
@@ -25,8 +25,8 @@ Pour que la TV retrouve toujours le PC sans ressaisir l’adresse :
 2. Allez dans **Réseau local → DHCP statique / Baux statiques**.
 3. Associez l’adresse MAC de votre PC Windows à son IP actuelle (par exemple **`192.168.1.50`**).
 
-### 2. Configurer TV2026 sur le PC
-Dans **TV2026 → Réglages → Application → Télécommande sur téléphone** :
+### 2. Configurer Zapp sur le PC
+Dans **Zapp → Réglages → Application → Télécommande sur téléphone** :
 1. Activez **Serveur de télécommande** (port par défaut **`8765`**).
 2. Activez **Réduire dans la barre des tâches à la fermeture**.
 3. Activez **Empêcher la mise en veille du PC** (recommandé pour que le PC reste joignable depuis le salon ou depuis l’iPhone).
@@ -59,7 +59,7 @@ New-NetFirewallRule -DisplayName "TV2026 Serveur Local" -Direction Inbound -Prot
 
 ---
 
-## Étape 2 : Installer l’app TV2026 sur la TV (1 seule fois, ~10 minutes)
+## Étape 2 : Installer l’app Zapp sur la TV (1 seule fois, ~10 minutes)
 
 Samsung impose que toute application installée sur un téléviseur soit signée avec un **certificat développeur Samsung gratuit** lié à l’identifiant matériel (DUID) de votre TV.
 
@@ -89,7 +89,7 @@ Samsung impose que toute application installée sur un téléviseur soit signée
    # Génère le paquet brut tizen-app/dist/TV2026.wgt
    npm run tizen:package
 
-   # Signe, installe et lance TV2026 sur la TV
+   # Signe, installe et lance Zapp sur la TV
    $tz  = "$env:USERPROFILE\.tizen-extension-platform\server\sdktools\data\tools\tizen-core\tz.exe"
    $sdb = "$env:USERPROFILE\.tizen-extension-platform\server\sdktools\data\tools\sdb.exe"
    & $tz pack -t wgt -s TV2026 -b "tizen-app\dist\TV2026.wgt" -o "TV2026-signed.wgt"
@@ -113,12 +113,12 @@ npm run tizen:package
 
 ## Étape 3 : Connecter la TV (PC et/ou Mode Autonome PC éteint)
 
-1. Sur la TV Samsung, ouvrez l’application **TV2026** (dans **Apps**, puis vous pouvez l’épingler à l’écran d’accueil).
-2. **Onglet « 🖥 Serveur PC TV2026 (recommandé) »** :
-   - Saisissez l’**adresse IP du PC** (ex. `192.168.1.50`), laissez le port **`8765`**, puis entrez le **code PIN à 6 chiffres** affiché dans **TV2026 → Réglages → Application → Télécommande sur téléphone**.
+1. Sur la TV Samsung, ouvrez l’application **Zapp** (dans **Apps**, puis vous pouvez l’épingler à l’écran d’accueil).
+2. **Onglet « Remote » (recommandé)** :
+   - Saisissez l’**adresse IP du PC** (ex. `192.168.1.50`), laissez le port **`8765`**, puis entrez le **code PIN à 6 chiffres** affiché dans **Zapp → Réglages → Application → Télécommande sur téléphone**.
    - Cliquez **Connecter au PC**.
    - **Bonus automatique** : dès la connexion au PC réussie, vos accès Xtream sont synchronisés automatiquement (chiffrés en AES-256-GCM) pour que le **Mode Autonome (PC éteint)** fonctionne tout seul sans rien ressaisir !
-3. **Onglet « ⚡ Mode Autonome (PC éteint — sans PC) »** :
+3. **Onglet « TV » (PC éteint — sans PC)** :
    - Si vous utilisez la TV sans jamais la connecter à un PC, ouvrez **⚙ Connexion → Mode Autonome** et saisissez manuellement votre serveur Xtream, identifiant et mot de passe.
 4. **Au quotidien** : à chaque lancement, la TV vérifie en 2 secondes si le PC est allumé. Si oui → mode PC complet ; sinon → bascule automatique en mode autonome IPTV !
 
@@ -139,7 +139,7 @@ npm run tizen:package
 ### Direct Play vs Audio DTS automatique
 - **Direct Play 4K HDR** : 0 % CPU sur le PC pour tous les fichiers H.264 / HEVC + AC3 / E-AC3 / AAC.
 - **Conversion DTS automatique** : détectée par le PC qui convertit uniquement l’audio en Dolby Digital 5.1 (AC3) ou AAC tout en gardant la vidéo 4K intacte (~2 % CPU).
-- **Mises à jour automatiques (OTA)** : une fois le `.wgt` installé sur votre TV, chaque fois que vous mettez à jour TV2026 sur le PC, la TV télécharge et applique **automatiquement** la nouvelle interface TV au lancement (avec cache local pour le mode PC éteint et retour automatique à la version embarquée en cas d’erreur). *(Seul le certificat développeur Samsung est à renouveler une fois par an dans Tizen Studio.)*
+- **Mises à jour automatiques (OTA)** : une fois le `.wgt` installé sur votre TV, chaque fois que vous mettez à jour Zapp sur le PC, la TV télécharge et applique **automatiquement** la nouvelle interface TV au lancement (avec cache local pour le mode PC éteint et retour automatique à la version embarquée en cas d’erreur). *(Seul le certificat développeur Samsung est à renouveler une fois par an dans Tizen Studio.)*
 - **Exception, le logo dans le menu Apps** : l’icône et le nom de l’app font partie du `.wgt` et ne sont pas mis à jour par l’OTA. Pour obtenir un nouveau logo, régénérez et réinstallez le `.wgt` (Étape 2, point 4).
 
 ---
@@ -148,7 +148,7 @@ npm run tizen:package
 
 | Symptôme | Solution |
 |---|---|
-| **« PC injoignable » sur la TV** | Vérifiez que le PC est allumé (pas en veille), que l’icône TV2026 est active dans la barre des tâches Windows, et que la règle pare-feu TCP 8765 est active sur le profil **Privé**. |
+| **« PC injoignable » sur la TV** | Vérifiez que le PC est allumé (pas en veille), que l’icône Zapp est active dans la barre des tâches Windows, et que la règle pare-feu TCP 8765 est active sur le profil **Privé**. |
 | **Le Mode Développeur ne s’ouvre pas avec `1 2 3 4 5`** | Assurez-vous d’être bien dans l’écran **Apps** (et non sur l’écran d’accueil), puis tapez `1 2 3 4 5` assez rapidement. |
 | **`sdb connect` échoue** | Vérifiez que **Host PC IP** dans le Mode Développeur de la TV correspond bien à l’IP du PC qui lance `sdb`, et que la TV a bien subi un redémarrage complet (maintien Power 5 s). |
 | **L’app ne s’ouvre plus au bout d’un an** | Les certificats développeur Samsung expirent au bout d’1 an. Ouvrez **Certificate Manager** dans Tizen Studio, renouvelez le certificat, puis refaites **Run As → Tizen Web Application** (2 minutes, aucun réglage perdu sur le PC). |

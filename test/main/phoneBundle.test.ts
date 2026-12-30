@@ -165,7 +165,7 @@ describe('page Zapp du téléphone', () => {
     expect(res.headers.get('content-security-policy')).toBe(PHONE_CSP)
     const html = await res.text()
     expect(html).toContain('<h1>Zapp ne peut pas s’ouvrir</h1>')
-    expect(html).toContain('Réinstalle TV2026')
+    expect(html).toContain('Réinstalle Zapp')
     expect(html).toContain('npm run build:phone')
     expect(html).toContain('<a href="/">')
     // Rien que la CSP bloquerait.

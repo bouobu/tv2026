@@ -531,7 +531,7 @@ export class PlayerController {
 
   /** Apply per-file runtime options and load the next media into the running mpv. */
   private async loadInPlace(ipc: MpvIpc, target: StreamTarget, req: PlayRequest): Promise<void> {
-    const winTitle = req.title ? `TV2026 — ${displayName(req.title)}` : 'TV2026'
+    const winTitle = req.title ? `Zapp — ${displayName(req.title)}` : 'Zapp'
     const startProp =
       typeof req.startSecs === 'number' && req.startSecs > 0
         ? String(Math.floor(req.startSecs))
@@ -633,7 +633,7 @@ export class PlayerController {
    * etc., directly — while the app chrome drives the same actions over IPC.
    */
   private buildMpvArgs(ipcPath: string, target: StreamTarget, req: PlayRequest): string[] {
-    const winTitle = req.title ? `TV2026 — ${displayName(req.title)}` : 'TV2026'
+    const winTitle = req.title ? `Zapp — ${displayName(req.title)}` : 'Zapp'
     const args = [
       `--input-ipc-server=${ipcPath}`,
       '--idle=yes', // stay alive between files / after end-file

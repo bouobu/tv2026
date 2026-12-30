@@ -35,7 +35,7 @@
     var title = line('h1', 'Zapp ne démarre pas')
     title.style.fontSize = '24px'
     title.style.lineHeight = '1.25'
-    line('p', 'Vérifie le Wi-Fi et que TV2026 est ouvert sur le PC, puis réessaie.')
+    line('p', 'Vérifie le Wi-Fi et que Zapp est ouvert sur le PC, puis réessaie.')
     line(
       'p',
       'Si ça continue, mets ton téléphone à jour : il faut au moins iOS 15 sur iPhone, ou Chrome 100 sur Android.'

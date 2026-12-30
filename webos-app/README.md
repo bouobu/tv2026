@@ -1,4 +1,4 @@
-# TV2026 sur TV LG (webOS)
+# Zapp sur TV LG (webOS)
 
 Ce dossier contient le portage LG webOS de l'application TV. **L'interface n'est pas dupliquée** : `build-ipk.mjs` assemble l'application à partir de `tizen-app/` (HTML, CSS, `app.js`, `api.js`, `xtream.js`, `loader.js`) et remplace uniquement le lecteur Samsung (`js/avplay.js`) par `js/player-webos.js` (élément HTML5 `<video>`, même interface `window.TV2026Player`).
 
@@ -9,7 +9,7 @@ Ce dossier contient le portage LG webOS de l'application TV. **L'interface n'est
 | `build-ipk.mjs` | Génère `webos-app/dist/app/` (dossier prêt à empaqueter), et le `.ipk` avec `--package`. |
 | `webos-assembly.mjs` | Règles de dérivation LG (HTML, loader), partagées avec le paquet de mise à jour servi par le PC. |
 
-Prérequis : TV LG **webOS 5 ou plus récent** (modèles 2020+ ; l'app utilise `async/await`), sur le même réseau que le PC TV2026.
+Prérequis : TV LG **webOS 5 ou plus récent** (modèles 2020+ ; l'app utilise `async/await`), sur le même réseau que le PC où tourne Zapp.
 
 ## 1. Activer le mode développeur sur la TV
 
@@ -20,7 +20,7 @@ Prérequis : TV LG **webOS 5 ou plus récent** (modèles 2020+ ; l'app utilise `
 
 ## 2. Installer le CLI webOS sur le PC
 
-Une seule fois (Node.js déjà présent pour TV2026) :
+Une seule fois (Node.js déjà présent pour Zapp) :
 
 ```bash
 npm install -g @webos-tools/cli
@@ -53,14 +53,14 @@ ares-launch --device lgtv com.tv2026.app
 
 (`node webos-app/build-ipk.mjs --package` enchaîne la construction et `ares-package`.)
 
-Au premier lancement, saisissez l'IP du PC, le port `8765` et le code PIN (TV2026 → Réglages → Application → Télécommande sur téléphone), comme sur Samsung.
+Au premier lancement, saisissez l'IP du PC, le port `8765` et le code PIN (Zapp → Réglages → Application → Télécommande sur téléphone), comme sur Samsung.
 
 ## Utilisation et différences avec Samsung
 
 - **Télécommande** : flèches, OK, Retour (code 461), touches médias et touches couleur (rouge = audio, vert = sous-titres).
 - **Magic Remote** : le pointeur déplace le focus en survolant un élément ; un clic valide.
 - **Quitter** : Retour depuis l'écran principal (`webOS.platformBack()` si disponible, sinon `window.close()`).
-- **Mises à jour** : une fois l'app installée (étape 4, une seule fois), l'interface se met à jour automatiquement depuis le PC, comme sur Samsung : à chaque lancement, la TV récupère auprès du PC appairé la dernière version (signée, avec le lecteur LG) et l'applique. Il suffit de mettre à jour TV2026 sur le PC. Réinstaller le `.ipk` n'est nécessaire que si `appinfo.json` ou `js/loader.js` changent.
+- **Mises à jour** : une fois l'app installée (étape 4, une seule fois), l'interface se met à jour automatiquement depuis le PC, comme sur Samsung : à chaque lancement, la TV récupère auprès du PC appairé la dernière version (signée, avec le lecteur LG) et l'applique. Il suffit de mettre à jour Zapp sur le PC. Réinstaller le `.ipk` n'est nécessaire que si `appinfo.json` ou `js/loader.js` changent.
 
 ## Dépannage
 

@@ -12,7 +12,7 @@ Une réponse vous sera apportée dès que possible.
 
 ## Périmètre
 
-TV2026 est un client de bureau, accompagné de clients TV Samsung et Android.
+Zapp est un client de bureau, accompagné de clients TV Samsung et Android.
 Points d'attention particuliers :
 
 - **Identifiants Xtream et clé TMDB** : chiffrés via `safeStorage` (clé de l'OS),

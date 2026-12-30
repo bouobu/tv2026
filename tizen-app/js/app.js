@@ -436,7 +436,7 @@
         stopPcAutoReconnectLoop();
         window.TV2026Api.setMode('pc');
         refreshModeUi();
-        toast('Reconnecté au serveur TV2026 sur le PC !');
+        toast('Reconnecté à Zapp sur le PC !');
         void loadSection(S.section, true, focusAfter);
         startRemotePollLoop();
         void syncWithPc();
@@ -444,7 +444,7 @@
         showPairScreen('Session PC expirée — saisissez le nouveau code PIN.', 'pc');
       } else {
         refreshModeUi();
-        toast('Le PC est toujours éteint ou TV2026 n’est pas lancé.');
+        toast('Le PC est toujours éteint ou Zapp n’est pas lancé.');
       }
       return;
     }
@@ -466,7 +466,7 @@
     var port = el('pairPort').value.trim() || '8765';
     var pin = el('pairPin').value.trim();
     if (!host) { el('pairErr').textContent = 'Saisissez l’adresse IP du PC (ex. 192.168.1.50).'; return; }
-    if (!/^\d{6}$/.test(pin)) { el('pairErr').textContent = 'Saisissez le code PIN à 6 chiffres affiché dans TV2026.'; return; }
+    if (!/^\d{6}$/.test(pin)) { el('pairErr').textContent = 'Saisissez le code PIN à 6 chiffres affiché dans Zapp, sur le PC.'; return; }
     el('pairSubmit').disabled = true;
     el('pairErr').textContent = 'Connexion au PC…';
     try {
@@ -1134,7 +1134,7 @@
 
     box.innerHTML = '<div class="settings-grid">' +
       card('remote', 'Remote',
-        'La TV passe par TV2026 sur ton PC : bibliothèque, téléchargements, son DTS et télécommande sur téléphone.',
+        'La TV passe par Zapp sur ton PC : bibliothèque, téléchargements, son DTS et télécommande sur téléphone.',
         pcHost ? 'PC relié : ' + pcHost : 'Aucun PC relié', !isDirect && Boolean(pcHost), remoteBtns) +
       card('tv', 'TV',
         'La TV se connecte directement à ton fournisseur IPTV : Films, Séries et Direct, même PC éteint.',
@@ -1157,7 +1157,7 @@
   function renderGuideView() {
     var box = el('contentScroll');
     if (window.TV2026Api.isDirectMode()) {
-      box.innerHTML = '<div class="empty-msg">La recherche dans le <strong>Guide TV</strong> nécessite le PC TV2026 allumé.<br/>Allumez votre PC puis choisissez <strong>Passer sur Remote</strong> dans le menu à gauche.</div>';
+      box.innerHTML = '<div class="empty-msg">La recherche dans le <strong>Guide TV</strong> nécessite Zapp ouvert sur le PC.<br/>Allumez votre PC puis choisissez <strong>Passer sur Remote</strong> dans le menu à gauche.</div>';
       return;
     }
     el('headerFilters').innerHTML = '<button type="button" class="filter-btn focusable" id="guideRefreshBtn">Actualiser le guide</button>';
@@ -2189,7 +2189,7 @@
             refreshModeUi();
             startRemotePollLoop();
             void syncWithPc();
-            toast('PC TV2026 détecté — connecté au PC');
+            toast('Zapp détecté sur le PC — connecté au PC');
             if (S.section === 'library' || S.section === 'guide') {
               void loadSection(S.section, true);
             }

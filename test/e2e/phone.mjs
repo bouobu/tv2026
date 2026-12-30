@@ -3274,7 +3274,7 @@ const openMenu = async (page, row) => {
 }
 const openRefresh = (page) => openMenu(page, /^Mettre à jour le catalogue/)
 const openFeedback = (page) => openMenu(page, /^Signaler un problème/)
-const openPower = (page) => openMenu(page, /^(Éteindre ou mettre|Quitter TV2026)/)
+const openPower = (page) => openMenu(page, /^(Éteindre ou mettre|Quitter Zapp)/)
 const closeSheet = async (page) => {
   await sheet(page).getByRole('button', { name: 'Fermer', exact: true }).click()
   await vanishes(sheet(page))
@@ -3572,7 +3572,7 @@ scenario(
     check('la confirmation expire', !(await inSheet(page, /^Touche encore/).count()))
     check(
       'quitter dit ce qu’il coupe',
-      await appears(inSheet(page, /^Quitter TV2026.*La TV et ce téléphone perdront l’accès/))
+      await appears(inSheet(page, /^Quitter Zapp.*La TV et ce téléphone perdront l’accès/))
     )
     await inSheet(page, /^Mettre en veille/).click()
     const hide = (hidden) =>
@@ -3619,8 +3619,8 @@ scenario(
 scenario('menu, PC sans veille', { fixture: { canPowerOff: false } }, async ({ page }) => {
   await page.getByRole('heading', { name: 'En direct' }).waitFor()
   await openMenu(page)
-  check('la ligne ne parle que de quitter', await appears(inSheet(page, /^Quitter TV2026/)))
-  await inSheet(page, /^Quitter TV2026/).click()
+  check('la ligne ne parle que de quitter', await appears(inSheet(page, /^Quitter Zapp/)))
+  await inSheet(page, /^Quitter Zapp/).click()
   check('veille et extinction absentes', !(await inSheet(page, /veille|Éteindre/i).count()))
   check('… et c’est dit', await appears(sheet(page).getByText(/sous Windows/)))
   await expectSoundLayout(page, 'menu-sans-veille')

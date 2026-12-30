@@ -17,7 +17,7 @@ export function renderUnpairedHtml(message?: string, cspNonce?: string): string 
   const nonceAttr = cspNonce ? ` nonce="${escapeHtml(cspNonce)}"` : ''
   const msg = escapeHtml(
     message ??
-      'Scanne le QR code dans TV2026 (Réglages → Application) ou saisis le code à 6 chiffres affiché sur le PC.'
+      'Scanne le QR code dans Zapp (Réglages → Application) ou saisis le code à 6 chiffres affiché sur le PC.'
   )
   return `<!DOCTYPE html>
 <html lang="fr">
@@ -94,7 +94,7 @@ export function renderUnpairedHtml(message?: string, cspNonce?: string): string 
   </div>
   <div class="card">
     <h1>Relie ce téléphone</h1>
-    <p class="lede">Il n’est pas, ou n’est plus, appairé à TV2026.</p>
+    <p class="lede">Il n’est pas, ou n’est plus, appairé à Zapp.</p>
     <p>${msg}</p>
     <form id="pinForm" autocomplete="off" novalidate>
       <label for="pinInput">Code à 6 chiffres</label>
@@ -125,7 +125,7 @@ export function renderUnpairedHtml(message?: string, cspNonce?: string): string 
     show(text, badCode);
   }
   function unreachable() {
-    fail('PC injoignable. Vérifie le Wi-Fi et que TV2026 est ouvert, puis réessaie.');
+    fail('PC injoignable. Vérifie le Wi-Fi et que Zapp est ouvert, puis réessaie.');
   }
 
   input.oninput = function () {
@@ -138,7 +138,7 @@ export function renderUnpairedHtml(message?: string, cspNonce?: string): string 
     if (sending) return;
     var pin = input.value;
     if (pin.length !== 6) {
-      show('Saisis les 6 chiffres affichés dans TV2026.', true);
+      show('Saisis les 6 chiffres affichés dans Zapp.', true);
       input.focus();
       return;
     }

@@ -119,7 +119,7 @@ export function wireRemoteServer(emit: EventEmitterFn): void {
       if (!settings.downloadDir) {
         return {
           ok: false,
-          message: 'Aucun dossier de téléchargement configuré dans TV2026 (Réglages → Téléchargements).'
+          message: 'Aucun dossier de téléchargement configuré dans Zapp (Réglages → Téléchargements).'
         }
       }
       const sid = sourceId || connectionsStore.getMasterConnectionId()

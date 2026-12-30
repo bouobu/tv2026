@@ -104,5 +104,5 @@ echo "==> 4/4 Installation sur la TV Samsung ($DEVICE_ID)"
 tizen install -n "TV2026-signed.wgt" -t "$DEVICE_ID" -- "$DIST_DIR"
 
 echo ""
-echo "Installation terminée ! Ouvrez TV2026 dans le menu Apps de votre TV Samsung."
-echo "Lors du premier lancement, saisissez l'IP de votre PC et le code PIN à 6 chiffres affiché dans TV2026."
+echo "Installation terminée ! Ouvrez Zapp dans le menu Apps de votre TV Samsung."
+echo "Lors du premier lancement, saisissez l'IP de votre PC et le code PIN à 6 chiffres affiché dans Zapp, sur le PC."

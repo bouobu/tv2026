@@ -129,7 +129,7 @@ export function ExtraLibraryDirsCard({
         Ajoutez des dossiers locaux ou des partages réseau de votre serveur (ex.{' '}
         <code className="text-gray-400">\\192.168.1.6\video</code>) pour lire vos films sur le PC,
         l’iPhone et la TV Samsung sans connexion IPTV. Ces dossiers sont strictement en{' '}
-        <strong>lecture seule</strong> : TV2026 n’y écrit ni n’y supprime aucun fichier.
+        <strong>lecture seule</strong> : Zapp n’y écrit ni n’y supprime aucun fichier.
       </p>
 
       {dirs.length > 0 && (

@@ -101,7 +101,7 @@ export function buildFeedbackMarkdown(opts: {
     '',
     '### Contexte technique',
     `- **Source** : ${srcLabel} (\`${opts.source}\`)`,
-    `- **Version TV2026** : \`${opts.appVersion}\``,
+    `- **Version Zapp** : \`${opts.appVersion}\``,
     `- **Plateforme** : \`${opts.platform}\`${opts.osVersion ? ` (${opts.osVersion})` : ''}`
   ]
   if (opts.playbackContext) {

@@ -1,4 +1,4 @@
-/** Quitter TV2026, mettre le PC en veille ou l'éteindre : toujours en deux appuis. */
+/** Quitter Zapp, mettre le PC en veille ou l'éteindre : toujours en deux appuis. */
 import { useEffect, useState, type ReactElement } from 'react'
 import { cn } from '@renderer/components/ui/cn'
 import { IconPower } from '@renderer/components/ui/icons'
@@ -11,8 +11,8 @@ const LOSES = 'La TV et ce téléphone perdront l’accès jusqu’'
 const ACTIONS: { action: PowerAction; title: string; confirm: string; detail: string }[] = [
   {
     action: 'quit',
-    title: 'Quitter TV2026',
-    confirm: 'Touche encore pour quitter TV2026',
+    title: 'Quitter Zapp sur le PC',
+    confirm: 'Touche encore pour quitter Zapp',
     detail: `${LOSES}à sa réouverture sur le PC.`
   },
   {
@@ -63,7 +63,7 @@ export function PowerSheet(): ReactElement {
   }
 
   return (
-    <Sheet name="power" title={canPowerOff ? 'Alimentation du PC' : 'Quitter TV2026'}>
+    <Sheet name="power" title={canPowerOff ? 'Alimentation du PC' : 'Quitter Zapp'}>
       <div aria-live="polite">
         {ACTIONS.filter(({ action }) => canPowerOff || action === 'quit').map(
           ({ action, title, confirm, detail }) => {

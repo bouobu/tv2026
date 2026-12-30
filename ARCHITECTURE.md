@@ -1,4 +1,4 @@
-# ARCHITECTURE — TV2026
+# ARCHITECTURE — Zapp
 
 Fondations posées par **electron-architect** (Étape 0). Ce document décrit la
 structure, les contrats partagés (IPC, schéma SQLite, ConnectionLock) et la
@@ -347,7 +347,7 @@ process mpv à la fois.
   (`--osc=yes`) et ses raccourcis (`--input-default-bindings=yes` : `f` plein
   écran, `j`/`J` sous-titres, `#` piste audio, clic droit). Args principaux :
   `--force-window=yes --keep-open=yes --idle=yes --autofit=70% --keepaspect=yes
-  --hwdec=auto-safe --title=TV2026 — <titre> --sub-auto=fuzzy --network-timeout=30`.
+  --hwdec=auto-safe --title=Zapp — <titre> --sub-auto=fuzzy --network-timeout=30`.
   La zone `#mpv-surface` du renderer n'est plus un cadre vidéo : elle affiche
   « Lecture en cours dans la fenêtre vidéo » + un rappel des raccourcis. Le rendu
   vidéo réel se valide **sur Windows** (pas de GUI/mpv en WSL2).

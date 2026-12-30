@@ -1342,7 +1342,7 @@ export const handlers: IpcHandlers = {
     if (targetItem && isReadOnlyLibraryPath(targetItem.filePath, downloadDir, extraLibraryDirs)) {
       return err(
         'INVALID_INPUT',
-        'Ce fichier provient d’un dossier en lecture seule (serveur) et ne peut pas être supprimé depuis TV2026.'
+        'Ce fichier provient d’un dossier en lecture seule (serveur) et ne peut pas être supprimé depuis Zapp.'
       )
     }
     const busy = libraryBusyKeys()

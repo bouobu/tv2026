@@ -3,6 +3,7 @@ import { useTvMode } from '../lib/tvMode'
 import { PowerMenu } from '../features/power/PowerMenu'
 import { FocusZone, useFocusItem } from '../lib/remote/focus'
 import { SourceSwitcher } from './SourceSwitcher'
+import logo from '../../../../docs/brand/zapp-logo.svg'
 import {
   cn,
   Spinner,
@@ -235,10 +236,8 @@ function HomeButton({ onClick, wide }: { onClick: () => void; wide: boolean }): 
       aria-label="Accueil"
       className={cn('mb-4 flex items-center gap-2.5 rounded-xl', wide ? 'px-2' : '')}
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-accent text-sm font-extrabold leading-none text-accent-fg">
-        TV
-      </span>
-      {wide && <span className="font-display text-xl font-extrabold tracking-tight">TV2026</span>}
+      <img src={logo} alt="" width={36} height={36} className="flex-none" />
+      {wide && <span className="font-display text-xl font-extrabold tracking-tight">Zapp</span>}
     </button>
   )
 }

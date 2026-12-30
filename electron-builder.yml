@@ -15,6 +15,8 @@
 #    process.resourcesPath/bin/mpv.exe.
 
 appId: io.github.charles331.tv2026
+# Identifiants : ils fixent le dossier des données, l'exécutable et les fichiers de
+# release. Le nom affiché, « Zapp », est donné plus bas.
 productName: TV2026
 copyright: Copyright © 2026 charles331
 
@@ -76,7 +78,10 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: TV2026
+  # Le nom que l'utilisateur voit. Une mise à jour renomme le raccourci « TV2026 »
+  # déjà installé (electron-builder garde l'ancien nom dans le registre).
+  shortcutName: Zapp
+  uninstallDisplayName: Zapp ${version}
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
 
@@ -90,6 +95,10 @@ portable:
 linux:
   icon: build/icon.png
   category: AudioVideo
+  # Nom dans le menu des applications ; `productName` ne change pas.
+  desktop:
+    entry:
+      Name: Zapp
   extraResources:
     - from: tizen-app
       to: tizen-app

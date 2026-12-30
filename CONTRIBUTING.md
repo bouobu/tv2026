@@ -1,4 +1,4 @@
-# Contribuer à TV2026
+# Contribuer à Zapp
 
 Merci de votre intérêt ! Quelques règles permettent de garder le projet sain et
 les releases automatiques fonctionnelles.
@@ -62,6 +62,6 @@ PR). Sans cette section, le titre de la PR sert de puce. Il n'y a plus rien à
 
 ## Périmètre & contenu
 
-TV2026 est un **client générique** : il n'héberge ni ne fournit aucun contenu.
+Zapp est un **client générique** : il n'héberge ni ne fournit aucun contenu.
 Les contributions ne doivent inclure **aucun identifiant**, **aucune URL de
 fournisseur réel**, ni aucun contenu sous droits.

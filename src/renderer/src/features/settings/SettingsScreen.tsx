@@ -1421,7 +1421,7 @@ export function SettingsScreen({
                   onChange={(e) => void handleToggleLoginItem(e.target.checked)}
                 />
                 <span className="text-sm text-gray-300">
-                  Lancer TV2026 automatiquement au démarrage de Windows.
+                  Lancer Zapp automatiquement au démarrage de Windows.
                 </span>
               </label>
               {loginItem && (
@@ -1576,7 +1576,7 @@ export function SettingsScreen({
           Mentions légales &amp; Confidentialité
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-gray-400">
-          <strong>TV2026</strong> est un lecteur multimédia générique (Xtream Codes &amp; M3U) :
+          <strong>Zapp</strong> est un lecteur multimédia générique (Xtream Codes &amp; M3U) :
           l’application ne fournit, n’héberge ni ne recommande aucun flux, chaîne ou contenu. Chaque
           utilisateur est responsable des sources qu’il configure.
         </p>

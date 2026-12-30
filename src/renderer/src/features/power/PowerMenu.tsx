@@ -12,7 +12,7 @@ import { FocusZone, useBackHandler, useReturnFocus } from '../../lib/remote/focu
 type PowerAction = 'quit' | 'sleep' | 'shutdown'
 
 const LABEL: Record<PowerAction, string> = {
-  quit: 'Quitter TV2026',
+  quit: 'Quitter Zapp',
   sleep: 'Mettre le PC en veille',
   shutdown: 'Éteindre le PC'
 }

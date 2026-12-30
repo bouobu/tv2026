@@ -723,10 +723,10 @@ try {
   const menuLabel = await tvLabel()
   await tvKey('Enter')
   const confirmLabel = await tvLabel()
-  check('Mode TV : Éteindre → Quitter demande confirmation, Annuler sélectionné', menuLabel === 'Quitter TV2026' && confirmLabel === 'Annuler', `${menuLabel} → ${confirmLabel}`)
+  check('Mode TV : Éteindre → Quitter demande confirmation, Annuler sélectionné', menuLabel === 'Quitter Zapp' && confirmLabel === 'Annuler', `${menuLabel} → ${confirmLabel}`)
   await tvKey('Escape')
   await tvKey('Escape')
-  check('Mode TV : Retour referme le menu Éteindre', (await tv.getByText('Quitter TV2026').count()) === 0 && (await tvLabel()) === 'Éteindre')
+  check('Mode TV : Retour referme le menu Éteindre', (await tv.getByText('Quitter Zapp').count()) === 0 && (await tvLabel()) === 'Éteindre')
 } catch (e) {
   check(
     'scénario terminé sans exception',

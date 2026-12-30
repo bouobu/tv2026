@@ -1,6 +1,6 @@
 # Composants tiers / Third-party notices
 
-TV2026 est distribué sous licence **MIT** (voir [`LICENSE`](LICENSE)). Les
+Zapp est distribué sous licence **MIT** (voir [`LICENSE`](LICENSE)). Les
 **Releases** (installeur Windows) embarquent toutefois des composants tiers sous
 leurs propres licences, listés ci-dessous.
 
@@ -9,8 +9,8 @@ leurs propres licences, listés ci-dessous.
 ## mpv (lecteur vidéo) — GPLv2+/LGPL
 
 L'installeur embarque le lecteur **mpv** (`mpv.exe` et ses DLLs) pour la lecture
-vidéo. **mpv n'est PAS couvert par la licence MIT de TV2026** : il est distribué
-**tel quel, comme exécutable séparé** (TV2026 ne fait que l'invoquer au runtime,
+vidéo. **mpv n'est PAS couvert par la licence MIT de Zapp** : il est distribué
+**tel quel, comme exécutable séparé** (Zapp ne fait que l'invoquer au runtime,
 sans liaison statique), sous licence **GNU GPLv2-or-later** (avec des parties en
 **LGPL**).
 
@@ -25,7 +25,7 @@ sans liaison statique), sous licence **GNU GPLv2-or-later** (avec des parties en
 Conformément à la GPL/LGPL, le code source de mpv correspondant au binaire
 distribué est disponible aux liens ci-dessus.
 
-> Si vous compilez TV2026 vous-même sans déposer de binaire mpv, l'application
+> Si vous compilez Zapp vous-même sans déposer de binaire mpv, l'application
 > n'embarque alors aucun composant GPL (elle utilisera un `mpv` présent sur le
 > PATH système, le cas échéant).
 
@@ -36,7 +36,7 @@ distribué est disponible aux liens ci-dessus.
 L’installeur Windows embarque **FFmpeg** (`ffmpeg.exe` et `ffprobe.exe`) pour
 l’analyse des pistes audio (détection DTS/TrueHD sur TV Samsung) et le remuxage
 HLS à la volée (lecture sur Safari iPhone et conversion audio TV). **FFmpeg n’est
-PAS couvert par la licence MIT de TV2026** : il est distribué **tel quel, comme
+PAS couvert par la licence MIT de Zapp** : il est distribué **tel quel, comme
 exécutable séparé** invoqué en sous-processus au runtime (aucune liaison
 statique ou dynamique), sous licence **GNU GPLv3**.
 
@@ -59,7 +59,7 @@ est disponible aux liens ci-dessus.
 
 La fonctionnalité de note communautaire utilise l'API de **The Movie Database
 (TMDB)**, avec **la clé API de l'utilisateur** (saisie dans les Réglages, stockée
-chiffrée localement). TV2026 n'inclut aucune donnée TMDB ; elle est récupérée à
+chiffrée localement). Zapp n'inclut aucune donnée TMDB ; elle est récupérée à
 la demande.
 
 > **This product uses the TMDB API but is not endorsed or certified by TMDB.**
@@ -104,7 +104,7 @@ L’APK Android embarque :
 | kotlinx.coroutines, kotlinx.serialization | Apache 2.0 | asynchrone, JSON |
 | Coil | Apache 2.0 | images |
 
-**libVLC n’est PAS couvert par la licence MIT de TV2026** : il est utilisé tel
+**libVLC n’est PAS couvert par la licence MIT de Zapp** : il est utilisé tel
 quel, en bibliothèque dynamique (`.so`) chargée au runtime, sous **LGPL 2.1 ou
 ultérieure**. Code source : <https://code.videolan.org/videolan/vlc-android>.
 La liste exacte des versions est dans `android/gradle/libs.versions.toml`.
@@ -113,6 +113,6 @@ La liste exacte des versions est dans `android/gradle/libs.versions.toml`.
 
 ## Marques
 
-TV2026 n'est lié, parrainé ni approuvé par aucun fournisseur IPTV, ni par les
+Zapp n'est lié, parrainé ni approuvé par aucun fournisseur IPTV, ni par les
 projets Xtream Codes, mpv, VLC, Electron, Android ou TMDB. Toutes les marques appartiennent à
 leurs détenteurs respectifs.

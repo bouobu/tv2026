@@ -149,7 +149,7 @@ export default {
       '',
       '### Contexte technique',
       `- **Source** : ${sourceLabel} (\`${sourceKey}\`)`,
-      `- **Version TV2026** : \`${appVersion}\``,
+      `- **Version Zapp** : \`${appVersion}\``,
       `- **Plateforme PC** : \`${platform}\`${osRelease ? ` (${osRelease})` : ''}`
     ]
     if (playbackContext) {
@@ -158,7 +158,7 @@ export default {
     if (logs) {
       sections.push('', '<details>', '<summary>Extrait du journal (nettoyé, opt-in)</summary>', '', '```text', logs, '```', '</details>')
     }
-    sections.push('', '_Envoyé volontairement depuis TV2026 via le relai feedback._')
+    sections.push('', '_Envoyé volontairement depuis Zapp via le relai feedback._')
 
     const labels = ['feedback']
     if (cat.label !== 'feedback') labels.push(cat.label)

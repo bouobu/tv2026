@@ -91,7 +91,7 @@ function syncTray(): void {
         height: 32
       })
       tray = new Tray(icon)
-      tray.setToolTip('TV2026')
+      tray.setToolTip('Zapp')
       tray.on('click', () => showMainWindow())
       tray.on('double-click', () => showMainWindow())
     } catch (e) {
@@ -104,14 +104,14 @@ function syncTray(): void {
       ? `Télécommande active : ${status.baseUrl}`
       : 'Télécommande téléphone désactivée'
   tray.setToolTip(
-    status.running && status.baseUrl ? `TV2026 — ${status.baseUrl}` : 'TV2026'
+    status.running && status.baseUrl ? `Zapp — ${status.baseUrl}` : 'Zapp'
   )
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Ouvrir TV2026', click: () => showMainWindow() },
+      { label: 'Ouvrir Zapp', click: () => showMainWindow() },
       { label: remoteLabel, enabled: false },
       { type: 'separator' },
-      { label: 'Quitter TV2026', click: () => requestAppQuit() }
+      { label: 'Quitter Zapp', click: () => requestAppQuit() }
     ])
   )
 }
@@ -157,7 +157,7 @@ function createWindow(forceShow = false): void {
     show: false,
     backgroundColor: '#0f1115',
     autoHideMenuBar: true,
-    title: 'TV2026',
+    title: 'Zapp',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // --- security hardening ---
@@ -272,7 +272,7 @@ if (!gotLock) {
 
     electronApp.setAppUserModelId('io.github.charles331.tv2026')
 
-    appLog.info('app', `TV2026 ${app.getVersion()} démarré (Electron ${process.versions.electron})`)
+    appLog.info('app', `Zapp ${app.getVersion()} démarré (Electron ${process.versions.electron})`)
 
     // Crash traps: journal them so the Réglages viewer explains "why it died".
     // uncaughtException is logged then continues (desktop-app pragmatism: a
