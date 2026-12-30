@@ -350,6 +350,54 @@ describe('household favourite channels', () => {
     expect(await engine.scan()).toBe(false)
   })
 
+  it('moves every favourite at once when two accounts are typed again in the other order, whichever row comes first', async () => {
+    for (const first of ['default', 'conn-a']) {
+      const { rows, accounts, records, engine } = device()
+      accounts.list = [
+        ['default', ACC],
+        ['conn-a', ACC2]
+      ]
+      // Both providers have a channel 5 starred; the table lists one or the other first.
+      if (first === 'default') rows.star(5, 1000)
+      rows.star(5, 2000, 'conn-a')
+      if (first !== 'default') rows.star(5, 1000)
+      await engine.scan()
+      const before = records.all(SyncTypes.LIVE_FAVORITE).map((r) => [r.key, r.value])
+      expect(before).toHaveLength(2)
+      // The file is lost; the second account is typed first and becomes the main connection.
+      accounts.list = [
+        ['default', ACC2],
+        ['c-new', ACC]
+      ]
+      // One look: the favourite that waits for the main connection's place gets it then.
+      expect(await engine.scan(), `${first} first: nothing to tell`).toBe(false)
+      const after = records.all(SyncTypes.LIVE_FAVORITE)
+      expect(
+        after.filter((r) => r.value === null),
+        `${first} first`
+      ).toEqual([])
+      expect(after.map((r) => [r.key, r.value])).toEqual(before)
+      expect(rows.find('default', 5)).toMatchObject({ identity: ACC2, addedAt: 2000 })
+      expect(rows.find('c-new', 5)).toMatchObject({ identity: ACC, addedAt: 1000 })
+      expect(rows.find('conn-a', 5)).toBeUndefined()
+    }
+  })
+
+  it('stops looking when a favourite cannot go home: the place is another provider’s for good', async () => {
+    const THIRD = 'ffffffffffffffffffffffff'
+    const { rows, accounts, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['c-new', ACC2]
+    ]
+    // Starred on an account now under 'c-new', where a third provider's channel 5 was left.
+    rows.star(5, 1000, 'c-old', ACC2)
+    rows.star(5, 2000, 'c-new', THIRD)
+    await engine.scan()
+    expect(rows.find('c-old', 5)).toMatchObject({ identity: ACC2 })
+    expect(rows.find('c-new', 5)).toMatchObject({ identity: THIRD })
+  })
+
   it('does not mix a favourite with another provider’s channel left at the place it would take, nor move those of an account set up twice', async () => {
     const THIRD = 'ffffffffffffffffffffffff'
     const { rows, accounts, engine } = device()

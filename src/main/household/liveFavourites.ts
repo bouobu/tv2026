@@ -157,18 +157,31 @@ export class LiveFavSource implements SyncSource {
    * favourites follow their account, or the household would read them as removed.
    */
   private atHome(shared: ReturnType<LiveFavSource['shared']>): LiveFavRow[] {
-    const rows = this.store.all()
-    let moved = false
-    for (const r of rows) {
-      const home = r.identity === null ? undefined : shared.ofIdentity.get(r.identity)
-      if (home === undefined || home === r.sourceId) continue
-      // Its own connection still has that account (the same one set up twice): it stays.
-      const here = shared.ofConnection.get(r.sourceId) ?? shared.twins.get(r.sourceId)
-      if (here === r.identity) continue
-      this.store.rehome(r.sourceId, r.itemId, home)
-      moved = true
+    const away = (rows: LiveFavRow[]): [LiveFavRow, string][] => {
+      const out: [LiveFavRow, string][] = []
+      for (const r of rows) {
+        const home = r.identity === null ? undefined : shared.ofIdentity.get(r.identity)
+        if (home === undefined || home === r.sourceId) continue
+        // Its own connection still has that account (the same one set up twice): it stays.
+        const here = shared.ofConnection.get(r.sourceId) ?? shared.twins.get(r.sourceId)
+        if (here === r.identity) continue
+        out.push([r, home])
+      }
+      return out
     }
-    return moved ? this.store.all() : rows
+    let rows = this.store.all()
+    let left = away(rows)
+    // A favourite may find its place still held by one that is itself about to move (two
+    // accounts typed again in the other order): the pass is done again while it moves
+    // some, or that favourite would be left out of this look and told as removed.
+    while (left.length > 0) {
+      for (const [r, home] of left) this.store.rehome(r.sourceId, r.itemId, home)
+      rows = this.store.all()
+      const still = away(rows)
+      if (still.length >= left.length) break
+      left = still
+    }
+    return rows
   }
 
   snapshot(): Map<string, LocalValue> {
