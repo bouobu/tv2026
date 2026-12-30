@@ -354,10 +354,13 @@ describe('one card per title', () => {
       await versionsRepo.importThenGroup(getDb, write)
       expect(answered).toBe(6)
       let over = false
-      const endless = (): void => requests(1, 80, () => over || endless())
+      let left = 125
+      // Ten seconds of them: without the limit of three, they would all be waited for.
+      const endless = (): void => requests(1, 80, () => over || --left === 0 || endless())
       endless()
       await versionsRepo.importThenGroup(getDb, write)
       over = true
+      expect(left).toBeGreaterThan(0)
     })
 
     it('groups at the end of a part when a window reloaded meanwhile asked for it', async () => {
