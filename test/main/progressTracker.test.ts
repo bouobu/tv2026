@@ -49,6 +49,71 @@ describe('the player’s reports', () => {
     expect(versions).toHaveLength(2)
   })
 
+  describe('says a title was watched, for « Ma liste »', () => {
+    let watched: string[] = []
+    let s: ReturnType<typeof createProgressSink>
+    beforeEach(() => {
+      vi.useFakeTimers({ now: 5000 })
+      watched = []
+      s = createProgressSink(
+        () => undefined,
+        null,
+        (kind, sourceId, itemId, began) => {
+          watched.push(`${kind}/${sourceId}/${itemId}/${began}`)
+          throw new Error('the table cannot be written')
+        }
+      )
+      return () => void vi.useRealTimers()
+    })
+
+    it('thirty seconds in, not when it is asked for, nor when it never starts', () => {
+      const req = film({ sourceId: 'b' })
+      s.started(req)
+      s.position(req, 0, null, closing)
+      s.started(req)
+      s.position(req, 29, 5400, playing)
+      expect(watched).toEqual([])
+      vi.setSystemTime(35_000)
+      s.position(req, 30, 5400, playing)
+      expect(watched, 'dated by the start').toEqual(['movie/b/7/5000'])
+      s.position(req, 90, 5400, playing)
+      expect(saved, 'the place is saved whatever happens to the list').toHaveLength(1)
+    })
+
+    it('not when a film resumed is closed where it opened, but once it moves', () => {
+      const req = film({ sourceId: 'b', startSecs: 1200 })
+      s.started(req)
+      s.position(req, 1196, 5400, playing)
+      s.position(req, 1196, 5400, closing)
+      expect(watched).toEqual([])
+      s.started(req)
+      s.position(req, 1196, 5400, playing)
+      s.position(req, 1210, 5400, playing)
+      expect(watched).toHaveLength(1)
+    })
+
+    it('names the series of an episode, and a short one played to its end', () => {
+      const req = film({ sourceId: 'b', mediaKind: 'series', streamId: 70, seriesId: 3 })
+      s.started(req)
+      s.position(req, 20, 20, { ended: true, final: true })
+      expect(watched).toEqual(['series/b/3/5000'])
+    })
+
+    it('says nothing of a channel, a file of unknown source, an episode without its series', () => {
+      for (const over of [
+        { sourceId: 'b', mediaKind: 'live' as const },
+        { sourceId: 'b', mediaKind: 'archive' as const },
+        {},
+        { sourceId: 'b', mediaKind: 'series' as const }
+      ]) {
+        const req = film(over)
+        if (over.mediaKind !== 'live') s.started(req)
+        s.position(req, 300, 5400, playing)
+      }
+      expect(watched).toEqual([])
+    })
+  })
+
   it('saves nothing when a player left paused is closed: no new viewing', () => {
     const req = film()
     sink.started(req)

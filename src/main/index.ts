@@ -37,7 +37,7 @@ import { attachLibraryPosters, stopLibraryPosters } from './library/libraryPoste
 import { reminderScheduler } from './reminders/ReminderScheduler'
 import { remoteServer } from './remoteServer/RemoteServer'
 import { wireRemoteServer } from './remoteServer/wire'
-import { startHousehold, stopHousehold } from './household/service'
+import { householdTitleWatched, startHousehold, stopHousehold } from './household/service'
 import { DESKTOP_TRAY_ICON_PNG } from './remoteServer/iconPng'
 import { initAutoUpdates } from './updater'
 import { appLog } from './log/logger'
@@ -340,7 +340,7 @@ if (!gotLock) {
       }
     }
     playerController.attach(playerEmit)
-    playerController.attachProgress(createProgressSink(rawEmit))
+    playerController.attachProgress(createProgressSink(rawEmit, undefined, householdTitleWatched))
     playerController.attachRecordingSink(addRecording)
 
     const launchFlags = parseLaunchFlags(process.argv)

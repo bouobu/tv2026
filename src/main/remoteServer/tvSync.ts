@@ -14,6 +14,7 @@ import {
   type FavoriteKind,
   type WatchProgress
 } from '@shared/index'
+import { STARTED_SECS, type TitleWatched } from '../household/startedTitles'
 
 /** Rows sent to the TV: enough for "Reprendre" and the « vu » marks, small enough for its storage. */
 const MAX_PROGRESS_ROWS = 400
@@ -25,6 +26,7 @@ export interface TvSyncStore {
   listProgress: () => WatchProgress[]
   getProgress: (kind: 'movie' | 'series', itemId: number, sourceId?: string) => WatchProgress | null
   saveProgress: (entry: Omit<WatchProgress, 'updatedAt'> & { updatedAt?: number }) => void
+  titleWatched?: TitleWatched
   listFavorites: (kind: FavoriteKind) => FavoriteItem[]
   addFavorite: (req: {
     sourceId?: string
@@ -115,6 +117,7 @@ export function syncTvHistory(
   }
   const sameSource = (sid: string | undefined): boolean => (sid ?? DEFAULT_SOURCE_ID) === sourceId
 
+  const watched: ['movie' | 'series', number, number][] = []
   let progressCount = 0
   for (const p of records(body.progress)) {
     const kind = p.kind === 'movie' || p.kind === 'series' ? p.kind : null
@@ -139,6 +142,9 @@ export function syncTvHistory(
       seriesId: existing?.seriesId ?? (kind === 'series' ? positiveInt(p.seriesId) : null),
       updatedAt: at
     })
+    // Watched on the TV while the PC was off: what was starred since stays.
+    const title = kind === 'movie' ? id : (existing?.seriesId ?? positiveInt(p.seriesId))
+    if (title != null && position >= STARTED_SECS) watched.push([kind, title, at])
     progressCount++
   }
 
@@ -166,6 +172,14 @@ export function syncTvHistory(
       })
     }
     favoriteCount++
+  }
+  // After the stars the TV brings: one put before the title was watched goes too.
+  for (const [kind, title, at] of watched) {
+    try {
+      store.titleWatched?.(kind, sourceId, title, at)
+    } catch {
+      // The list never gets in the way of the history.
+    }
   }
 
   const favoritesOf = (kind: FavoriteKind): TvSyncResult['favorites'][FavoriteKind] =>

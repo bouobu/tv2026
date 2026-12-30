@@ -11,6 +11,7 @@ import type { FavoriteKind } from '@shared/index'
 import type { LiveFavRow, LiveFavStore } from '../household/liveFavourites'
 import type { MyListKind, MyListRow, MyListStore } from '../household/myList'
 import { getDb } from './db'
+import { copiesOf } from './versionsRepo'
 
 interface Row {
   source_id: string
@@ -214,6 +215,33 @@ export function noteMissingFavouriteAccounts(lookup: (sourceId: string) => strin
     if (identity !== null) noted += say.run(identity, source_id).changes
   }
   return noted
+}
+
+/**
+ * A title was watched here: it leaves the favourites, with its other copies on every
+ * connection. Two are kept: one starred after `began`, and one starred on an account its
+ * connection no longer has (`lookup`: the account it has now) — the same number is another
+ * title there. Returns how many left.
+ */
+export function takeWatchedOff(
+  kind: MyListKind,
+  sourceId: string,
+  itemId: number,
+  began: number,
+  lookup: (sourceId: string) => string | null
+): number {
+  const db = getDb()
+  const leave = db.prepare(
+    `DELETE FROM favorites
+     WHERE ${AT} AND added_at <= ? AND (hh_identity IS NULL OR hh_identity = ?)`
+  )
+  return db.transaction(() => {
+    let left = 0
+    for (const c of copiesOf(db, kind === 'movie' ? 'vod_streams' : 'series', sourceId, itemId)) {
+      left += leave.run(c.sourceId, kind, c.id, began, lookup(c.sourceId)).changes
+    }
+    return left
+  })()
 }
 
 /**

@@ -31,6 +31,9 @@ const reads = (source: { snapshot(): unknown }): 'read' | 'nothing concluded' =>
   }
 }
 let written: (() => void) | null = null
+let member = false
+let leaves = 1
+const takenOff: unknown[][] = []
 let account: ((sourceId: string) => string | null) | null = null
 
 vi.mock('electron', () => ({
@@ -44,6 +47,9 @@ vi.mock('electron', () => ({
 vi.mock('@main/household/manager', () => ({
   HouseholdManager: class {
     readonly requestScan = vi.fn()
+    status(): { member: boolean } {
+      return { member }
+    }
     readonly engine = { withheld: (type: string) => silent.has(type) }
     constructor(readonly options: Options) {
       made.push({ options, requestScan: this.requestScan })
@@ -92,6 +98,10 @@ vi.mock('@main/store', async (original) => ({
   householdFavouritesRepo: {
     householdLiveFavourites: { all: () => [] },
     householdMyList: { all: () => [] },
+    takeWatchedOff: (...args: unknown[]) => {
+      takenOff.push(args.slice(0, 4))
+      return leaves
+    },
     noteMissingFavouriteAccounts: (lookup: (sourceId: string) => string | null) => {
       notedChannels.push(lookup('default'))
       throw new Error('the connections cannot be read')
@@ -146,7 +156,7 @@ vi.mock('@main/secrets/householdRemovals', async (original) => ({
   }
 }))
 
-const { startHousehold, stopHousehold, householdProgressChanged } =
+const { householdTitleWatched, startHousehold, stopHousehold, householdProgressChanged } =
   await import('@main/household/service')
 const { sharedSourcesCleared } = await import('@main/household/sharedSources')
 const connections = await import('@main/secrets/connectionsStore')
@@ -261,6 +271,21 @@ describe('the household as the app starts it', () => {
       myList.changed()
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(2)
+
+      // A title watched here leaves « Ma liste », in a household only: told, and shown.
+      const looks = requestScan.mock.calls.length
+      householdTitleWatched('movie', 'default', 7, 5)
+      expect(takenOff).toEqual([])
+      member = true
+      householdTitleWatched('movie', 'default', 7, 5)
+      expect(takenOff).toEqual([['movie', 'default', 7, 5]])
+      expect(requestScan).toHaveBeenCalledTimes(looks + 1)
+      // Not in the list: nothing to tell.
+      leaves = 0
+      householdTitleWatched('movie', 'default', 8, 5)
+      expect(requestScan).toHaveBeenCalledTimes(looks + 1)
+      vi.advanceTimersByTime(1000)
+      expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(3)
 
       stopHousehold()
       expect(starred).toBeNull()

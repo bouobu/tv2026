@@ -129,6 +129,7 @@ import { pickLanUrls } from './network'
 import { renderQrSvg } from './qrSvg'
 import { cleanRating, sanitizeRemoteImage } from './sanitize'
 import { syncTvHistory, toTvProgress } from './tvSync'
+import { STARTED_SECS, StartedTitles, type TitleWatched } from '../household/startedTitles'
 
 const MAX_BODY_BYTES = 32 * 1024
 const SSE_HEARTBEAT_MS = 25_000
@@ -367,6 +368,8 @@ export interface RemoteServerDeps {
     sourceId?: string
   ) => WatchProgress | null
   saveProgress?: (entry: Omit<WatchProgress, 'updatedAt'> & { updatedAt?: number }) => void
+  /** A phone or a TV watched it through this PC (« Ma liste », `household/startedTitles.ts`). */
+  titleWatched?: TitleWatched
 
   // --- Actions ---
   listActiveDownloads?: () => Array<{
@@ -653,6 +656,7 @@ export class RemoteServer {
   private activeProxyEntries = new Set<ActiveProxyEntry>()
 
   /** On-demand ffmpeg HLS session manager (built-in iPhone Safari / Tizen fallback player). */
+  private readonly startedTitles = new StartedTitles()
   private hlsManager: HlsTranscodeManager
   /** Disk-backed read-ahead buffer for remote VOD streaming (Samsung TV). */
   private vodBuffer: VodBufferManager
@@ -3262,6 +3266,18 @@ export class RemoteServer {
       }
       // What was stored, for the copy the TV keeps (a library file has no provider id there).
       let saved: WatchProgress | null = null
+      const listed = (
+        kind: 'movie' | 'series',
+        itemId: number | null | undefined,
+        source: string | undefined
+      ): void => {
+        if (!deps.titleWatched || positionSecs < STARTED_SECS || itemId == null || !source) return
+        try {
+          deps.titleWatched(kind, source, itemId, this.startedTitles.began(kind, source, itemId))
+        } catch {
+          // The list never gets in the way of what is being watched.
+        }
+      }
       if (deps.saveProgress) {
         const sourceId = cleanSourceId(body.sourceId)
         const watched = durationSecs !== null && durationSecs > 60 && positionSecs / durationSecs >= 0.92
@@ -3280,6 +3296,11 @@ export class RemoteServer {
               durationSecs,
               watched
             })
+            listed(
+              entry.kind === 'episode' ? 'series' : 'movie',
+              entry.kind === 'episode' ? entry.seriesId : entry.streamId,
+              entry.sourceId
+            )
             saved = deps.getProgress(
               entry.kind === 'episode' ? 'series' : 'movie',
               entry.streamId,
@@ -3301,6 +3322,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
+            listed('movie', m.streamId, m.sourceId ?? sourceId)
             saved = deps.getProgress('movie', m.streamId, m.sourceId ?? sourceId)
           }
         } else {
@@ -3325,6 +3347,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
+            listed('series', seriesId, series.sourceId ?? sourceId)
             saved = deps.getProgress('series', id, series.sourceId ?? sourceId)
           }
         }

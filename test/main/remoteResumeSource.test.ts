@@ -373,6 +373,61 @@ describe('/api/progress : un fichier de la Bibliothèque', () => {
   )
 })
 
+describe('/api/progress : « Ma liste »', () => {
+  it('dit le titre regardé sur un téléphone ou une TV, avec son fournisseur, passé trente secondes', async () => {
+    const watched: unknown[][] = []
+    const api = await start({
+      getVodStream: ((id: number, sourceId?: string) =>
+        id === 7
+          ? { streamId: 7, name: 'x', streamIcon: null, containerExtension: 'mkv', sourceId }
+          : null) as RemoteServerDeps['getVodStream'],
+      getSeries: ((id: number, sourceId?: string) =>
+        id === 3
+          ? { seriesId: 3, name: 'x', cover: null, sourceId }
+          : null) as RemoteServerDeps['getSeries'],
+      getLibraryItem: ((id: number) => ({
+        id,
+        kind: 'movie',
+        streamId: 7,
+        seriesId: null,
+        sourceId: id === 1 ? 'c' : undefined,
+        title: 'x',
+        image: null,
+        containerExtension: 'mkv'
+      })) as unknown as RemoteServerDeps['getLibraryItem'],
+      getProgress: (() => null) as RemoteServerDeps['getProgress'],
+      saveProgress: () => undefined,
+      titleWatched: (...args) => {
+        watched.push(args)
+        throw new Error('the table cannot be written')
+      }
+    })
+    const say = async (body: object, positionSecs: number): Promise<number> =>
+      (await api.post('/api/progress', { ...body, positionSecs, durationSecs: 6000 })).status
+    const movie = { type: 'movie', id: 7, sourceId: 'b' }
+    expect(await say(movie, 29)).toBe(200)
+    expect(watched).toEqual([])
+    const before = Date.now()
+    expect(await say(movie, 30), 'the list never fails the report').toBe(200)
+    expect(await say(movie, 40)).toBe(200)
+    expect(watched.map((w) => w.slice(0, 3))).toEqual([
+      ['movie', 'b', 7],
+      ['movie', 'b', 7]
+    ])
+    expect(watched[0]![3]).toBeGreaterThanOrEqual(before)
+    expect(watched[1]![3], 'one playback, one start').toBe(watched[0]![3])
+    await say({ type: 'episode', id: 70, seriesId: 3, sourceId: 'b' }, 60)
+    await say({ type: 'library', id: 1 }, 60)
+    // A file whose provider is not known, a film the catalogue no longer has.
+    await say({ type: 'library', id: 2 }, 60)
+    await say({ type: 'movie', id: 8, sourceId: 'b' }, 60)
+    expect(watched.slice(2).map((w) => w.slice(0, 3))).toEqual([
+      ['series', 'b', 3],
+      ['movie', 'c', 7]
+    ])
+  })
+})
+
 describe('/api/resume : épisode dont la série est inconnue', () => {
   const orphan = (over: Partial<WatchProgress> = {}) =>
     progress({ kind: 'series', itemId: 901, seriesId: null, ...over })

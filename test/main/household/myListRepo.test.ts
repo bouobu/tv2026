@@ -17,12 +17,11 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/store/db')
 const catalogRepo = await import('../../../src/main/store/catalogRepo')
 const favorites = await import('../../../src/main/store/favoritesRepo')
-const progressRepo = await import('../../../src/main/store/progressRepo')
-const { createProgressSink } = await import('../../../src/main/player/progressTracker')
 const {
   householdMyList: store,
   householdLiveFavourites,
-  moveFavouriteAccount
+  moveFavouriteAccount,
+  takeWatchedOff
 } =
   await import('../../../src/main/store/householdFavouritesRepo')
 
@@ -287,19 +286,97 @@ describe('favourite films and series, as the household sync sees them', () => {
     expect(await engine.scan()).toBe(false)
   })
 
-  it('keeps a favourite when its film is started on this PC', () => {
-    star('movie', 7, 100)
-    const sink = createProgressSink(() => undefined, null)
-    const req = {
-      kind: 'stream' as const,
-      sourceId: 'default',
-      mediaKind: 'movie' as const,
-      streamId: 7,
-      title: 'Titre 7'
-    }
-    sink.started(req)
-    sink.position(req, 700, 6000, { ended: false, final: true })
-    expect(progressRepo.getProgress('movie', 7)).not.toBeNull()
-    expect(favorites.isFavorite('movie', 7)).toBe(true)
+  describe('when a title is watched on this PC', () => {
+    const film = (
+      streamId: number,
+      name: string,
+      year: number
+    ): Parameters<typeof catalogRepo.upsertStreams>[0][number] => ({
+      streamId,
+      name,
+      streamIcon: null,
+      rating: null,
+      containerExtension: 'mkv',
+      categoryId: '',
+      year,
+      addedAt: 1
+    })
+    const left = (): string[] =>
+      store
+        .all()
+        .map((r) => `${r.kind} ${r.sourceId} ${r.itemId}`)
+        .sort()
+    const watched = (
+      kind: 'movie' | 'series',
+      sourceId: string,
+      itemId: number,
+      began = 1000
+    ): number => takeWatchedOff(kind, sourceId, itemId, began, (s) => (s === 'b' ? OTHER : ACC))
+    beforeEach(() => favorites.onFavouriteAccount((s) => (s === 'b' ? OTHER : ACC)))
+
+    it('takes off the film of that provider, not what has its number elsewhere', () => {
+      star('movie', 7, 100)
+      star('movie', 7, 100, 'b')
+      star('series', 7, 100)
+      star('live', 7, 100)
+      expect(watched('movie', 'default', 7)).toBe(1)
+      expect(left()).toEqual(['movie b 7', 'series default 7'])
+      expect(favorites.isFavorite('live', 7)).toBe(true)
+      expect(watched('series', 'default', 7)).toBe(1)
+      expect(left()).toEqual(['movie b 7'])
+      expect(watched('movie', 'default', 7), 'nothing more').toBe(0)
+    })
+
+    it('takes its other copies off, on every provider, and never a film that only looks like it', () => {
+      catalogRepo.upsertStreams(
+        [
+          film(1, 'FR - Blade Runner (1982)', 1982),
+          film(2, 'VOSTFR - Blade Runner (1982)', 1982),
+          film(3, 'FR - Blade Runner 2049 (2017)', 2017)
+        ],
+        'default'
+      )
+      catalogRepo.upsertStreams([film(9, 'EN - Blade Runner (1982)', 1982)], 'b')
+      for (const id of [1, 2, 3]) star('movie', id, 100)
+      star('movie', 9, 100, 'b')
+      expect(watched('movie', 'default', 1)).toBe(3)
+      expect(left()).toEqual(['movie default 3'])
+    })
+
+    it('keeps one starred after the playback began', () => {
+      star('series', 4, 2000)
+      expect(watched('series', 'default', 4, 1999)).toBe(0)
+      expect(watched('series', 'default', 4, 2000)).toBe(1)
+    })
+
+    it('keeps one starred on the provider this connection had before, or that can’t be told', () => {
+      favorites.onFavouriteAccount(() => OTHER)
+      star('movie', 7, 100)
+      expect(watched('movie', 'default', 7), 'another title').toBe(0)
+      expect(takeWatchedOff('movie', 'default', 7, 1000, () => null)).toBe(0)
+      expect(() =>
+        takeWatchedOff('movie', 'default', 7, 1000, () => {
+          throw new Error('unreadable')
+        })
+      ).toThrow()
+      expect(left()).toEqual(['movie default 7'])
+    })
+
+    it('tells the household, as the box does', async () => {
+      const accounts = { identities: (): [string, string][] => [['default', ACC]] }
+      const records = new MemoryRecordStore()
+      const engine = new SyncEngine(records, [new MyListSource(store, accounts)], () => 'pc')
+      star('movie', 7, 100)
+      star('movie', 8, 100)
+      await engine.scan()
+      watched('movie', 'default', 7)
+      expect(await engine.scan()).toBe(true)
+      expect(
+        records.all(SyncTypes.MY_LIST).map((r) => [r.key, r.value === null]).sort()
+      ).toEqual([
+        [`V|${ACC}|7`, true],
+        [`V|${ACC}|8`, false]
+      ])
+    })
   })
 })

@@ -30,6 +30,7 @@ import {
   seriesRepo,
   settingsRepo
 } from '../store'
+import { householdTitleWatched } from '../household/service'
 import { getVodInfo, refreshCatalog } from '../xtream/catalogService'
 import { getShortEpg, refreshGuide, refreshLive, searchGuide } from '../xtream/liveService'
 import { getSeriesInfo, refreshSeries } from '../xtream/seriesService'
@@ -108,6 +109,7 @@ export function wireRemoteServer(emit: EventEmitterFn): void {
     listProgress: progressRepo.listProgress,
     getProgress: (kind, itemId, sourceId) => progressRepo.getProgress(kind, itemId, sourceId),
     saveProgress: progressRepo.saveProgress,
+    titleWatched: householdTitleWatched,
 
     listActiveDownloads: () =>
       downloadManager.list().map((d) => ({

@@ -9,6 +9,7 @@
 
 import { EventChannels, progressUpdate } from '@shared/index'
 import type { EventEmitterFn, PlayRequest, ProgressKind } from '@shared/index'
+import { STARTED_SECS, type TitleWatched } from '../household/startedTitles'
 import * as progressRepo from '../store/progressRepo'
 import * as titleChoicesRepo from '../store/titleChoicesRepo'
 
@@ -37,7 +38,9 @@ export type TitlePlayed = (kind: 'movie' | 'series', sourceId: string, itemId: n
 
 export function createProgressSink(
   emit: EventEmitterFn,
-  titlePlayed: TitlePlayed | null = titleChoicesRepo.played
+  titlePlayed: TitlePlayed | null = titleChoicesRepo.played,
+  /** A film, or the series of an episode, was watched: it leaves « Ma liste ». */
+  titleWatched: TitleWatched | null = null
 ): PlaybackProgressSink {
   const changed = (): void => emit(EventChannels.PROGRESS_CHANGED, {})
   const snapshot = (
@@ -68,6 +71,8 @@ export function createProgressSink(
   let stood: { of: string; at: number } | null = null
   // True until the player's first report: where it landed is not yet known.
   let landing = false
+  /** When the playback was asked for. */
+  let began = 0
   const of = (req: PlayRequest): string =>
     `${req.sourceId ?? ''}/${req.mediaKind ?? 'movie'}/${req.streamId}`
 
@@ -78,6 +83,7 @@ export function createProgressSink(
         at: typeof req.startSecs === 'number' && req.startSecs > 0 ? req.startSecs : 0
       }
       landing = true
+      began = Date.now()
       // The copy that starts is its title's version from now on: its page opens on it. An
       // episode names its series; a file whose source is not known names nothing.
       const kind = req.mediaKind ?? 'movie'
@@ -123,6 +129,20 @@ export function createProgressSink(
           durationSecs,
           watched: update.watched
         })
+      }
+      const title = kind === 'movie' ? req.streamId : req.seriesId
+      if (
+        titleWatched &&
+        req.sourceId &&
+        title != null &&
+        !still &&
+        (ended || positionSecs >= STARTED_SECS)
+      ) {
+        try {
+          titleWatched(kind, req.sourceId, title, began)
+        } catch {
+          // The list never gets in the way of what is being watched.
+        }
       }
       if (final) changed()
     }

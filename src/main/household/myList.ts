@@ -12,9 +12,8 @@
  * Unlike a channel, a title carries its name and picture: one this PC's catalogue doesn't
  * have (yet) is kept and shown « Hors ligne », it does not wait.
  *
- * On Android a title leaves the list when it is started; that removal travels, and takes
- * the star off here. Starting it on this PC takes nothing off: here a favourite is kept
- * until the person removes it.
+ * A title leaves the list when it is watched, on Android or on this PC
+ * (`startedTitles.ts`); that removal travels, and takes the star off everywhere.
  */
 
 import { titleOf } from '@shared/displayName'
