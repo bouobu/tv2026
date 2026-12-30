@@ -124,7 +124,7 @@ class CatalogViewModel(
     val newEpisodes: StateFlow<Map<String, List<io.tv2026.android.core.data.NewEpisode>>> =
         (if (kind == CatalogKind.SERIES) newEpisodesSource.unseen else kotlinx.coroutines.flow.flowOf(emptyMap()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-    fun setFrenchOnly(value: Boolean) = settings.setFrenchOnly(value)
+    fun setFrenchOnly(value: Boolean) { settings.setFrenchOnly(value) }
     val filter = MutableStateFlow<CatalogFilter>(CatalogFilter.All)
     val search = MutableStateFlow("")
     val sort = MutableStateFlow(SortOrder.RECENT)

@@ -8,7 +8,7 @@ import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncEngine } from '@main/household/engine'
 import { LiveFavSource } from '@main/household/liveFavourites'
-import { MyListSource } from '@main/household/myList'
+import { encodeMyList, MyListSource } from '@main/household/myList'
 import { MemoryRecordStore, SyncTypes, type SyncRecord } from '@main/household/records'
 
 const dir = mkdtempSync(join(tmpdir(), 'tv2026-mylistrepo-'))
@@ -17,6 +17,8 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/store/db')
 const catalogRepo = await import('../../../src/main/store/catalogRepo')
 const favorites = await import('../../../src/main/store/favoritesRepo')
+const libraryRepo = await import('../../../src/main/store/libraryRepo')
+const seriesRepo = await import('../../../src/main/store/seriesRepo')
 const {
   householdMyList: store,
   householdLiveFavourites,
@@ -51,7 +53,9 @@ describe('favourite films and series, as the household sync sees them', () => {
     initDatabase()
   })
   beforeEach(() => {
-    getDb().exec('DELETE FROM favorites; DELETE FROM vod_streams; DELETE FROM watch_progress')
+    getDb().exec(
+      'DELETE FROM favorites; DELETE FROM vod_streams; DELETE FROM series; DELETE FROM library_items'
+    )
     favorites.onFavouriteWritten(null)
     favorites.onFavouriteAccount(() => ACC)
   })
@@ -130,11 +134,11 @@ describe('favourite films and series, as the household sync sees them', () => {
       ['series', 5, null]
     ])
     expect(listed('series')).toEqual([['default', 5, 'Une série', false]])
-    // Already here: only the household's text changes.
+    // Already here: the household's text and its date, not the name.
     store.put({ ...row, kind: 'movie', name: 'Autre', addedAt: 999, hh: 'b' })
     expect(store.all().find((r) => r.kind === 'movie' && r.itemId === 5)).toMatchObject({
       name: 'FR - Dune (2021) 4K',
-      addedAt: 700,
+      addedAt: 999,
       hh: 'b'
     })
     // Another provider's film left at that place gives way, name and picture included.
@@ -341,6 +345,110 @@ describe('favourite films and series, as the household sync sees them', () => {
       star('movie', 9, 100, 'b')
       expect(watched('movie', 'default', 1)).toBe(3)
       expect(left()).toEqual(['movie default 3'])
+    })
+
+    it('looks for the copies of a series among the series', () => {
+      const show = (
+        seriesId: number,
+        name: string
+      ): Parameters<typeof seriesRepo.upsertSeries>[0][number] => ({
+        seriesId,
+        name,
+        cover: null,
+        rating: null,
+        categoryId: '',
+        year: null,
+        lastModified: 1,
+        plot: null,
+        genre: null
+      })
+      seriesRepo.upsertSeries(
+        [show(1, 'FR - Dark (2017)'), show(2, 'VOSTFR - Dark (2017)')],
+        'default'
+      )
+      seriesRepo.upsertSeries([show(3, 'FR - Lupin (2021)')], 'default')
+      // Films of the same numbers, copies of each other: nothing to do with the series.
+      catalogRepo.upsertStreams(
+        [film(1, 'FR - Heat (1995)', 1995), film(3, 'EN - Heat (1995)', 1995)],
+        'default'
+      )
+      for (const id of [1, 2, 3]) star('series', id, 100)
+      expect(watched('series', 'default', 1)).toBe(2)
+      expect(left()).toEqual(['series default 3'])
+    })
+
+    it('keeps the star when the file watched is not known to be that title', () => {
+      const file = (over: object): number =>
+        libraryRepo.upsertLibraryItem({
+          kind: 'movie',
+          source: 'download',
+          streamId: 7,
+          seriesId: null,
+          seriesName: null,
+          season: null,
+          episode: null,
+          title: 'Heat (1995)',
+          image: null,
+          filePath: `/films/${JSON.stringify(over)}.mkv`,
+          sizeBytes: 1,
+          containerExtension: 'mkv',
+          ...over
+        }).id
+      const from = (id: number, kind: 'movie' | 'series' = 'movie'): number =>
+        takeWatchedOff(kind, 'default', 7, 1000, () => ACC, id)
+      star('movie', 7, 100)
+      star('series', 7, 100)
+      expect(from(file({})), 'the catalogue has no film 7').toBe(0)
+      expect(from(file({ title: '' })), 'neither has a name').toBe(0)
+      catalogRepo.upsertStreams([film(7, 'FR - Dune (2021)', 2021)], 'default')
+      expect(from(file({})), 'the film of the account before').toBe(0)
+      expect(from(999), 'no such file').toBe(0)
+      expect(from(file({ title: 'dune (2021)' }))).toBe(1)
+      // By the clean title of the grouped catalogue too.
+      getDb().exec("UPDATE vod_streams SET display_name = 'Dune' WHERE stream_id = 7")
+      star('movie', 7, 100)
+      expect(from(file({ title: 'Dune' }))).toBe(1)
+      seriesRepo.upsertSeries(
+        [
+          {
+            seriesId: 7,
+            name: 'FR - Dark (2017)',
+            cover: null,
+            rating: null,
+            categoryId: '',
+            year: null,
+            lastModified: 1,
+            plot: null,
+            genre: null
+          }
+        ],
+        'default'
+      )
+      const episode = { kind: 'episode', streamId: 70, seriesId: 7, title: 'Dark (2017)' }
+      expect(from(file({ ...episode, seriesName: null }), 'series')).toBe(0)
+      expect(from(file({ ...episode, seriesName: 'Lupin' }), 'series')).toBe(0)
+      expect(from(file({ ...episode, seriesName: 'FR - Dark (2017)' }), 'series')).toBe(1)
+    })
+
+    it('keeps one starred again on another device since the playback began', () => {
+      star('movie', 7, 100)
+      const accounts = { identities: (): [string, string][] => [['default', ACC]] }
+      new MyListSource(store, accounts).apply(
+        `V|${ACC}|7`,
+        encodeMyList({ title: 'Titre 7', image: null, at: 5000 })
+      )
+      expect(watched('movie', 'default', 7, 4000)).toBe(0)
+      expect(watched('movie', 'default', 7, 6000)).toBe(1)
+    })
+
+    it('keeps one starred here during the playback, when an older star is received', () => {
+      star('movie', 7, 5000)
+      const accounts = { identities: (): [string, string][] => [['default', ACC]] }
+      new MyListSource(store, accounts).apply(
+        `V|${ACC}|7`,
+        encodeMyList({ title: 'Titre 7', image: null, at: 100 })
+      )
+      expect(watched('movie', 'default', 7, 4000)).toBe(0)
     })
 
     it('keeps one starred after the playback began', () => {

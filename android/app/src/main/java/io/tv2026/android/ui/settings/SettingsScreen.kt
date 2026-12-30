@@ -386,7 +386,7 @@ private fun TmdbSettingsCard() {
                             busy = false
                         }
                     }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Actualiser") }
-                    TextButton(onClick = { scope.launch { home.clearTmdbKey(); message = null } }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) {
+                    TextButton(onClick = { scope.launch { message = home.clearTmdbKey().fold({ null }, { it.message }) } }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) {
                         Text("Supprimer la clé", color = MaterialTheme.colorScheme.error)
                     }
                 }

@@ -48,6 +48,15 @@ export interface XtreamCredentials {
   password: string
 }
 
+/** The first catalogue of a provider received from the household, while it isn't there. */
+export type CatalogueLoad =
+  | { state: 'loading' }
+  /** Something plays, or the provider has no connection free. */
+  | { state: 'waiting' }
+  /** The copies of its titles are being grouped: the app answers nothing for some seconds. */
+  | { state: 'grouping' }
+  | { state: 'failed'; error: { code: string; message: string } }
+
 /** Non-secret IPTV connection profile (Master or Child) safe to expose to renderer & remote. */
 export interface IptvConnectionProfile {
   /** Stable unique identifier ('default' for migrated account, generated slug for children). */
@@ -75,6 +84,8 @@ export interface IptvConnectionProfile {
   maxConnectionsOverride: number | null
   /** Whether this Child connection is included when Mix mode is active (Master is always included). */
   includeInMix: boolean
+  /** Only while there is something to say (« Appareils de la maison »). */
+  catalogueLoad?: CatalogueLoad
 }
 
 /** Input payload to create or update a connection profile (Master or Child). */

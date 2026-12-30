@@ -3371,13 +3371,14 @@ export class RemoteServer {
         kind: 'movie' | 'series',
         playedId: number,
         titleId: number | null | undefined,
-        source: string | undefined
+        source: string | undefined,
+        libraryId?: number
       ): void => {
         if (!deps.titleWatched || titleId == null || !source) return
         const began = this.startedTitles.report(kind, source, playedId, positionSecs)
         if (began === null) return
         try {
-          deps.titleWatched(kind, source, titleId, began)
+          deps.titleWatched(kind, source, titleId, began, libraryId)
         } catch {
           // The list never gets in the way of what is being watched.
         }
@@ -3404,7 +3405,8 @@ export class RemoteServer {
               entry.kind === 'episode' ? 'series' : 'movie',
               entry.streamId,
               entry.kind === 'episode' ? entry.seriesId : entry.streamId,
-              entry.sourceId
+              entry.sourceId,
+              entry.id
             )
             saved = deps.getProgress(
               entry.kind === 'episode' ? 'series' : 'movie',

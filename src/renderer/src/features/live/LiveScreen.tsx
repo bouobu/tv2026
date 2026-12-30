@@ -11,6 +11,7 @@ import type {
 import { api, unwrap } from '../../lib/ipc'
 import { useAsync, useDebounced } from '../../lib/hooks'
 import { useFavorites, FAVORITES_CATEGORY_ID } from '../../lib/favorites'
+import { emptyCatalogue } from '../../lib/catalogueLoad'
 import { useConnections } from '../../lib/connections'
 import { FavoritesView } from '../favorites/FavoritesView'
 import { useProgress, RECENT_CATEGORY_ID } from '../../lib/progress'
@@ -116,7 +117,8 @@ export function LiveScreen({
   }
 
   const favorites = useFavorites()
-  const { scope } = useConnections()
+  const { scope, connections } = useConnections()
+  const loading = emptyCatalogue(connections, scope)
   const isFavorites = categoryId === FAVORITES_CATEGORY_ID
   // "Récentes": the channels watched lately, most recent first. Like Favoris,
   // a list of its own (no catalogue query, no search).
@@ -314,8 +316,11 @@ export function LiveScreen({
               ) : (
                 <EmptyState
                   icon={<IconBroadcast size={36} />}
-                  title="Aucune chaîne"
-                  description="Le cache local est vide. Lancez un rafraîchissement du direct depuis les Réglages."
+                  title={loading?.title ?? 'Aucune chaîne'}
+                  description={
+                    loading?.description ??
+                    'Le cache local est vide. Lancez un rafraîchissement du direct depuis les Réglages.'
+                  }
                   action={
                     <Button
                       variant="primary"

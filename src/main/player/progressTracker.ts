@@ -10,6 +10,7 @@
 import { EventChannels, progressUpdate } from '@shared/index'
 import type { EventEmitterFn, PlayRequest, ProgressKind } from '@shared/index'
 import { STARTED_SECS, type TitleWatched } from '../household/startedTitles'
+import { findLibraryItemByPath } from '../store/libraryRepo'
 import * as progressRepo from '../store/progressRepo'
 import * as titleChoicesRepo from '../store/titleChoicesRepo'
 
@@ -32,6 +33,14 @@ export interface PlaybackProgressSink {
 const SAME_PLACE_SECS = 2
 /** A start lands on the key frame before the resume point: no further back than this. */
 const LANDING_BACK_SECS = 30
+
+/**
+ * The entry of the Bibliothèque a local file is: what plays one from a title's page, « Reprendre »
+ * or a phone gives only its path.
+ */
+function fileOf(req: PlayRequest): number | undefined {
+  return req.libraryId ?? (req.filePath ? findLibraryItemByPath(req.filePath)?.id : undefined)
+}
 
 /** A film or a series starts playing on one of its copies (see store/titleChoicesRepo.ts). */
 export type TitlePlayed = (kind: 'movie' | 'series', sourceId: string, itemId: number) => void
@@ -136,10 +145,15 @@ export function createProgressSink(
         req.sourceId &&
         title != null &&
         !still &&
-        (ended || positionSecs >= STARTED_SECS)
+        // An end at 0: the provider answered with nothing, not a film played.
+        ((ended && positionSecs >= 1) || positionSecs >= STARTED_SECS)
       ) {
         try {
-          titleWatched(kind, req.sourceId, title, began)
+          const file = req.kind === 'local' ? fileOf(req) : undefined
+          // A file the Bibliothèque does not have may be any film: nothing leaves.
+          if (req.kind !== 'local' || file !== undefined) {
+            titleWatched(kind, req.sourceId, title, began, file)
+          }
         } catch {
           // The list never gets in the way of what is being watched.
         }

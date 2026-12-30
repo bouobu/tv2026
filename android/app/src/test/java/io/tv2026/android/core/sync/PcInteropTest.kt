@@ -1,6 +1,8 @@
 package io.tv2026.android.core.sync
 
+import io.tv2026.android.core.data.ProviderIds
 import io.tv2026.android.core.db.MediaKind
+import io.tv2026.android.core.db.ProgressDao
 import io.tv2026.android.core.db.ProgressEntity
 import io.tv2026.android.core.db.WatchedEntity
 import io.tv2026.android.core.security.ProviderStore
@@ -8,12 +10,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,7 +34,9 @@ import java.util.concurrent.TimeUnit
  * directions, sync in both directions, a removal made on each side, the same key changed on
  * both (the later wins, then the greater device id), more than one page each way, awkward
  * text, a command, a wrong code — then providers through the real [ProviderSource] of each
- * app: same identity, same text, the password to the character, a change and a removal.
+ * app: same identity, same text, the password to the character, a change and a removal — then
+ * resume points and "Vu" marks through the real [ProgressSource] and [WatchedSource]: read by
+ * the other app, carried on there, finished, removed.
  *
  * This is the only check of the encrypted channel between the two implementations (session
  * keys, nonces, sealed frames, messages): the shared vector file pins none of that.
@@ -44,7 +50,7 @@ import java.util.concurrent.TimeUnit
  * small files in a temporary folder.
  */
 class PcInteropTest {
-    private class Records : SyncDao() {
+    private open class Records : SyncDao() {
         val rows = linkedMapOf<Pair<String, String>, SyncRecordEntity>()
         override suspend fun all(type: String) = rows.values.filter { it.type == type }
         override suspend fun get(type: String, key: String) = rows[type to key]
@@ -61,6 +67,27 @@ class PcInteropTest {
         override suspend fun allProgress() = emptyList<ProgressEntity>()
         override suspend fun allWatched() = emptyList<WatchedEntity>()
         override suspend fun deleteWatched(kind: MediaKind, id: Long) {}
+    }
+
+    /** This app's two tables of films and episodes, in memory. */
+    private class Media : ProgressDao() {
+        val progress = java.util.concurrent.ConcurrentHashMap<Pair<MediaKind, Long>, ProgressEntity>()
+        val watched = java.util.concurrent.ConcurrentHashMap<Pair<MediaKind, Long>, WatchedEntity>()
+        val records = object : Records() {
+            override suspend fun allProgress() = progress.values.toList()
+            override suspend fun allWatched() = watched.values.toList()
+            override suspend fun deleteWatched(kind: MediaKind, id: Long) { watched.remove(kind to id) }
+        }
+        override suspend fun get(kind: MediaKind, id: Long) = progress[kind to id]
+        override fun observe(kind: MediaKind, id: Long) = emptyFlow<ProgressEntity?>()
+        override fun observeAll(kind: MediaKind) = emptyFlow<List<ProgressEntity>>()
+        override fun observeRecent(limit: Int) = emptyFlow<List<ProgressEntity>>()
+        override suspend fun upsert(row: ProgressEntity) { progress[row.kind to row.mediaId] = row }
+        override suspend fun delete(kind: MediaKind, id: Long) { progress.remove(kind to id) }
+        override suspend fun upsertWatched(row: WatchedEntity) { watched[row.kind to row.mediaId] = row }
+        override fun observeWatchedEpisodes(seriesId: Long) = emptyFlow<List<WatchedEntity>>()
+        override suspend fun deleteSeriesEpisodes(seriesId: Long) = throw UnsupportedOperationException()
+        override suspend fun deleteOlderEpisodes(seriesId: Long, before: Long) = throw UnsupportedOperationException()
     }
 
     private class Values(override val type: String) : SyncSource {
@@ -240,6 +267,95 @@ class PcInteropTest {
             assertFalse("removed on the PC, so removed here", saved.containsKey(pcIdentity))
             assertFalse(tabletEngine.scan())
             say("android-providers-done.json", "{}")
+
+            // 5. Resume points and "Vu" marks, through the real sources of each app.
+            val fourth = waitFor("pc-watching.json")
+            val fourthPort = fourth.getValue("port").jsonPrimitive.int
+            val account = fourth.getValue("identity").jsonPrimitive.content
+            val at = fourth.getValue("at").jsonPrimitive.long
+            fun minutes(n: Int) = at + n * 60_000L
+            val ids = object : Identities {
+                override fun identity(provider: Int) = account.takeIf { provider == 3 }
+                override fun idOf(identity: String) = 3.takeIf { identity == account }
+            }
+            fun id(remote: Long) = ProviderIds.global(3, remote)
+            val media = Media()
+            fun film(remote: Long) = media.progress[MediaKind.MOVIE to id(remote)]
+            fun episode(remote: Long) = media.progress[MediaKind.EPISODE to id(remote)]
+            fun isWatched(kind: MediaKind, remote: Long) = media.watched.containsKey(kind to id(remote))
+            val ofTv = ProgressEntity(MediaKind.MOVIE, id(9), 90_500, 6_000_000, "Film de la TV", at, "mp4")
+            val episodeOfTv = ProgressEntity(
+                MediaKind.EPISODE, id(41), 300_000, 1_500_000, "Série é€", at, "mkv",
+                "S2 É5 · Le titre", id(5), "http://img.example/41.jpg",
+            )
+            media.upsert(ofTv)
+            media.upsert(episodeOfTv)
+            media.upsertWatched(WatchedEntity(MediaKind.EPISODE, id(42), id(5), at))
+            // Started on both sides before they meet: the last one watched stands.
+            media.upsert(ProgressEntity(MediaKind.MOVIE, id(11), 100_000, 5_400_000, "Film 11", at, "mkv"))
+            media.upsert(ProgressEntity(MediaKind.MOVIE, id(12), 2_000_000, 5_400_000, "Film 12", minutes(10), "mkv"))
+            val tvInfo = DeviceInfo("tv", "TV", tv = true)
+            val tvEngine = SyncEngine(
+                media.records,
+                listOf(ProgressSource(media.records, media, ids), WatchedSource(media.records, media, ids)),
+                { tvInfo.id },
+            )
+            val nodeTv = SyncNode(Store(tvInfo), tvEngine, allowLoopback = true)
+            assertTrue(tvEngine.scan())
+            assertEquals(DeviceInfo("pc4", "pc4"), nodeTv.pair("127.0.0.1", fourthPort, fourth.getValue("code").jsonPrimitive.content))
+            nodeTv.syncWith("127.0.0.1", fourthPort)
+            assertEquals(
+                ProgressEntity(MediaKind.MOVIE, id(7), 1_200_000, 5_400_000, "Film \"du PC\"", at, "mkv", image = "http://img.example/7.jpg"),
+                film(7),
+            )
+            assertEquals(
+                ProgressEntity(MediaKind.EPISODE, id(31), 600_500, 2_400_000, "Série du PC", at, "mkv", "S1 É3", id(4)),
+                episode(31),
+            )
+            assertTrue(isWatched(MediaKind.MOVIE, 8))
+            assertEquals(3_000_000L, film(11)!!.positionMs)
+            assertEquals(2_000_000L, film(12)!!.positionMs)
+            assertFalse("nothing is sent back as a change", tvEngine.scan())
+            say("android-watching.json", "{}")
+
+            waitFor("pc-watching-changed.json")
+            nodeTv.syncWith("127.0.0.1", fourthPort)
+            assertEquals("carried on on the PC, its line kept", episodeOfTv.copy(positionMs = 420_000, updatedAt = minutes(20)), episode(41))
+            assertEquals("finished on the PC: no longer resumed", null, film(9))
+            assertTrue(isWatched(MediaKind.MOVIE, 9))
+            assertFalse("un-marked on the PC", isWatched(MediaKind.EPISODE, 42))
+            // Removed, finished and carried on here.
+            media.delete(MediaKind.MOVIE, id(7))
+            media.upsert(episode(31)!!.copy(positionMs = 2_400_000, updatedAt = minutes(30), finished = true))
+            media.upsertWatched(WatchedEntity(MediaKind.EPISODE, id(31), id(4), minutes(30)))
+            media.upsert(film(11)!!.copy(positionMs = 3_300_000, updatedAt = minutes(30)))
+            assertTrue(tvEngine.scan())
+            nodeTv.syncWith("127.0.0.1", fourthPort)
+            assertFalse(tvEngine.scan())
+            say("android-watching-done.json", "{}")
+
+            waitFor("pc-watching-again.json")
+            // "Vu" marks: started again on either side, un-marked, a resume point removed under one.
+            assertEquals(id(4), media.watched[MediaKind.EPISODE to id(32)]!!.parentId)
+            media.upsert(film(12)!!.copy(positionMs = 2_500_000, updatedAt = minutes(50)))
+            media.upsert(ProgressEntity(MediaKind.MOVIE, id(10), 700_000, 5_400_000, "Film 10", minutes(40), "mkv"))
+            assertTrue(tvEngine.scan())
+            nodeTv.syncWith("127.0.0.1", fourthPort)
+            media.delete(MediaKind.MOVIE, id(10))
+            media.upsert(ProgressEntity(MediaKind.MOVIE, id(8), 500_000, 5_400_000, "Film 8", minutes(40), "mkv"))
+            media.watched.remove(MediaKind.MOVIE to id(9))
+            media.upsert(ProgressEntity(MediaKind.EPISODE, id(43), 0, 0, "Série é€", minutes(40), "mkv", "S2 É7", id(5)))
+            assertTrue(tvEngine.scan())
+            nodeTv.syncWith("127.0.0.1", fourthPort)
+            assertEquals("further on the PC", 2_700_000L, film(12)!!.positionMs)
+            assertEquals("removed on the PC", null, film(11))
+            assertEquals("started again on the PC", 60_000L, episode(31)!!.positionMs)
+            assertFalse(episode(31)!!.finished)
+            assertTrue("started again is not un-marked", isWatched(MediaKind.EPISODE, 31))
+            assertTrue(isWatched(MediaKind.MOVIE, 8))
+            assertEquals(500_000L, film(8)!!.positionMs)
+            assertFalse(tvEngine.scan())
+            say("android-watching-again.json", "{}")
 
             waitFor("pc-done.json")
             assertTrue("the PC side did not finish:\n${log()}", pc.waitFor(60, TimeUnit.SECONDS))

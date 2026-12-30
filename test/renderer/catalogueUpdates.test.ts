@@ -157,8 +157,12 @@ describe('a catalogue of before the versions', () => {
     // The lists are read again, both screens say it, and the end of an update does too.
     expect(app).toContain('if (grouped) setCatalogEpoch((n) => n + 1)')
     expect(app).toContain("<LoadingState label={grouping ?? 'Initialisation…'} />")
-    expect(app).toMatch(/\{grouping && \(\s+<p role="status"[^>]*>\s+\{grouping\}/)
+    expect(app).toMatch(
+      /\{\(grouping \?\? groupingNow\(connections\)\) && \(\s+<p role="status"[^>]*>\s+\{grouping \?\?/
+    )
     expect(app).toContain('updateCatalogues(api(), targets, setGrouping, painted)')
+    // What was said of a provider whose catalogue is there now goes.
+    expect(app).toMatch(/setCatalogEpoch\(\(e\) => e \+ 1\)\s+void reloadConnections\(\)/)
   })
 
   it('is grouped once the screen says so, then the lists are read again', async () => {

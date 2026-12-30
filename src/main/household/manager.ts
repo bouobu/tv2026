@@ -183,9 +183,10 @@ export class HouseholdManager {
   /**
    * What arrived and could not be applied then (a write that failed, a provider not here
    * yet) is tried again when the app opens and at each check: otherwise it would stay behind
-   * on this PC with nothing said.
+   * on this PC with nothing said. Also once a provider's channels are in: its favourites
+   * wait for them.
    */
-  private async retryWaiting(): Promise<void> {
+  async retryWaiting(): Promise<void> {
     if (!this.state.household()) return
     await this.engine.retryPending().catch(() => undefined)
   }

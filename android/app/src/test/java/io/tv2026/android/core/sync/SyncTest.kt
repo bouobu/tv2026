@@ -22,7 +22,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /** In-memory sync_records. */
-private class FakeSyncDao : SyncDao() {
+internal class FakeSyncDao : SyncDao() {
     val rows = linkedMapOf<Pair<String, String>, SyncRecordEntity>()
     val progress = linkedMapOf<Pair<MediaKind, Long>, ProgressEntity>()
     val watched = linkedMapOf<Pair<MediaKind, Long>, WatchedEntity>()

@@ -347,6 +347,22 @@ describe('one card per title', () => {
       })
     }
 
+    it('does not wait when nobody asks for anything', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] })
+      try {
+        const done = versionsRepo.importThenGroup(getDb, () =>
+          catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        )
+        await vi.advanceTimersByTimeAsync(99)
+        expect(versionsRepo.ungrouped(getDb())).toEqual(['vod_streams'])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(versionsRepo.ungrouped(getDb())).toEqual([])
+        await done
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('waits for requests that take time, but not for ever', async () => {
       let answered = 0
       requests(6, 80, () => answered++)

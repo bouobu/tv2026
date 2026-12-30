@@ -111,6 +111,16 @@ export function listCategories(sourceIds?: readonly string[]): LiveCategory[] {
 
 // --- channels ---
 
+let channelsListener: (() => void) | null = null
+
+/**
+ * Called after a provider's channels were written, whoever asked for them: the favourite
+ * channels received from the household before them can go in. One listener; null removes it.
+ */
+export function onChannelsWritten(fn: (() => void) | null): void {
+  channelsListener = fn
+}
+
 export function upsertChannels(channels: LiveStream[], sourceId = DEFAULT_SOURCE_ID): void {
   const db = getDb()
   const now = Date.now()
@@ -158,6 +168,7 @@ export function upsertChannels(channels: LiveStream[], sourceId = DEFAULT_SOURCE
     }
   })
   tx(channels)
+  channelsListener?.()
 }
 
 const SORT_COLUMNS: Record<NonNullable<ListLiveRequest['sortBy']>, string> = {

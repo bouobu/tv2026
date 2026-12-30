@@ -99,6 +99,31 @@ describe('the player’s reports', () => {
       expect(watched).toEqual(['series/b/3/5000'])
     })
 
+    it('not when it ends without having played: the provider answered with nothing', () => {
+      const req = film({ sourceId: 'b' })
+      s.started(req)
+      s.position(req, 0, null, { ended: true, final: true })
+      const resumed = film({ sourceId: 'b', startSecs: 1200 })
+      s.started(resumed)
+      s.position(resumed, 0, null, { ended: true, final: true })
+      expect(watched).toEqual([])
+    })
+
+    it('says which file it was, and nothing of one the Bibliothèque does not have', () => {
+      const files: unknown[] = []
+      const told = createProgressSink(
+        () => undefined,
+        null,
+        (...args) => void files.push(args[4])
+      )
+      for (const libraryId of [12, undefined]) {
+        const req = film({ kind: 'local', sourceId: 'b', libraryId })
+        told.started(req)
+        told.position(req, 90, 5400, playing)
+      }
+      expect(files).toEqual([12])
+    })
+
     it('says nothing of a channel, a file of unknown source, an episode without its series', () => {
       for (const over of [
         { sourceId: 'b', mediaKind: 'live' as const },

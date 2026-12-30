@@ -22,6 +22,9 @@ const downloadsRepo = await import('@main/store/downloadsRepo')
 const libraryRepo = await import('@main/store/libraryRepo')
 const connectionsStore = await import('@main/secrets/connectionsStore')
 const progressRepo = await import('@main/store/progressRepo')
+const settingsRepo = await import('@main/store/settingsRepo')
+const { catalogRepo, favoritesRepo, householdFavouritesRepo, seriesRepo } =
+  await import('@main/store')
 const { createProgressSink } = await import('@main/player/progressTracker')
 const { handlers } = await import('@main/ipc/handlers')
 const { playerController } = await import('@main/player/PlayerController')
@@ -431,10 +434,10 @@ describe('/api/progress : « Ma liste »', () => {
     // A file whose provider is not known, a film the catalogue no longer has.
     await watch({ type: 'library', id: 2 })
     await watch({ type: 'movie', id: 8, sourceId: 'b' })
-    expect(watched.slice(2).map((w) => w.slice(0, 3))).toEqual([
-      ['series', 'b', 3],
-      ['movie', 'c', 7],
-      ['series', 'c', 4]
+    expect(watched.slice(2).map((w) => [...w.slice(0, 3), w[4]])).toEqual([
+      ['series', 'b', 3, undefined],
+      ['movie', 'c', 7, 1],
+      ['series', 'c', 4, 3]
     ])
   })
 })
@@ -639,7 +642,8 @@ describe('fichier de la Bibliothèque : la progression suit sa source', () => {
     const play = vi.spyOn(playerController, 'play').mockResolvedValue(IDLE_PLAYER)
     const libraryId = addFile('b.mkv', 901, 'b')
     await handlers[InvokeChannels.PLAYER_PLAY]({ kind: 'local', libraryId })
-    expect(play.mock.calls[0]![0]).toMatchObject({ sourceId: 'b', filePath: join(dir, 'b.mkv') })
+    const filePath = join(dir, 'b.mkv')
+    expect(play.mock.calls[0]![0]).toMatchObject({ sourceId: 'b', filePath, libraryId })
     play.mockRestore()
   })
 
@@ -660,6 +664,89 @@ describe('fichier de la Bibliothèque : la progression suit sa source', () => {
       fileProgress((s) => progressRepo.getProgress('series', 901, s), file.sourceId, file)
         ?.positionSecs
     ).toBe(700)
+  })
+
+  describe('« Ma liste », quand le bureau lit un fichier téléchargé', () => {
+    beforeEach(() => {
+      getDb().exec('DELETE FROM favorites; DELETE FROM vod_streams; DELETE FROM series')
+      const row = { rating: null, categoryId: '', year: null }
+      const film = { ...row, streamIcon: null, containerExtension: 'mkv', addedAt: null }
+      const show = { ...row, cover: null, lastModified: null, plot: null, genre: null }
+      catalogRepo.upsertStreams([{ ...film, streamId: 7, name: 'FR - Dune (2021)' }], 'b')
+      seriesRepo.upsertSeries([{ ...show, seriesId: 3, name: 'FR - Dark (2017)' }], 'b')
+      favoritesRepo.addFavorite({ kind: 'movie', itemId: 7, name: 'x', sourceId: 'b', addedAt: 1 })
+      favoritesRepo.addFavorite({ kind: 'series', itemId: 3, name: 'x', sourceId: 'b', addedAt: 1 })
+    })
+
+    /** Lit le fichier comme l'écran le demande, une minute, et rend ce qui reste. */
+    const watch = async (
+      kind: 'movie' | 'series',
+      title: string,
+      from: 'library' | 'page'
+    ): Promise<string[]> => {
+      const file = libraryRepo.getLibraryItem(addFile(`${kind}.mkv`, 901, 'b'))!
+      const known = kind === 'movie' ? { streamId: 7 } : { streamId: 901, seriesId: 3 }
+      libraryRepo.upsertLibraryItem({
+        ...file,
+        ...known,
+        kind: kind === 'movie' ? 'movie' : 'episode',
+        title,
+        seriesName: kind === 'series' ? title : null
+      })
+      const settings = settingsRepo.getSettings()
+      const inDir = vi
+        .spyOn(settingsRepo, 'getSettings')
+        .mockReturnValue({ ...settings, downloadDir: dir })
+      const play = vi.spyOn(playerController, 'play').mockResolvedValue(IDLE_PLAYER)
+      const answer = await handlers[InvokeChannels.PLAYER_PLAY]({
+        kind: 'local',
+        mediaKind: kind,
+        sourceId: 'b',
+        ...known,
+        ...(from === 'library' ? { libraryId: file.id } : { filePath: file.filePath })
+      })
+      expect(answer).toMatchObject({ ok: true })
+      const played = play.mock.calls[0]![0]
+      play.mockRestore()
+      inDir.mockRestore()
+      const sink = createProgressSink(vi.fn(), null, (k, source, id, began, libraryId) => {
+        householdFavouritesRepo.takeWatchedOff(k, source, id, began, () => 'compte', libraryId)
+      })
+      sink.started(played)
+      sink.position(played, 60, 5400, { ended: false, final: false })
+      return (['movie', 'series'] as const).flatMap((k) =>
+        favoritesRepo.listFavorites(k).map((f) => `${f.kind} ${f.itemId}`)
+      )
+    }
+
+    it('retire le film ou la série lancé de la Bibliothèque', async () => {
+      expect(await watch('movie', 'Dune (2021)', 'library')).toEqual(['series 3'])
+      expect(await watch('series', 'Dark (2017)', 'library')).toEqual([])
+    })
+
+    it('de même depuis une fiche ou « Reprendre », qui ne donnent que le chemin', async () => {
+      expect(await watch('movie', 'Dune (2021)', 'page')).toEqual(['series 3'])
+      expect(await watch('series', 'Dark (2017)', 'page')).toEqual([])
+    })
+
+    it('garde l’étoile quand ce numéro est un autre titre aujourd’hui', async () => {
+      for (const from of ['library', 'page'] as const) {
+        expect(await watch('movie', 'Heat (1995)', from)).toEqual(['movie 7', 'series 3'])
+        expect(await watch('series', 'Lupin (2021)', from)).toEqual(['movie 7', 'series 3'])
+      }
+    })
+
+    it('garde l’étoile pour un fichier que la Bibliothèque ne connaît pas', () => {
+      const seen = vi.fn()
+      const req = { kind: 'local' as const, sourceId: 'b', streamId: 7 }
+      createProgressSink(vi.fn(), null, seen).position(
+        { ...req, filePath: join(dir, 'inconnu.mkv') },
+        60,
+        5400,
+        { ended: false, final: false }
+      )
+      expect(seen).not.toHaveBeenCalled()
+    })
   })
 
   it('le bureau enregistre et reprend sous la source du fichier', () => {

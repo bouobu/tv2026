@@ -33,6 +33,8 @@ const reads = (source: { snapshot(): unknown }): 'read' | 'nothing concluded' =>
 let written: (() => void) | null = null
 let member = false
 let leaves = 1
+/** The account of a connection, as the list is given it. */
+let accountOf: ((sourceId: string) => string | null) | null = null
 const takenOff: unknown[][] = []
 let account: ((sourceId: string) => string | null) | null = null
 
@@ -87,6 +89,11 @@ vi.mock('@main/store', async (original) => ({
       remove: () => undefined
     }
   },
+  liveRepo: {
+    onChannelsWritten: (fn: (() => void) | null) => {
+      channelsWritten = fn
+    }
+  },
   favoritesRepo: {
     onFavouriteWritten: (fn: (() => void) | null) => {
       starred = fn
@@ -99,7 +106,8 @@ vi.mock('@main/store', async (original) => ({
     householdLiveFavourites: { all: () => [] },
     householdMyList: { all: () => [] },
     takeWatchedOff: (...args: unknown[]) => {
-      takenOff.push(args.slice(0, 4))
+      takenOff.push([...args.slice(0, 4), args[5]])
+      accountOf = args[4] as typeof accountOf
       return leaves
     },
     noteMissingFavouriteAccounts: (lookup: (sourceId: string) => string | null) => {
@@ -146,6 +154,7 @@ const choiceMoves: string[][] = []
 let chosen: (() => void) | null = null
 let choiceAccount: ((sourceId: string) => string | null) | null = null
 let starred: (() => void) | null = null
+let channelsWritten: (() => void) | null = null
 let channelAccount: ((sourceId: string) => string | null) | null = null
 
 let dated: unknown = null
@@ -277,8 +286,13 @@ describe('the household as the app starts it', () => {
       householdTitleWatched('movie', 'default', 7, 5)
       expect(takenOff).toEqual([])
       member = true
-      householdTitleWatched('movie', 'default', 7, 5)
-      expect(takenOff).toEqual([['movie', 'default', 7, 5]])
+      householdTitleWatched('movie', 'default', 7, 5, 12)
+      expect(takenOff).toEqual([['movie', 'default', 7, 5, 12]])
+      expect(accountOf!('default'), 'the account it has now').toBe(
+        connections.accountIdentity('default')
+      )
+      expect(accountOf!('default')).not.toBeNull()
+      expect(accountOf!('no-such-connection')).toBeNull()
       expect(requestScan).toHaveBeenCalledTimes(looks + 1)
       // Not in the list: nothing to tell.
       leaves = 0
@@ -287,7 +301,9 @@ describe('the household as the app starts it', () => {
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(3)
 
+      expect(channelsWritten).not.toBeNull()
       stopHousehold()
+      expect(channelsWritten).toBeNull()
       expect(starred).toBeNull()
       expect(channelAccount).toBeNull()
       expect(chosen).toBeNull()
