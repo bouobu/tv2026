@@ -860,9 +860,12 @@ describe('household manager', () => {
 
     const pair = vi.spyOn(a.manager.node, 'pair')
     let ended = false
+    let cut = false
+    void call.closed.then(() => (cut = true))
     const joining = refusal(a.manager.join('123456')).finally(() => (ended = true))
     await pause(60)
     expect(a.manager.status().pairing, 'its own code is off show').toBeNull()
+    expect(cut, 'the device mid-way is cut at once, not left to finish').toBe(true)
     expect(ended, 'waits for what was begun on the code').toBe(false)
     reading.release()
     const e = await joining
@@ -875,6 +878,33 @@ describe('household manager', () => {
     expect(a.manager.status().peers).toEqual([])
     const answer = await call.io.readPlain().catch(() => null)
     expect(answer?.box, 'and it was given no key').toBeUndefined()
+  })
+
+  it('cuts too a connection taken while it was waiting for another one to end', async () => {
+    const net = new Network()
+    const slow = new HeldSource(SyncTypes.PROGRESS)
+    const a = pc(net, 'Bureau', true, { sources: [slow] })
+    const shown = a.manager.startPairing()
+    await until(() => a.discovery.ad?.pairing === true, 'the code is announced')
+    const call = await offer(a.manager.node.port, shown.code)
+    const reading = gate()
+    slow.hold = reading.held
+    await call.io.writePlain(proof(call.keys, 'phone', 'Téléphone'))
+    await until(() => slow.snapshots > 0, 'the first connection is in the middle of its work')
+
+    let done = false
+    const cutting = a.manager.node.cut().then(() => (done = true))
+    // Another device connects while the first one's work is still ending.
+    const late = await dial(a.manager.node.port)
+    let lateClosed = false
+    void late.closed.then(() => (lateClosed = true))
+    await pause(40)
+    expect(done, 'waits for the first').toBe(false)
+    expect(lateClosed).toBe(false)
+    reading.release()
+    await cutting
+    await Promise.race([late.closed, pause(500)])
+    expect(lateClosed, 'none is left open when it returns').toBe(true)
   })
 
   it('tries again what could not be applied, when the app opens and at each check', async () => {
@@ -1105,6 +1135,47 @@ describe('household manager', () => {
       expect(p.discovery.searching, why).toBe(false)
       expect(p.manager.node.port, `${why}: no server`).toBe(0)
     }
+  })
+
+  it('calls no device of its household either while away from its network, until asked', async () => {
+    const net = new Network()
+    // Whatever answers, on a network that is not home, at the address a device was last at.
+    let calls = 0
+    const stranger = createServer((s) => {
+      calls++
+      s.destroy()
+    })
+    servers.push(stranger)
+    await new Promise<void>((r) => stranger.listen(0, HOST, r))
+    const { port } = stranger.address() as { port: number }
+    const a = new Pc(net, 'Portable', true, { networks: () => AWAY })
+    pcs.push(a)
+    a.state.join(createHousehold())
+    a.state.seen({ id: 'phone', name: 'Téléphone' }, HOST, port)
+    a.manager.start()
+    await pause(50)
+    expect(a.manager.status().away).toBe(true)
+
+    // A change made here, the sync the person did not ask for, a device heard on this network.
+    a.progress.data.set('M|acc|1', 'film')
+    a.manager.requestScan()
+    await pause(700)
+    expect(await a.manager.syncAll()).toBe(false)
+    a.discovery.events.onFound({
+      deviceId: 'phone',
+      port,
+      tag: householdTag(a.state.household()!.id),
+      pairing: false,
+      host: HOST,
+      name: 'tv2026-phone'
+    })
+    await pause(100)
+    expect(calls, 'nobody was called').toBe(0)
+    expect(a.records.get(SyncTypes.PROGRESS, 'M|acc|1')?.value, 'kept for later').toBe('film')
+
+    // « Synchroniser maintenant » : the person asks, so it does call.
+    await a.manager.syncNow()
+    expect(calls).toBeGreaterThan(0)
   })
 
   it('looks for its household for a minute after « Synchroniser maintenant », wherever it is', async () => {

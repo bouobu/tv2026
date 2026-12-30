@@ -14,7 +14,7 @@ import {
 } from '@main/household/discovery'
 
 /** Set by a test to stand for a later version of the library, with its internals elsewhere. */
-const moved = vi.hoisted(() => ({ mdns: false, announce: false }))
+const moved = vi.hoisted(() => ({ mdns: false, announce: false, publish: false }))
 
 vi.mock('bonjour-service', async (importOriginal) => {
   const real = await importOriginal<typeof import('bonjour-service')>()
@@ -35,6 +35,12 @@ vi.mock('bonjour-service', async (importOriginal) => {
         delete inside.server.mdns
       }
       if (moved.announce) inside.registry.announce = undefined
+    }
+
+    // A version that announces by a way of its own, not the one this app filters.
+    publish(...args: Parameters<InstanceType<typeof real.Bonjour>['publish']>) {
+      if (moved.publish) delete (this as unknown as Inside).registry.announce
+      return super.publish(...args)
     }
 
     // What it offers to everyone still works, wherever its internals are.
@@ -446,6 +452,7 @@ describe('household discovery on the network', () => {
     for (const d of opened.splice(0)) d.close()
     moved.mdns = false
     moved.announce = false
+    moved.publish = false
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
@@ -512,6 +519,25 @@ describe('household discovery on the network', () => {
     expect(registered('A')).toEqual([])
     expect(registered('AAAA')).toEqual([])
     expect(registered('SRV')).toEqual([])
+  })
+
+  it('withdraws at once an announcement that did not go through its address filter', async () => {
+    const { discovery, socket, errors, registered } = start()
+    moved.publish = true
+    discovery.advertise(DEVICE, 47820, TAG, false)
+    await settle()
+
+    expect(errors.map(String)).toEqual(['Error: bonjour-service: announcement not filtered'])
+    // Nothing is left to answer with, and what may have gone out is taken back.
+    expect(registered('A')).toEqual([])
+    expect(registered('AAAA')).toEqual([])
+    expect(registered('SRV')).toEqual([])
+    expect(socket.sent.length === 0 || isGoodbye(socket.sent.at(-1))).toBe(true)
+    socket.receive({ type: 'query', questions: [{ name: `${NAME}.local`, type: 'ANY' }] })
+    await settle()
+    expect(socket.sent.filter((p) => !isGoodbye(p)).length, 'at most the one taken back').toBe(
+      socket.sent.length === 0 ? 0 : socket.sent.length - 1
+    )
   })
 
   it('withdraws the first announcement before publishing a second one', async () => {

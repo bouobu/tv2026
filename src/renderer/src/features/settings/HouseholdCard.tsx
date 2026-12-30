@@ -20,6 +20,54 @@ export function remaining(expiresAt: number, now: number): string {
   return `${Math.floor(secs / 60)} min ${String(secs % 60).padStart(2, '0')} s`
 }
 
+export interface Notice {
+  tone: 'warn' | 'danger'
+  text: string
+}
+
+/** Ce que la carte doit dire à la personne quand ce PC ne partage pas tout, ou plus rien. */
+export function notices(status: HouseholdStatus): Notice[] {
+  const out: Notice[] = []
+  if (!status.available)
+    out.push({
+      tone: 'warn',
+      text: 'Le chiffrement du système n’est pas disponible sur cet ordinateur : la clé partagée ne pourrait pas y être gardée en sécurité, l’association est donc désactivée.'
+    })
+  if (!status.discovery)
+    out.push({
+      tone: 'warn',
+      text: 'La recherche d’appareils sur le réseau ne fonctionne pas sur cet ordinateur (un autre programme ou le pare-feu l’empêche).'
+    })
+  if (status.away)
+    out.push({
+      tone: 'warn',
+      text:
+        status.peers.length === 0
+          ? 'Cet ordinateur ne connaît plus aucun appareil de la maison : il n’échange rien pour le moment. Ouvrez l’application sur un autre appareil de la maison, puis appuyez ici sur « Synchroniser maintenant ».'
+          : 'Cet ordinateur ne reconnaît pas le réseau de la maison : il n’échange rien avec vos autres appareils pour le moment. Si vous êtes bien chez vous (nouvelle box, ou ordinateur tout juste allumé), ouvrez l’application sur un autre appareil de la maison, puis appuyez ici sur « Synchroniser maintenant ».'
+    })
+  if (status.providersDamaged)
+    out.push({
+      tone: 'danger',
+      text: 'Le fichier des connexions de cet ordinateur a été trouvé abîmé. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Vérifiez vos connexions, puis quittez la maison et associez de nouveau cet ordinateur : il retrouvera les fournisseurs des autres appareils.'
+    })
+  if (status.blocked.length > 0)
+    out.push({
+      tone: 'danger',
+      text: `L’adresse de ${status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur). Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils.`
+    })
+  if (status.unshared.length > 0)
+    out.push({
+      tone: 'warn',
+      text: `${
+        status.unshared.length === 1
+          ? 'Ce fournisseur reste sur cet ordinateur seulement : '
+          : 'Ces fournisseurs restent sur cet ordinateur seulement : '
+      }${status.unshared.join(', ')}. Vos autres appareils ne savent pas lire une adresse écrite ainsi ; ajoutez-le-leur à la main si besoin.`
+    })
+  return out
+}
+
 export function HouseholdCard(): ReactElement | null {
   const { show: showToast } = useToast()
   const [status, setStatus] = useState<HouseholdStatus | null>(null)
@@ -94,50 +142,18 @@ export function HouseholdCard(): ReactElement | null {
         le même réseau. Rien ne passe par Internet ni par un compte.
       </p>
 
-      {!status.available && (
-        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Le chiffrement du système n’est pas disponible sur cet ordinateur : la clé partagée ne
-          pourrait pas y être gardée en sécurité, l’association est donc désactivée.
+      {notices(status).map((n) => (
+        <div
+          key={n.text}
+          className={
+            n.tone === 'danger'
+              ? 'mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200'
+              : 'mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200'
+          }
+        >
+          {n.text}
         </div>
-      )}
-      {!status.discovery && (
-        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          La recherche d’appareils sur le réseau ne fonctionne pas sur cet ordinateur (un autre
-          programme ou le pare-feu l’empêche).
-        </div>
-      )}
-      {status.away && (
-        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Cet ordinateur ne reconnaît pas le réseau de la maison : il n’échange rien avec vos autres
-          appareils pour le moment. Si vous êtes bien chez vous (nouvelle box, par exemple), appuyez
-          sur « Synchroniser maintenant ».
-        </div>
-      )}
-      {status.providersDamaged && (
-        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-          Le fichier des connexions de cet ordinateur a été trouvé abîmé. Pour ne rien supprimer par
-          erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de
-          fournisseur. Vérifiez vos connexions, puis quittez la maison et associez de nouveau cet
-          ordinateur : il retrouvera les fournisseurs des autres appareils.
-        </div>
-      )}
-      {status.blocked.length > 0 && (
-        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-          L’adresse de {status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme
-          que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur).
-          Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun
-          changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils.
-        </div>
-      )}
-      {status.unshared.length > 0 && (
-        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          {status.unshared.length === 1
-            ? 'Ce fournisseur reste sur cet ordinateur seulement : '
-            : 'Ces fournisseurs restent sur cet ordinateur seulement : '}
-          {status.unshared.join(', ')}. Vos autres appareils ne savent pas lire une adresse écrite
-          ainsi ; ajoutez-le-leur à la main si besoin.
-        </div>
-      )}
+      ))}
 
       {status.member && (
         <div className="mt-4">

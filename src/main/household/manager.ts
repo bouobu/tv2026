@@ -407,6 +407,11 @@ export class HouseholdManager {
 
   private async syncWithPeerLocked(host: string, port: number): Promise<boolean> {
     if (!this.state.household()) return false
+    // Away from the household's network this PC calls no one either: a call tells its
+    // household tag to whatever answers at a remembered address on a network that isn't home.
+    // Same condition as for listening (see `announce`); changes made meanwhile are recorded
+    // and go at the next sync at home.
+    if (!this.atHome(this.networks()) && this.now() >= this.lookUntil) return false
     try {
       const dev = await this.node.syncWith(host, port)
       this.online.add(dev.id)

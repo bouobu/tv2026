@@ -7,6 +7,7 @@ import type {
 } from '@shared/index'
 import { api, describeError, unwrap } from '../../lib/ipc'
 import { useConnections } from '../../lib/connections'
+import { REMOVED_EVERYWHERE, mustConfirmRemoval, useInHousehold } from '../../lib/household'
 import {
   Badge,
   Button,
@@ -60,6 +61,8 @@ export function MultiConnectionsCard({
   const [formError, setFormError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const inHousehold = useInHousehold()
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult | string>>({})
 
   const openAdd = useCallback(() => {
@@ -297,6 +300,12 @@ export function MultiConnectionsCard({
 
   const handleDelete = useCallback(
     async (profile: IptvConnectionProfile) => {
+      // Shared with the household: said first, done on the second press.
+      if (mustConfirmRemoval(inHousehold, !!profile.baseUrl, confirmDeleteId === profile.id)) {
+        setConfirmDeleteId(profile.id)
+        return
+      }
+      setConfirmDeleteId(null)
       setBusyId(`del:${profile.id}`)
       setStatusMessage(null)
       try {
@@ -310,7 +319,7 @@ export function MultiConnectionsCard({
         setBusyId(null)
       }
     },
-    [reload, onChanged]
+    [reload, onChanged, inHousehold, confirmDeleteId]
   )
 
   return (
@@ -463,11 +472,26 @@ export function MultiConnectionsCard({
                       onClick={() => void handleDelete(c)}
                       className="text-red-300 hover:text-red-200"
                     >
-                      Supprimer
+                      {confirmDeleteId === c.id ? 'Supprimer partout' : 'Supprimer'}
                     </Button>
                   )}
                 </div>
               </div>
+
+              {confirmDeleteId === c.id && (
+                <div className="mt-2.5 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-100">
+                  <p>{REMOVED_EVERYWHERE}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="mt-1.5"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Annuler
+                  </Button>
+                </div>
+              )}
 
               {!c.isMaster && (
                 <label className="mt-2.5 flex w-fit cursor-pointer select-none items-center gap-2 text-xs text-gray-400">
