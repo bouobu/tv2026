@@ -27,6 +27,7 @@ class Home {
   /** How many requests had been made when the titles were grouped. */
   grouped: number[] = []
   grouping: () => void = () => undefined
+  left = false
   states: string[] = []
   fail: (key: string) => Error | null = () => null
   during: (key: string) => void = () => undefined
@@ -61,8 +62,11 @@ class Home {
           const e = this.fail(key)
           if (e) throw e
           this.parts(id).add(part)
+          if (part !== 'live') this.left = true
         },
+        ungrouped: () => this.left,
         group: async () => {
+          this.left = false
           this.grouped.push(this.asked.length)
           this.grouping()
         },
@@ -215,6 +219,37 @@ describe('the first catalogue of a provider received', () => {
     await settle()
     // The one that took its place gets its own catalogue.
     expect(home.asked.slice(2)).toEqual(['a films', 'a series', 'a live'])
+  })
+
+  it('groups what a refresh of another provider left to it, however it ends', async () => {
+    const ends: [string, (home: Home) => void][] = [
+      ['fails', () => undefined],
+      ['removed', (home) => void home.accounts.delete('a')],
+      [
+        'breaks',
+        (home) => {
+          home.free = async () => {
+            home.free = async () => undefined
+            throw new Error('unexpected')
+          }
+        }
+      ]
+    ]
+    for (const [name, end] of ends) {
+      const home = new Home()
+      home.receive('a')
+      home.parts('a').add('live')
+      home.fail = () => named('NETWORK_ERROR')
+      home.during = (key) => {
+        if (key !== 'a films') return
+        home.left = true
+        end(home)
+      }
+      home.start().received('a')
+      await settle()
+      expect(home.grouped, name).toHaveLength(1)
+      expect(home.left, name).toBe(false)
+    }
   })
 
   it('groups nothing when no title came, nor once the app closes', async () => {

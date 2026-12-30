@@ -87,6 +87,13 @@ function firstCatalogues(emit: Emit): FirstCatalogues {
         : part === 'series'
           ? versionsRepo.groupingLater(() => refreshSeries(true, id))
           : refreshLive(true, id),
+    ungrouped: () => {
+      try {
+        return versionsRepo.ungrouped(getDb()).length > 0
+      } catch {
+        return false
+      }
+    },
     group: async () => {
       // « Tout mettre à jour » under way groups everything at its end, minutes from now.
       const later = versionsRepo.updateUnderWay()

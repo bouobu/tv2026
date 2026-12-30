@@ -38,6 +38,11 @@ export interface FirstCatalogueHost {
   /** The parts this connection has nothing of. */
   missing(id: string): CataloguePart[]
   load(part: CataloguePart, id: string): Promise<unknown>
+  /**
+   * Titles are left to group, whoever fetched them: a refresh of another provider that ends
+   * during a request made here leaves its grouping to this.
+   */
+  ungrouped(): boolean
   /** Groups the copies of each title fetched since the last time. Never fails. */
   group(): Promise<void>
   /** What the screens show of an error. */
@@ -147,6 +152,14 @@ export class FirstCatalogues {
             // This one can't go on; the next ones still get theirs.
             if (!this.stop.signal.aborted) this.failed(o.id, e, this.host.missing(o.id))
           }
+          // Its account gone, or stopped by an error: what others left to it is still grouped.
+          if (this.stop.signal.aborted) return
+          if (this.host.ungrouped()) {
+            await this.host.free(o.id, () => undefined, this.stop.signal)
+            if (this.stop.signal.aborted) return
+            await this.host.group()
+            this.host.refreshed()
+          }
         }
       } while (this.again && !this.stop.signal.aborted)
     } finally {
@@ -160,10 +173,7 @@ export class FirstCatalogues {
     const parts = this.host.missing(o.id)
     const lacking: CataloguePart[] = []
     let unreachable = true
-    let ungrouped = false
     const group = async (): Promise<void> => {
-      if (!ungrouped) return
-      ungrouped = false
       this.show(o.id, { state: 'grouping' })
       await new Promise((resolve) => setTimeout(resolve, SHOWN_MS))
       // Closed meanwhile: the next start groups them.
@@ -178,7 +188,7 @@ export class FirstCatalogues {
       // Removed, or replaced by another account, during the wait: nothing is asked for it.
       if (!this.host.holds(o)) return this.gone(o)
       // The guide that comes with the channels can take minutes.
-      if (part === 'live' && ungrouped) {
+      if (part === 'live' && this.host.ungrouped()) {
         await group()
         if (signal.aborted) return
         // What was asked for while the app did not answer is done now: looked at again.
@@ -208,7 +218,6 @@ export class FirstCatalogues {
         return this.gone(o)
       }
       if (loaded) this.host.refreshed()
-      ungrouped ||= loaded && part !== 'live'
       // The same account refused three times in a row can get it blocked.
       if (failure && this.refused(failure.e)) {
         lacking.push(...parts.slice(parts.indexOf(part) + 1))
@@ -216,7 +225,7 @@ export class FirstCatalogues {
       }
     }
     // Its channels were there already, or are not asked for after a refusal.
-    if (ungrouped) {
+    if (this.host.ungrouped()) {
       await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
       await group()
       if (signal.aborted) return

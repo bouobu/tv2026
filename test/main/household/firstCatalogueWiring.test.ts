@@ -218,6 +218,27 @@ describe('the first catalogue, as the app wires it', () => {
     regrouped.mockRestore()
   })
 
+  it('leaves nothing ungrouped of a provider refreshed while the first catalogue of another fails', async () => {
+    start()
+    receive(ONE)
+    await settle()
+    refuses = TWO.baseUrl
+    let refreshed: Promise<unknown> | null = null
+    during = (what) => {
+      if (!what.startsWith(TWO.baseUrl) || refreshed) return
+      // « Actualiser » on the first provider, which has a new film.
+      refreshed = versionsRepo.importThenGroup(getDb, () =>
+        catalogRepo.upsertStreams([film, { ...film, streamId: 8 }], connection(ONE))
+      )
+    }
+    receive(TWO)
+    await settle()
+    await refreshed
+    expect(refreshed).not.toBeNull()
+    expect(firstCatalogueState(connection(TWO))?.state).toBe('failed')
+    expect(versionsRepo.ungrouped(getDb())).toEqual([])
+  })
+
   it('does not wait for the end of « Tout mettre à jour » to go on', async () => {
     let end = (): void => undefined
     const update = versionsRepo.groupingLater(() => new Promise<void>((r) => (end = r)))
