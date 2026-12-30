@@ -21,8 +21,10 @@ import {
   progressRepo,
   seriesRepo,
   syncRecordsRepo,
-  titleChoicesRepo
+  titleChoicesRepo,
+  versionsRepo
 } from '../store'
+import { getDb } from '../store/db'
 import { refreshCatalog } from '../xtream/catalogService'
 import { toErrorCode, XtreamError } from '../xtream/errors'
 import { refreshLive } from '../xtream/liveService'
@@ -81,10 +83,16 @@ function firstCatalogues(emit: Emit): FirstCatalogues {
     missing: missingParts,
     load: (part, id) =>
       part === 'films'
-        ? refreshCatalog(true, id)
+        ? versionsRepo.groupingLater(() => refreshCatalog(true, id))
         : part === 'series'
-          ? refreshSeries(true, id)
+          ? versionsRepo.groupingLater(() => refreshSeries(true, id))
           : refreshLive(true, id),
+    group: async () => {
+      // « Tout mettre à jour » under way groups everything at its end, minutes from now.
+      const later = versionsRepo.updateUnderWay()
+      const done = versionsRepo.groupPending(getDb)
+      if (!later) await done
+    },
     problem: (e) => ({
       code: e instanceof XtreamError ? toErrorCode(e.kind) : 'UNKNOWN',
       message: e instanceof XtreamError ? e.message : ''

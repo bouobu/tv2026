@@ -3,6 +3,7 @@
  * being fetched, waiting for what plays, or not fetched and why.
  */
 import type { CatalogueLoad, ErrorCode, IptvConnectionProfile, SourceScope } from '@shared/index'
+import { GROUPING_TEXT } from './catalogueGrouping'
 import { IpcError, describeError } from './ipc'
 
 const reason = (error: { code: string; message: string }): string =>
@@ -13,6 +14,8 @@ export function catalogueLine(load: CatalogueLoad): string {
   switch (load.state) {
     case 'loading':
       return 'Chargement de son catalogue…'
+    case 'grouping':
+      return GROUPING_TEXT
     case 'waiting':
       return 'Son catalogue se chargera après la lecture ou le téléchargement en cours.'
     case 'failed':
@@ -36,7 +39,7 @@ export function emptyCatalogue(
   scope: SourceScope
 ): { title: string; description: string } | null {
   const loads = shown(connections, scope).flatMap((c) => (c.catalogueLoad ? [c.catalogueLoad] : []))
-  if (loads.some((l) => l.state === 'loading'))
+  if (loads.some((l) => l.state === 'loading' || l.state === 'grouping'))
     return {
       title: 'Chargement du catalogue…',
       description:
@@ -56,6 +59,11 @@ export function emptyCatalogue(
   return null
 }
 
+/** The titles of a provider are being grouped: the app answers nothing for some seconds. */
+export function groupingNow(connections: readonly IptvConnectionProfile[]): string | null {
+  return connections.some((c) => c.catalogueLoad?.state === 'grouping') ? GROUPING_TEXT : null
+}
+
 /** What changed since the last look, to say in passing; at most one line per connection. */
 export function catalogueNews(
   before: readonly IptvConnectionProfile[],
@@ -70,11 +78,7 @@ export function catalogueNews(
           message: `Le catalogue de « ${c.name} » n’a pas pu être chargé. ${reason(c.catalogueLoad.error)}`,
           tone: 'error'
         })
-    } else if (
-      !c.catalogueLoad &&
-      c.configured &&
-      (was?.state === 'loading' || was?.state === 'waiting')
-    )
+    } else if (!c.catalogueLoad && c.configured && was && was.state !== 'failed')
       news.push({ message: `Catalogue de « ${c.name} » chargé.`, tone: 'success' })
   }
   return news
