@@ -120,6 +120,7 @@
       type: state.payload.type,
       id: state.payload.id,
       seriesId: state.payload.seriesId,
+      sourceId: state.payload.sourceId,
       title: state.title,
       positionSecs: Math.floor(state.positionSecs),
       durationSecs: state.durationSecs > 0 ? Math.floor(state.durationSecs) : null

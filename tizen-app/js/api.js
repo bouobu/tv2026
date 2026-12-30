@@ -214,7 +214,7 @@
     }
     if (method === 'POST' && window.TV2026Xtream) {
       if (path === '/api/progress') window.TV2026Xtream.mirrorProgress(options.body, data.entry);
-      if (path === '/api/favorite') window.TV2026Xtream.mirrorFavorite(options.body);
+      if (path === '/api/favorite') window.TV2026Xtream.mirrorFavorite(options.body, data);
     }
     return data;
   }

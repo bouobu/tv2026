@@ -3421,10 +3421,12 @@ export class RemoteServer {
       if ((kind !== 'movie' && kind !== 'series' && kind !== 'live') || !Number.isInteger(id) || id <= 0) {
         throw { status: 400, message: 'Favori invalide.' } satisfies HttpError
       }
+      // La TV ne garde chez elle que les favoris du fournisseur principal.
+      const shared = (sourceId ?? masterId) === masterId
       if (!favorite) {
         deps.removeFavorite(kind, id, sourceId)
         deps.emit(EventChannels.FAVORITES_CHANGED, {})
-        sendJson(res, 200, { ok: true, favorite: false })
+        sendJson(res, 200, { ok: true, favorite: false, shared })
         return
       }
       if (kind === 'movie') {
@@ -3465,7 +3467,7 @@ export class RemoteServer {
         })
       }
       deps.emit(EventChannels.FAVORITES_CHANGED, {})
-      sendJson(res, 200, { ok: true, favorite: true })
+      sendJson(res, 200, { ok: true, favorite: true, shared })
       return
     }
 
