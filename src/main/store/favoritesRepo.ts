@@ -45,25 +45,25 @@ function mapRow(r: FavRow): FavoriteItem {
   }
 }
 
-let liveListener: (() => void) | null = null
+let listener: (() => void) | null = null
 
 /**
- * Called after a favourite channel was starred or un-starred here (on this PC, from the
- * phone or from a TV): the household is told shortly after. One listener; null removes it.
- * What the household sync writes itself (`liveFavouritesRepo.ts`) is not reported.
+ * Called after a favourite was starred or un-starred here (on this PC, from the phone or
+ * from a TV): the household is told shortly after. One listener; null removes it.
+ * What the household sync writes itself (`householdFavouritesRepo.ts`) is not reported.
  */
-export function onLiveFavouriteWritten(fn: (() => void) | null): void {
-  liveListener = fn
+export function onFavouriteWritten(fn: (() => void) | null): void {
+  listener = fn
 }
 
 let accounts: ((sourceId: string) => string | null) | null = null
 
 /**
- * How a channel starred here learns which provider account it is of: the household
+ * How a favourite starred here learns which provider account it is of: the household
  * identity of the account its connection has now, or null (none, or it can't be read).
  * One lookup; null removes it.
  */
-export function onLiveFavouriteAccount(fn: ((sourceId: string) => string | null) | null): void {
+export function onFavouriteAccount(fn: ((sourceId: string) => string | null) | null): void {
   accounts = fn
 }
 
@@ -71,15 +71,14 @@ function accountOf(sourceId: string): string | null {
   try {
     return accounts?.(sourceId) ?? null
   } catch {
-    // Not knowing the account never gets in the way of starring a channel.
+    // Not knowing the account never gets in the way of starring.
     return null
   }
 }
 
-function written(kind: FavoriteKind): void {
-  if (kind !== 'live') return
+function written(): void {
   try {
-    liveListener?.()
+    listener?.()
   } catch {
     // Telling the household never gets in the way of saving.
   }
@@ -97,7 +96,7 @@ export function addFavorite(f: AddFavoriteRequest & { addedAt?: number }): void 
          image = excluded.image,
          container_extension = excluded.container_extension,
          category_id = excluded.category_id,
-         -- Starred again on the provider this connection has now, over a channel of the one
+         -- Starred again on the provider this connection has now, over a favourite of the one
          -- it had before: it is this provider's from here on, and not yet told as such.
          hh = CASE
            WHEN excluded.hh_identity IS NOT NULL AND favorites.hh_identity IS NOT NULL
@@ -110,7 +109,7 @@ export function addFavorite(f: AddFavoriteRequest & { addedAt?: number }): void 
          hh_identity = COALESCE(excluded.hh_identity, favorites.hh_identity)`
     )
     .run({
-      identity: f.kind === 'live' ? accountOf(sourceId) : null,
+      identity: accountOf(sourceId),
       sourceId,
       kind: f.kind,
       itemId: f.itemId,
@@ -120,7 +119,7 @@ export function addFavorite(f: AddFavoriteRequest & { addedAt?: number }): void 
       categoryId: f.categoryId ?? null,
       addedAt: f.addedAt ?? Date.now()
     })
-  written(f.kind)
+  written()
 }
 
 export function removeFavorite(
@@ -131,7 +130,7 @@ export function removeFavorite(
   getDb()
     .prepare('DELETE FROM favorites WHERE source_id = ? AND kind = ? AND item_id = ?')
     .run(sourceId, kind, itemId)
-  written(kind)
+  written()
 }
 
 export function isFavorite(

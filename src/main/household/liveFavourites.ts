@@ -18,14 +18,11 @@
  */
 
 import { UnreadableValue, type LocalValue, type SyncSource } from './engine'
+import { IDENTITY, atHome, sharedConnections, toldUnder, type FavouriteRow } from './favouriteHome'
 import { MAX_REMOTE_ID, type MediaAccounts } from './media'
 import { SyncTypes } from './records'
 
-export interface LiveFavRow {
-  /** The connection id on this PC. */
-  sourceId: string
-  /** The provider's own id of the channel. */
-  itemId: number
+export interface LiveFavRow extends FavouriteRow {
   /** Epoch ms. */
   addedAt: number
   /** The text of the household's record for it; null until it was first told. */
@@ -65,7 +62,6 @@ export interface LiveFavValue {
   at: number
 }
 
-const IDENTITY = /^[0-9a-f]{24}$/
 const WHOLE = /^(0|[1-9]\d{0,15})$/
 /** `pos` is an Int on Android. */
 const MAX_POS = 2 ** 31 - 1
@@ -156,70 +152,13 @@ export class LiveFavSource implements SyncSource {
     private readonly changed: () => void = () => undefined
   ) {}
 
-  /** Connection of each identity and back; the first connection stands for an account. */
-  private shared(): {
-    ofConnection: Map<string, string>
-    ofIdentity: Map<string, string>
-    /** The other connections of an account set up twice here. */
-    twins: Map<string, string>
-  } {
-    const ofConnection = new Map<string, string>()
-    const ofIdentity = new Map<string, string>()
-    const twins = new Map<string, string>()
-    for (const [connection, identity] of this.accounts.identities()) {
-      if (!IDENTITY.test(identity)) continue
-      if (ofIdentity.has(identity)) {
-        twins.set(connection, identity)
-        continue
-      }
-      ofIdentity.set(identity, connection)
-      ofConnection.set(connection, identity)
-    }
-    return { ofConnection, ofIdentity, twins }
-  }
-
-  /**
-   * Every favourite, each under the connection that has its account now. A connection typed
-   * again (after its file was lost, or deleted then set up anew) gets another id: its
-   * favourites follow their account, or the household would read them as removed.
-   */
-  private atHome(shared: ReturnType<LiveFavSource['shared']>): LiveFavRow[] {
-    const away = (rows: LiveFavRow[]): [LiveFavRow, string][] => {
-      const out: [LiveFavRow, string][] = []
-      for (const r of rows) {
-        const home = r.identity === null ? undefined : shared.ofIdentity.get(r.identity)
-        if (home === undefined || home === r.sourceId) continue
-        // Its own connection still has that account (the same one set up twice): it stays.
-        const here = shared.ofConnection.get(r.sourceId) ?? shared.twins.get(r.sourceId)
-        if (here === r.identity) continue
-        out.push([r, home])
-      }
-      return out
-    }
-    let rows = this.store.all()
-    let left = away(rows)
-    // A favourite may find its place still held by one that is itself about to move (two
-    // accounts typed again in the other order): the pass is done again while it moves
-    // some, or that favourite would be left out of this look and told as removed.
-    while (left.length > 0) {
-      for (const [r, home] of left) this.store.rehome(r.sourceId, r.itemId, home)
-      rows = this.store.all()
-      const still = away(rows)
-      if (still.length >= left.length) break
-      left = still
-    }
-    return rows
-  }
-
   snapshot(): Map<string, LocalValue> {
-    const shared = this.shared()
-    const { ofConnection } = shared
-    const rows = this.atHome(shared).filter((r) => {
-      const fits = Number.isInteger(r.itemId) && r.itemId >= 0 && r.itemId <= MAX_REMOTE_ID
-      const now = ofConnection.get(r.sourceId)
-      // Starred on the provider this connection had before: not this provider's channel.
-      return fits && now !== undefined && (r.identity === null || r.identity === now)
-    })
+    const shared = sharedConnections(this.accounts)
+    const rows = atHome(
+      shared,
+      () => this.store.all(),
+      (r, to) => this.store.rehome(r.sourceId, r.itemId, to)
+    ).filter((r) => toldUnder(shared, r) !== null)
     // Where the next channel starred here goes: after the last one of its provider. While
     // this PC knows no place of that provider (before it has heard a household), far enough
     // to go after the ones it will receive, not among them.
@@ -231,7 +170,7 @@ export class LiveFavSource implements SyncSource {
     const out = new Map<string, LocalValue>()
     // The ones starred here since, oldest first, each one place further.
     for (const r of [...rows].sort((a, b) => a.addedAt - b.addedAt)) {
-      const identity = ofConnection.get(r.sourceId)!
+      const identity = toldUnder(shared, r)!
       const key = liveFavKey(identity, r.itemId)
       if (r.hh !== null) {
         // One that said no account takes the one its connection has at this look.
@@ -250,7 +189,7 @@ export class LiveFavSource implements SyncSource {
 
   apply(key: string, value: string | null): boolean {
     const k = parseLiveFavKey(key)
-    const sourceId = this.shared().ofIdentity.get(k.identity)
+    const sourceId = sharedConnections(this.accounts).ofIdentity.get(k.identity)
     if (sourceId === undefined) return false
     if (value === null) {
       const here = this.store.all().find((r) => r.sourceId === sourceId && r.itemId === k.itemId)

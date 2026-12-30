@@ -82,20 +82,21 @@ vi.mock('@main/store', async (original) => ({
     }
   },
   favoritesRepo: {
-    onLiveFavouriteWritten: (fn: (() => void) | null) => {
+    onFavouriteWritten: (fn: (() => void) | null) => {
       starred = fn
     },
-    onLiveFavouriteAccount: (fn: ((sourceId: string) => string | null) | null) => {
+    onFavouriteAccount: (fn: ((sourceId: string) => string | null) | null) => {
       channelAccount = fn
     }
   },
-  liveFavouritesRepo: {
+  householdFavouritesRepo: {
     householdLiveFavourites: { all: () => [] },
-    noteMissingLiveAccounts: (lookup: (sourceId: string) => string | null) => {
+    householdMyList: { all: () => [] },
+    noteMissingFavouriteAccounts: (lookup: (sourceId: string) => string | null) => {
       notedChannels.push(lookup('default'))
       throw new Error('the connections cannot be read')
     },
-    moveLiveAccount: (...args: string[]) => void channelMoves.push(args)
+    moveFavouriteAccount: (...args: string[]) => void channelMoves.push(args)
   },
   syncRecordsRepo: {
     store: {
@@ -147,13 +148,14 @@ describe('the household as the app starts it', () => {
         SyncTypes.SETTING,
         SyncTypes.PROGRESS,
         SyncTypes.WATCHED,
-        SyncTypes.LIVE_FAVORITE
+        SyncTypes.LIVE_FAVORITE,
+        SyncTypes.MY_LIST
       ])
 
       // Before the first look nothing is known of the providers: nothing is concluded
       // about what was watched on them. Nor later, whenever the providers are kept back.
       expect(early).toBe('nothing concluded')
-      for (const media of [options.sources[2]!, options.sources[3]!, options.sources[4]!]) {
+      for (const media of options.sources.slice(2)) {
         expect(reads(media)).toBe('read')
         silent.add(SyncTypes.PROVIDER)
         expect(reads(media), media.type).toBe('nothing concluded')
@@ -219,8 +221,10 @@ describe('the household as the app starts it', () => {
       expect(requestScan).toHaveBeenCalledTimes(scans + 1)
       // What the household changes in them is shown: the screens are told, once.
       const channels = options.sources[4] as unknown as { changed(): void }
+      const myList = options.sources[5] as unknown as { changed(): void }
       channels.changed()
       channels.changed()
+      myList.changed()
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(1)
 

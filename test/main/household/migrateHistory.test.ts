@@ -19,7 +19,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/store/db')
 const { MIGRATIONS, LATEST_VERSION } = await import('../../../src/main/store/schema')
 const repo = await import('../../../src/main/store/progressRepo')
-const liveFavourites = await import('../../../src/main/store/liveFavouritesRepo')
+const liveFavourites = await import('../../../src/main/store/householdFavouritesRepo')
 
 const ACC = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const HELD = '{"pos":754500,"dur":5400123,"title":"Le Film","at":1767000000000}'

@@ -89,7 +89,7 @@ const IDENTITY = /^[0-9a-f]{24}$/
 const WHOLE = /^(0|[1-9]\d{0,15})$/
 
 /** A lone half of a surrogate pair is not written the same way by both apps. */
-function sound(s: string): string {
+export function sound(s: string): string {
   return s.replace(
     /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
     '\uFFFD'
@@ -154,7 +154,7 @@ export function encodeProgress(v: ProgressValue): string {
   })
 }
 
-function object(value: string, what: string): Record<string, unknown> {
+export function object(value: string, what: string): Record<string, unknown> {
   let v: unknown
   try {
     v = JSON.parse(value)
@@ -165,8 +165,8 @@ function object(value: string, what: string): Record<string, unknown> {
   return v as Record<string, unknown>
 }
 
-const whole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v)
-const optional = (v: unknown): v is string | null | undefined =>
+export const whole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v)
+export const optional = (v: unknown): v is string | null | undefined =>
   v === undefined || v === null || typeof v === 'string'
 
 /** Throws [UnreadableValue] for what the Android app would not read either. */

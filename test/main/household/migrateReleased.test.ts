@@ -20,7 +20,7 @@ const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/s
 const { LATEST_VERSION } = await import('../../../src/main/store/schema')
 const progress = await import('../../../src/main/store/progressRepo')
 const favourites = await import('../../../src/main/store/favoritesRepo')
-const liveFavourites = await import('../../../src/main/store/liveFavouritesRepo')
+const householdFavourites = await import('../../../src/main/store/householdFavouritesRepo')
 
 const RELEASED = readFileSync(join(__dirname, '../fixtures/schema-v0.39.3.sql'), 'utf8')
 const ACC = 'a1b2c3d4e5f6a1b2c3d4e5f6'
@@ -306,7 +306,7 @@ describe('the database of the published version, opened by this one', () => {
     // As the app does when it starts: only the connection it can read is noted.
     const lookup = (sourceId: string): string | null => (sourceId === 'default' ? ACC : null)
     expect(progress.noteMissingAccounts(lookup)).toBe(2)
-    expect(liveFavourites.noteMissingLiveAccounts(lookup)).toBe(1)
+    expect(householdFavourites.noteMissingFavouriteAccounts(lookup)).toBe(2)
     expect(rowsOf(getDb(), 'watch_progress')).toEqual(LEFT.watch_progress)
     expect(rowsOf(getDb(), 'favorites')).toEqual(LEFT.favorites)
   })

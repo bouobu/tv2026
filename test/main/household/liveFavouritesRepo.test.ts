@@ -15,7 +15,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 
 const { initDatabase, closeDatabase, getDb } = await import('../../../src/main/store/db')
 const favorites = await import('../../../src/main/store/favoritesRepo')
-const liveRepo = await import('../../../src/main/store/liveFavouritesRepo')
+const liveRepo = await import('../../../src/main/store/householdFavouritesRepo')
 const store = liveRepo.householdLiveFavourites
 
 const ACC = 'a1b2c3d4e5f6a1b2c3d4e5f6'
@@ -65,8 +65,8 @@ describe('favourite channels, as the household sync sees them', () => {
 
   beforeEach(() => {
     getDb().exec('DELETE FROM favorites; DELETE FROM live_streams')
-    favorites.onLiveFavouriteWritten(null)
-    favorites.onLiveFavouriteAccount(null)
+    favorites.onFavouriteWritten(null)
+    favorites.onFavouriteAccount(null)
   })
 
   afterAll(() => {
@@ -150,7 +150,7 @@ describe('favourite channels, as the household sync sees them', () => {
       { sourceId: 'default', itemId: 1, addedAt: 100, hh: '{"pos":2,"at":100}', identity: ACC }
     ])
     // The same with the account known and unchanged.
-    favorites.onLiveFavouriteAccount(() => ACC)
+    favorites.onFavouriteAccount(() => ACC)
     star(1, 600)
     expect(store.all()).toEqual([
       { sourceId: 'default', itemId: 1, addedAt: 100, hh: '{"pos":2,"at":100}', identity: ACC }
@@ -158,7 +158,7 @@ describe('favourite channels, as the household sync sees them', () => {
   })
 
   it('notes the account a channel is starred on, and starts anew one another provider left there', () => {
-    favorites.onLiveFavouriteAccount((sourceId) => (sourceId === 'default' ? ACC : null))
+    favorites.onFavouriteAccount((sourceId) => (sourceId === 'default' ? ACC : null))
     star(1, 100)
     star(2, 100, 'live', 'playlist')
     star(3, 100, 'movie')
@@ -167,11 +167,11 @@ describe('favourite channels, as the household sync sees them', () => {
       { sourceId: 'playlist', itemId: 2, addedAt: 100, hh: null, identity: null }
     ])
     const film = getDb().prepare(`SELECT hh_identity FROM favorites WHERE kind = 'movie'`).get()
-    expect(film, 'films say no account').toEqual({ hh_identity: null })
+    expect(film, 'a film says its account too').toEqual({ hh_identity: ACC })
     // Told to the household; then the connection is given another provider, whose own
     // channel 1 is starred: not the old one's any more, and not yet told.
     store.keep('default', 1, '{"pos":2,"at":100}', ACC)
-    favorites.onLiveFavouriteAccount(() => OTHER)
+    favorites.onFavouriteAccount(() => OTHER)
     star(1, 900)
     expect(store.all().find((r) => r.itemId === 1)).toEqual({
       sourceId: 'default',
@@ -181,7 +181,7 @@ describe('favourite channels, as the household sync sees them', () => {
       identity: OTHER
     })
     // An account that can't be read never gets in the way, and keeps what the row said.
-    favorites.onLiveFavouriteAccount(() => {
+    favorites.onFavouriteAccount(() => {
       throw new Error('the connections file cannot be read')
     })
     star(1, 950)
@@ -196,11 +196,11 @@ describe('favourite channels, as the household sync sees them', () => {
     store.keep('default', 1, '{"pos":0,"at":100}', OTHER)
     star(5, 100)
     const asked: string[] = []
-    const noted = liveRepo.noteMissingLiveAccounts((sourceId) => {
+    const noted = liveRepo.noteMissingFavouriteAccounts((sourceId) => {
       asked.push(sourceId)
       return sourceId === 'playlist' ? null : ACC
     })
-    expect(noted).toBe(2)
+    expect(noted, 'two channels and the film').toBe(3)
     expect(asked.sort()).toEqual(['default', 'playlist', 'second'])
     expect(
       store
@@ -214,15 +214,15 @@ describe('favourite channels, as the household sync sees them', () => {
       [5, ACC]
     ])
     const film = getDb().prepare(`SELECT hh_identity FROM favorites WHERE kind = 'movie'`).get()
-    expect(film).toEqual({ hh_identity: null })
+    expect(film).toEqual({ hh_identity: ACC })
   })
 
   it('moves to its new account the channels of a connection edited in place, and nothing else', () => {
-    favorites.onLiveFavouriteAccount((sourceId) => (sourceId === 'default' ? ACC : OTHER))
+    favorites.onFavouriteAccount((sourceId) => (sourceId === 'default' ? ACC : OTHER))
     star(1, 100)
     star(2, 100, 'live', 'second')
     const NEW = '0123456789abcdef01234567'
-    liveRepo.moveLiveAccount('default', ACC, NEW)
+    liveRepo.moveFavouriteAccount('default', ACC, NEW)
     expect(
       store
         .all()
@@ -235,7 +235,7 @@ describe('favourite channels, as the household sync sees them', () => {
   })
 
   it('moves a favourite under the connection that has its account now', () => {
-    favorites.onLiveFavouriteAccount(() => ACC)
+    favorites.onFavouriteAccount(() => ACC)
     star(1, 100, 'live', 'c-old')
     star(2, 200, 'live', 'c-old')
     star(3, 300, 'live', 'c-old')
@@ -243,7 +243,7 @@ describe('favourite channels, as the household sync sees them', () => {
     // Channel 2 is already starred under the new connection, not told yet; channel 3's
     // place is taken by another provider's channel.
     star(2, 900, 'live', 'c-new')
-    favorites.onLiveFavouriteAccount(() => OTHER)
+    favorites.onFavouriteAccount(() => OTHER)
     star(3, 950, 'live', 'c-new')
     store.rehome('c-old', 1, 'c-new')
     store.rehome('c-old', 2, 'c-new')
@@ -264,14 +264,14 @@ describe('favourite channels, as the household sync sees them', () => {
 
   it('tells of a channel starred or un-starred by the screens, and not of what the sync writes', () => {
     let told = 0
-    favorites.onLiveFavouriteWritten(() => void told++)
+    favorites.onFavouriteWritten(() => void told++)
     star(1, 100)
     expect(told).toBe(1)
     star(9, 100, 'movie')
     favorites.removeFavorite('movie', 9)
-    expect(told, 'films are not the household’s favourite channels').toBe(1)
+    expect(told, 'films are told too: « Ma liste »').toBe(3)
     favorites.removeFavorite('live', 1)
-    expect(told).toBe(2)
+    expect(told).toBe(4)
     channel(5, 'Arte')
     store.put({
       sourceId: 'default',
@@ -282,9 +282,9 @@ describe('favourite channels, as the household sync sees them', () => {
     })
     store.keep('default', 5, '{"pos":1,"at":700}', ACC)
     store.remove('default', 5)
-    expect(told).toBe(2)
+    expect(told).toBe(4)
     // A listener that throws never gets in the way of saving.
-    favorites.onLiveFavouriteWritten(() => {
+    favorites.onFavouriteWritten(() => {
       throw new Error('no')
     })
     star(1, 100)
