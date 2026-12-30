@@ -149,6 +149,17 @@ describe('navigation', () => {
     expect(nav.current().section).toBe('live')
   })
 
+  it('une autre version prend la place de la fiche : Retour mène où celle-ci menait', () => {
+    const nav = createNav(memoryHistory())
+    nav.push(film)
+    const before = nav.current().pageId
+    nav.replace({ page: 'movie', id: 8, sourceId: 'a' })
+    expect(nav.current()).toMatchObject({ route: { id: 8, sourceId: 'a' }, scrollTop: 0 })
+    expect(nav.current().pageId, 'une autre page, qui ne garde rien').not.toBe(before)
+    nav.back()
+    expect(nav.current().route).toEqual(home)
+  })
+
   it('une feuille en remplace une autre, et une page remplace la feuille', () => {
     const history = memoryHistory()
     const nav = createNav(history)

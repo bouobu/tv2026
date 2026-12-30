@@ -537,16 +537,18 @@
   function sourceAttr(item) {
     return item.sourceId ? ' data-source="' + esc(item.sourceId) + '"' : '';
   }
-  function titlePath(kind, id, sourceId) {
-    return '/api/' + kind + '?id=' + id + (sourceId ? '&sourceId=' + encodeURIComponent(sourceId) : '');
+  /** `latest`: the copy of the title watched last (a card), not this one (a favorite, something to resume). */
+  function titlePath(kind, id, sourceId, latest) {
+    return '/api/' + kind + '?id=' + id +
+      (sourceId ? '&sourceId=' + encodeURIComponent(sourceId) + (latest ? '&latest=1' : '') : '');
   }
 
   function cardHtml(kind, item, opts) {
     var o = opts || {};
-    var badge = o.badge || (item.local ? 'Local' : '');
+    var badge = o.badge || (item.local ? 'Local' : item.versionCount > 1 ? item.versionCount + ' versions' : '');
     var pct = Math.max(0, Math.min(100, Number(o.progressPct) || 0));
     var imgSrc = safeImgUrl(item.image);
-    return '<button type="button" class="poster-card focusable" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '"' + sourceAttr(item) + '>' +
+    return '<button type="button" class="poster-card focusable" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '"' + sourceAttr(item) + (o.exact ? ' data-exact="1"' : '') + '>' +
       '<div class="poster-img-wrap">' +
         (imgSrc ? '<img src="' + esc(imgSrc) + '" alt="" data-hide-err="1" />' : '<div class="poster-fb"><span class="poster-fb-title">' + esc(item.title) + '</span></div>') +
         (badge ? '<span class="tag-tl">' + esc(badge) + '</span>' : '') +
@@ -579,10 +581,11 @@
         var kind = this.getAttribute('data-kind');
         var id = Number(this.getAttribute('data-id'));
         var sourceId = this.getAttribute('data-source') || undefined;
+        var latest = !this.getAttribute('data-exact');
         if (kind === 'library-movie') openLibraryMovie(id);
         else if (kind === 'library-series') openLibrarySeries(id);
-        else if (kind === 'movie') void openMovieDetail(id, sourceId);
-        else if (kind === 'series') void openSeriesDetail(id, sourceId);
+        else if (kind === 'movie') void openMovieDetail(id, sourceId, latest);
+        else if (kind === 'series') void openSeriesDetail(id, sourceId, latest);
         else if (kind === 'resume-ep') {
           var hit = (S.resume && S.resume.items || []).find(function (x) { return x.kind === 'series' && x.id === id && (x.sourceId || undefined) === sourceId; });
           if (hit && hit.seriesId) {
@@ -979,6 +982,7 @@
         if (vod.length) {
           rHtml += '<div class="poster-grid">' + vod.map(function (it) {
             return cardHtml(it.kind === 'series' ? 'resume-ep' : 'movie', it, {
+              exact: true,
               progressPct: it.durationSecs > 0 ? Math.round((it.positionSecs / it.durationSecs) * 100) : 0,
               sub: 'À ' + fmtTime(it.positionSecs)
             });
@@ -1004,8 +1008,8 @@
         var fHtml = '';
         if (fav.movies.length || fav.series.length) {
           fHtml += '<div class="poster-grid">' +
-            fav.movies.map(function (m) { return cardHtml('movie', m); }).join('') +
-            fav.series.map(function (s) { return cardHtml('series', s); }).join('') +
+            fav.movies.map(function (m) { return cardHtml('movie', m, { exact: true }); }).join('') +
+            fav.series.map(function (s) { return cardHtml('series', s, { exact: true }); }).join('') +
             '</div>';
         }
         if (fav.live.length) {
@@ -1447,7 +1451,7 @@
     var imgSrc = safeImgUrl(it.image);
     var pct = it.durationSecs > 0 ? Math.max(2, Math.min(100, Math.round((it.positionSecs / it.durationSecs) * 100))) : 0;
     var kind = it.kind === 'series' ? 'resume-ep' : 'movie';
-    return '<button type="button" class="wide-card focusable" data-kind="' + kind + '" data-id="' + esc(it.id) + '"' + sourceAttr(it) + '>' +
+    return '<button type="button" class="wide-card focusable" data-kind="' + kind + '" data-id="' + esc(it.id) + '"' + sourceAttr(it) + ' data-exact="1">' +
       '<div class="wide-img">' +
         (imgSrc ? '<img src="' + esc(imgSrc) + '" alt="" data-hide-err="1" />' : '') +
         (it.local ? '<span class="chip ok">Téléchargé</span>' : '') +
@@ -1598,7 +1602,7 @@
         if (hero.kind === 'episode') {
           if (hero.seriesId) void openSeriesDetail(hero.seriesId, hero.sourceId);
         } else {
-          void openMovieDetail(hero.id, hero.sourceId);
+          void openMovieDetail(hero.id, hero.sourceId, !hero.startSecs);
         }
       };
       if (hero.kind === 'movie') {
@@ -1647,6 +1651,26 @@
     S.detailSeq++;
     el('detailOverlay').classList.add('hidden');
     if (S.lastGridFocus && document.body.contains(S.lastGridFocus)) S.lastGridFocus.focus();
+  }
+
+  /** The copies of the title, when it has several: « Version  FR · 4K  VOSTFR · HD ». */
+  function versionsHtml(versions) {
+    if (!versions || versions.length < 2) return '';
+    return '<div class="detail-versions" role="group" aria-label="Version"><span>Version</span>' +
+      versions.map(function (v, i) {
+        return '<button type="button" class="ver-btn focusable' + (v.current ? ' active' : '') + '" data-ver="' + i + '" aria-pressed="' + Boolean(v.current) + '">' + esc(v.label) + '</button>';
+      }).join('') + '</div>';
+  }
+
+  /** Another copy opens in place of this one, the focus staying on the picker. */
+  function bindVersions(versions, open) {
+    var btns = el('detailPanel').querySelectorAll('[data-ver]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].onclick = function () {
+        var at = Number(this.getAttribute('data-ver'));
+        if (!versions[at].current) void open(versions[at].id, versions[at].sourceId, false, '[data-ver="' + at + '"]');
+      };
+    }
   }
 
   function epRowHtml(attr, idx, num, title, durationSecs, resumeSecs, watched, local, queuedNow) {
@@ -1724,12 +1748,14 @@
     }
   }
 
-  async function openMovieDetail(id, sourceId) {
+  async function openMovieDetail(id, sourceId, latest, focusSel) {
     var seq = ++S.detailSeq;
     openDetail('<div class="empty-msg">Chargement de la fiche…</div>');
     try {
-      var m = await window.TV2026Api.get(titlePath('movie', id, sourceId));
+      var m = await window.TV2026Api.get(titlePath('movie', id, sourceId, latest));
       if (seq !== S.detailSeq || !S.detailOpen) return;
+      // The copy shown may be another than the card's.
+      if (sourceId && m.sourceId) { id = m.id; sourceId = m.sourceId; }
       var score = m.tmdbRating ? (fmtScore(m.tmdbRating) + ' TMDB') : fmtScore(m.rating);
       var imgSrc = safeImgUrl(m.image);
       var meta = [];
@@ -1751,10 +1777,12 @@
             '<button type="button" id="dFav" class="tv-btn focusable' + (m.favorite ? ' is-on' : '') + '">' + favLabel(m.favorite) + '</button>' +
             (m.local || window.TV2026Api.isDirectMode() ? '' : '<button type="button" id="dDl" class="tv-btn focusable">Télécharger sur le PC</button>') +
           '</div>' +
+          versionsHtml(m.versions) +
           (pct ? '<div class="detail-progress"><div style="width:' + pct + '%"></div></div>' : '') +
           factsHtml([['Réalisation', m.director], ['Avec', m.cast]]) +
         '</div>';
-      openDetail(h, m.image);
+      openDetail(h, m.image, focusSel);
+      bindVersions(m.versions, openMovieDetail);
       el('dPlay').onclick = function () { void window.TV2026Player.play(withSource({ type: 'movie', id: id }, sourceId), { title: m.title, startSecs: m.resumeSecs || 0 }); };
       if (el('dStart')) el('dStart').onclick = function () { void window.TV2026Player.play(withSource({ type: 'movie', id: id }, sourceId), { title: m.title, fromStart: true }); };
       el('dFav').onclick = async function () {
@@ -1783,12 +1811,13 @@
     }
   }
 
-  async function openSeriesDetail(id, sourceId) {
+  async function openSeriesDetail(id, sourceId, latest, focusSel) {
     var seq = ++S.detailSeq;
     openDetail('<div class="empty-msg">Chargement des saisons…</div>');
     try {
-      var s = await window.TV2026Api.get(titlePath('series', id, sourceId));
+      var s = await window.TV2026Api.get(titlePath('series', id, sourceId, latest));
       if (seq !== S.detailSeq || !S.detailOpen) return;
+      if (sourceId && s.sourceId) { id = s.id; sourceId = s.sourceId; }
       var pickSeason = function () {
         for (var a = 0; a < s.seasons.length; a++) {
           var eps = s.seasons[a].episodes;
@@ -1852,6 +1881,7 @@
               '<button type="button" id="sFav" class="tv-btn focusable' + (s.favorite ? ' is-on' : '') + '">' + favLabel(s.favorite) + '</button>' +
               (season && !window.TV2026Api.isDirectMode() ? '<button type="button" id="sDlSeason" class="tv-btn focusable"><span class="key-dot key-yellow" aria-hidden="true"></span>Télécharger la saison ' + season.seasonNumber + '</button>' : '') +
             '</div>' +
+            versionsHtml(s.versions) +
           '</div>' +
           '<div class="series-layout">' +
             '<div class="season-col">' + tabs + '</div>' +
@@ -1859,6 +1889,7 @@
           '</div>';
         openDetail(h, s.image, focusSel || ('[data-ep-idx="' + focusIdx + '"]'));
         el('dBack').onclick = closeDetail;
+        bindVersions(s.versions, openSeriesDetail);
         el('sFav').onclick = async function () {
           try {
             var r = await window.TV2026Api.post('/api/favorite', withSource({ kind: 'series', id: id, favorite: !s.favorite, title: s.title, image: s.image }, sourceId));
@@ -1912,7 +1943,7 @@
           }
         }
       };
-      draw();
+      draw(focusSel);
     } catch (e) {
       if (seq !== S.detailSeq || !S.detailOpen) return;
       openDetail('<div class="empty-msg">' + esc(e.message) + '</div>');

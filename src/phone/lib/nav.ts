@@ -9,9 +9,10 @@ export type Section = 'home' | 'movies' | 'series' | 'live' | 'mine'
 
 export type Route =
   | { page: 'section'; section: Section }
-  | { page: 'movie'; id: number; sourceId?: string }
+  /** `latest` : une carte, qui ouvre la copie du titre regardée en dernier. */
+  | { page: 'movie'; id: number; sourceId?: string; latest?: boolean }
   /** `episodeId` : celui à proposer, venu d'une reprise. */
-  | { page: 'series'; id: number; sourceId?: string; episodeId?: number }
+  | { page: 'series'; id: number; sourceId?: string; latest?: boolean; episodeId?: number }
   | { page: 'libraryMovie'; libraryId: number }
   | { page: 'librarySeries'; key: string }
   | { page: 'search' }
@@ -37,6 +38,8 @@ export interface NavView {
 export interface Nav {
   /** Ouvre une page. D'une rubrique à l'autre, l'entrée est remplacée. */
   push(route: Route): void
+  /** Ouvre une page à la place de celle-ci : Retour mène où celle-ci menait. */
+  replace(route: Route): void
   /** Ouvre une feuille, à la place de celle déjà ouverte. `data` : valeurs copiables, sans fonction. */
   openSheet(name: SheetName, data?: unknown): void
   /** Ferme la feuille, sinon revient à la page précédente. */
@@ -153,6 +156,9 @@ export function createNav(history: NavHistory): Nav {
         const sideways = route.page === 'section' && entry.route.page === 'section'
         go({ route, sheet: null, scrollTop: 0, pageId: newId() }, sideways || entry.sheet !== null)
       })
+    },
+    replace(route) {
+      whenSettled(() => go({ route, sheet: null, scrollTop: 0, pageId: newId() }, true))
     },
     openSheet(name, data) {
       whenSettled(() => {

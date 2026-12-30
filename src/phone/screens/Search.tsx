@@ -2,6 +2,7 @@
  * La recherche : le champ reste au-dessus du clavier, les résultats sont rangés
  * par type. Le texte, la portée et les résultats restent en revenant d'une fiche.
  */
+import { versionsBadge } from '@shared/displayName'
 import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type {
   CatalogItem,
@@ -462,18 +463,29 @@ function Posters({
   return (
     <Layout>
       {items.map(
-        ({ id, sourceId, sourceName, title, image, local, localEpisodes, lang, rating }) => (
+        ({
+          id,
+          sourceId,
+          sourceName,
+          title,
+          image,
+          local,
+          localEpisodes,
+          lang,
+          rating,
+          versionCount
+        }) => (
           <TitleCard
             key={titleKey({ kind, sourceId, id })}
             title={title}
             image={image}
-            badge={local ? 'Sur le PC' : sourceName}
+            badge={local ? 'Sur le PC' : (versionsBadge({ versionCount }) ?? sourceName)}
             episodes={localEpisodes}
             lang={lang}
             rating={rating}
             onOpen={() => {
               remember()
-              push({ page: kind, id, sourceId })
+              push({ page: kind, id, sourceId, latest: true })
             }}
           />
         )

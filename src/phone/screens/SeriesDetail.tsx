@@ -3,11 +3,10 @@ import { IconDownload } from '@renderer/components/ui/icons'
 import { Spinner } from '@renderer/components/ui/Spinner'
 import type { EpisodeDetail, SeasonDetail, SeriesDetail as Series } from '@shared/types/phoneApi'
 import { downloadEpisode, downloadKey, downloadSeason } from '../lib/actions'
-import { titleKey } from '../lib/format'
 import { launch } from '../lib/launch'
 import { fmtLength } from '../lib/mine'
 import { nav, useNav, type Route } from '../lib/nav'
-import { titleParams, usePageData } from '../lib/pageData'
+import { useTitlePage } from '../lib/pageData'
 import { isBusy, patch, peek, useSending } from '../lib/resource'
 import {
   episodeName,
@@ -28,18 +27,15 @@ import { Frame } from '../ui/Frame'
 import { BackHeader, TargetButton } from '../ui/Header'
 import { PageState } from '../ui/PageState'
 import { PlayBar } from '../ui/PlayBar'
+import { VersionChips } from '../ui/VersionChips'
 
 export function SeriesDetail({
-  route: { id, sourceId, episodeId }
+  route
 }: {
   route: Extract<Route, { page: 'series' }>
 }): ReactElement {
-  const page = titleKey({ kind: 'series', sourceId, id })
-  const { data, error, retry, read } = usePageData<Series>(
-    page,
-    '/api/series',
-    titleParams(id, sourceId)
-  )
+  const { episodeId } = route
+  const { page, data, error, retry, read } = useTitlePage<Series>('series', route)
   const screen = usePhone((s) => s.target.screen)
 
   // Ce qui était déjà lu en arrivant peut dater d'avant la dernière lecture.
@@ -59,7 +55,7 @@ export function SeriesDetail({
   const { season: shown, episode: current } = data
     ? openSeries(data, episodeId, kept ?? {}, held)
     : { season: undefined, episode: null }
-  const series = data && { ...data, sourceId: data.sourceId ?? sourceId }
+  const series = data && { ...data, sourceId: data.sourceId ?? route.sourceId }
 
   return (
     <Frame
@@ -68,7 +64,7 @@ export function SeriesDetail({
           {series && (
             <FavoriteButton
               page={page}
-              title={{ kind: 'series', id, sourceId: series.sourceId }}
+              title={{ kind: 'series', id: series.id, sourceId: series.sourceId }}
               favorite={series.favorite}
               iconOnly
             />
@@ -90,6 +86,7 @@ export function SeriesDetail({
       {series ? (
         <>
           <About series={series} />
+          <VersionChips kind="series" versions={series.versions} />
           {series.seasons.length > 1 && shown && (
             <SeasonChips
               seasons={series.seasons}

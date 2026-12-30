@@ -177,25 +177,6 @@ function titlesPage(
   return { items, total: best.total }
 }
 
-/** Every copy, one by one, as the provider names them: what the phone and the TVs list. */
-function copiesPage(
-  where: string,
-  params: readonly (string | number)[],
-  order: string,
-  orderParams: readonly (string | number)[],
-  offset: number,
-  pageSize: number
-): { items: VodStream[]; total: number } {
-  const db = getDb()
-  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM vod_streams s ${where}`).get(...params) as {
-    n: number
-  }
-  const rows = db
-    .prepare(`${STREAM_SELECT} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...params, ...orderParams, pageSize, offset) as StreamRow[]
-  return { items: rows.map(mapStream), total: n }
-}
-
 /**
  * Langue / Sous-titres filter on the bare indexed columns (idx_vod_streams_lang):
  * no COALESCE over vod_file_check, so 30k movies stay an index lookup.
@@ -331,15 +312,9 @@ const SORT_COLUMNS: Record<NonNullable<ListStreamsRequest['sortBy']>, string> = 
 }
 const NAME_ORDER = 's.name COLLATE NOCASE'
 
-/** `titles`: one card per title. `copies`: every copy, for screens without a version picker. */
-export type Listing = 'titles' | 'copies'
-
-function sortColumn(sortBy: ListStreamsRequest['sortBy'], listing: Listing): string {
+function sortColumn(sortBy: ListStreamsRequest['sortBy']): string {
   const key = sortBy ?? 'name'
-  if (!Object.hasOwn(SORT_COLUMNS, key) || (key === 'name' && listing === 'copies')) {
-    return NAME_ORDER
-  }
-  return SORT_COLUMNS[key]
+  return Object.hasOwn(SORT_COLUMNS, key) ? SORT_COLUMNS[key] : NAME_ORDER
 }
 
 /**
@@ -350,15 +325,14 @@ const SAME_PLACE = 's.name COLLATE NOCASE, s.source_id, s.stream_id'
 
 export function listStreams(
   req: ListStreamsRequest,
-  sourceIds?: readonly string[],
-  listing: Listing = 'titles'
+  sourceIds?: readonly string[]
 ): Page<VodStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
   if (ids.length === 0) return { items: [], page, pageSize, total: 0 }
   const offset = (page - 1) * pageSize
-  const sortCol = sortColumn(req.sortBy, listing)
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const clauses = [sourceInClause('s.source_id', ids)]
@@ -374,11 +348,8 @@ export function listStreams(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const order = `${sortCol} ${dir}`
-  const { items, total } =
-    listing === 'copies'
-      ? copiesPage(where, params, order, [], offset, pageSize)
-      : titlesPage(where, params, ids, `${order}, ${SAME_PLACE}`, [], offset, pageSize)
+  const order = `${sortCol} ${dir}, ${SAME_PLACE}`
+  const { items, total } = titlesPage(where, params, ids, order, [], offset, pageSize)
 
   return { items, page, pageSize, total }
 }
@@ -417,8 +388,7 @@ export function listVersions(
 
 export function searchStreams(
   req: SearchRequest,
-  sourceIds?: readonly string[],
-  listing: Listing = 'titles'
+  sourceIds?: readonly string[]
 ): Page<VodStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
@@ -428,7 +398,7 @@ export function searchStreams(
   // Accent-insensitive, words in any order (see searchText.ts).
   const match = nameSearch('s.name', req.query)
   if (!match) return { items: [], page, pageSize, total: 0 }
-  const sortCol = sortColumn(req.sortBy, listing)
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const catClause = req.categoryId ? 'AND s.category_id = ?' : ''
@@ -445,18 +415,15 @@ export function searchStreams(
   const relParams = rel?.params ?? []
   // A title is found by any of its copies ("Arrival" finds « Premier Contact »'s English
   // copy); the card is the best copy among those found.
-  const { items, total } =
-    listing === 'copies'
-      ? copiesPage(where, baseParams, orderClause, relParams, offset, pageSize)
-      : titlesPage(
-          where,
-          baseParams,
-          ids,
-          `${orderClause}, ${SAME_PLACE}`,
-          relParams,
-          offset,
-          pageSize
-        )
+  const { items, total } = titlesPage(
+    where,
+    baseParams,
+    ids,
+    `${orderClause}, ${SAME_PLACE}`,
+    relParams,
+    offset,
+    pageSize
+  )
 
   return { items, page, pageSize, total }
 }

@@ -195,6 +195,8 @@ export interface CatalogItem {
   /** Séries seulement. */
   localEpisodes?: number
   lang: string | null
+  /** Combien de copies a ce titre parmi les sources affichées. */
+  versionCount?: number
 }
 
 export interface ChannelItem {
@@ -303,6 +305,16 @@ export interface LiveNowResponse {
 
 // --- Fiches (GET /api/movie, /api/series) ---
 
+/** Une copie du titre d'une fiche : ce que propose le choix de version. */
+export interface TitleVersion {
+  id: number
+  sourceId: string
+  /** « FR · 4K · MKV », avec la source quand les copies viennent de plusieurs. */
+  label: string
+  /** Celle que montre la fiche. */
+  current: boolean
+}
+
 export interface MovieDetail {
   id: number
   sourceId?: string
@@ -324,6 +336,8 @@ export interface MovieDetail {
   resumeSecs: number
   watched: boolean
   favorite: boolean
+  /** Vide quand le titre n'a qu'une copie. */
+  versions: TitleVersion[]
 }
 
 export interface EpisodeDetail {
@@ -355,6 +369,8 @@ export interface SeriesDetail {
   genre: string | null
   plot: string | null
   favorite: boolean
+  /** Vide quand le titre n'a qu'une copie. */
+  versions: TitleVersion[]
   seasons: SeasonDetail[]
 }
 

@@ -28,8 +28,10 @@ import {
   progressRepo,
   recoRepo,
   seriesRepo,
-  settingsRepo
+  settingsRepo,
+  titleChoicesRepo
 } from '../store'
+import { titleCopies } from './titleCopies'
 import { householdTitleWatched } from '../household/service'
 import { getVodInfo, refreshCatalog } from '../xtream/catalogService'
 import { getShortEpg, refreshGuide, refreshLive, searchGuide } from '../xtream/liveService'
@@ -70,18 +72,16 @@ export function wireRemoteServer(emit: EventEmitterFn): void {
     listCompletedMovieIds: downloadsRepo.listCompletedStreamIds,
 
     listVodCategories: (sourceIds) => catalogRepo.listCategories(sourceIds),
-    // The phone and the TVs have no version picker: every copy is listed, or the ones behind
-    // a title's card could not be reached.
-    listVodStreams: (req, sourceIds) => catalogRepo.listStreams(req, sourceIds, 'copies'),
-    searchVodStreams: (req, sourceIds) => catalogRepo.searchStreams(req, sourceIds, 'copies'),
+    listVodStreams: (req, sourceIds) => catalogRepo.listStreams(req, sourceIds),
+    searchVodStreams: (req, sourceIds) => catalogRepo.searchStreams(req, sourceIds),
     getVodStream: (id, sourceId) => catalogRepo.getStream(id, sourceId),
     getVodInfo: (id, sourceId) =>
       getVodInfo(id, sourceId).catch(() => catalogRepo.getCachedVodInfo(id, undefined, sourceId)),
     catalogCounts: (sourceIds) => catalogRepo.catalogCounts(sourceIds),
 
     listSeriesCategories: (sourceIds) => seriesRepo.listCategories(sourceIds),
-    listSeries: (req, sourceIds) => seriesRepo.listSeries(req, sourceIds, 'copies'),
-    searchSeries: (req, sourceIds) => seriesRepo.searchSeries(req, sourceIds, 'copies'),
+    listSeries: (req, sourceIds) => seriesRepo.listSeries(req, sourceIds),
+    searchSeries: (req, sourceIds) => seriesRepo.searchSeries(req, sourceIds),
     getSeries: (id, sourceId) => seriesRepo.getSeries(id, sourceId),
     getSeriesInfo: (id, sourceId) => getSeriesInfo(id, sourceId),
     getCachedSeriesInfo: (id, sourceId) =>
@@ -110,6 +110,8 @@ export function wireRemoteServer(emit: EventEmitterFn): void {
     getProgress: (kind, itemId, sourceId) => progressRepo.getProgress(kind, itemId, sourceId),
     saveProgress: progressRepo.saveProgress,
     titleWatched: householdTitleWatched,
+    titleVersions: titleCopies,
+    titlePlayed: (kind, sourceId, itemId) => titleChoicesRepo.played(kind, sourceId, itemId),
 
     listActiveDownloads: () =>
       downloadManager.list().map((d) => ({

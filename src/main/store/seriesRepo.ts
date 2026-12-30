@@ -16,7 +16,6 @@ import { LANG_TAGS_VERSION, languageTagsFor } from '@shared/languages'
 import { getDb } from './db'
 import { nameRelevanceOrder, nameSearch } from './searchText'
 import { langClause } from './langFilter'
-import type { Listing } from './catalogRepo'
 import {
   bestCopiesSql,
   copiesByTitle,
@@ -142,25 +141,6 @@ function titlesPage(
     versionCount: Math.max(1, copies.get(r.group_key ?? '')?.length ?? 1)
   }))
   return { items, total: best.total }
-}
-
-/** Every copy, one by one, as the provider names them: what the phone and the TVs list. */
-function copiesPage(
-  where: string,
-  params: readonly (string | number)[],
-  order: string,
-  orderParams: readonly (string | number)[],
-  offset: number,
-  pageSize: number
-): { items: SeriesStream[]; total: number } {
-  const db = getDb()
-  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM series ${where}`).get(...params) as {
-    n: number
-  }
-  const rows = db
-    .prepare(`SELECT * FROM series ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...params, ...orderParams, pageSize, offset) as SeriesRow[]
-  return { items: rows.map(mapSeries), total: n }
 }
 
 // --- categories ---
@@ -289,12 +269,9 @@ const SORT_COLUMNS: Record<NonNullable<ListSeriesRequest['sortBy']>, string> = {
 }
 const NAME_ORDER = 'series.name COLLATE NOCASE'
 
-function sortColumn(sortBy: ListSeriesRequest['sortBy'], listing: Listing): string {
+function sortColumn(sortBy: ListSeriesRequest['sortBy']): string {
   const key = sortBy ?? 'name'
-  if (!Object.hasOwn(SORT_COLUMNS, key) || (key === 'name' && listing === 'copies')) {
-    return NAME_ORDER
-  }
-  return SORT_COLUMNS[key]
+  return Object.hasOwn(SORT_COLUMNS, key) ? SORT_COLUMNS[key] : NAME_ORDER
 }
 
 /**
@@ -305,15 +282,14 @@ const SAME_PLACE = 'series.name COLLATE NOCASE, series.source_id, series.series_
 
 export function listSeries(
   req: ListSeriesRequest,
-  sourceIds?: readonly string[],
-  listing: Listing = 'titles'
+  sourceIds?: readonly string[]
 ): Page<SeriesStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
   if (ids.length === 0) return { items: [], page, pageSize, total: 0 }
   const offset = (page - 1) * pageSize
-  const sortCol = sortColumn(req.sortBy, listing)
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const clauses = [sourceInClause('source_id', ids)]
@@ -329,19 +305,15 @@ export function listSeries(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const order = `${sortCol} ${dir}`
-  const { items, total } =
-    listing === 'copies'
-      ? copiesPage(where, params, order, [], offset, pageSize)
-      : titlesPage(where, params, ids, `${order}, ${SAME_PLACE}`, [], offset, pageSize)
+  const order = `${sortCol} ${dir}, ${SAME_PLACE}`
+  const { items, total } = titlesPage(where, params, ids, order, [], offset, pageSize)
 
   return { items, page, pageSize, total }
 }
 
 export function searchSeries(
   req: SearchSeriesRequest,
-  sourceIds?: readonly string[],
-  listing: Listing = 'titles'
+  sourceIds?: readonly string[]
 ): Page<SeriesStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
@@ -351,7 +323,7 @@ export function searchSeries(
   // Accent-insensitive, words in any order (see searchText.ts).
   const match = nameSearch('name', req.query)
   if (!match) return { items: [], page, pageSize, total: 0 }
-  const sortCol = sortColumn(req.sortBy, listing)
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const lang = langClause(req.lang, 'lang_audio', 'lang_subfr')
@@ -367,18 +339,15 @@ export function searchSeries(
   const where = `WHERE ${srcClause} AND ${match.clause} ${catClause}`
   const relParams = rel?.params ?? []
   // A title is found by any of its copies; the card is the best copy among those found.
-  const { items, total } =
-    listing === 'copies'
-      ? copiesPage(where, baseParams, orderClause, relParams, offset, pageSize)
-      : titlesPage(
-          where,
-          baseParams,
-          ids,
-          `${orderClause}, ${SAME_PLACE}`,
-          relParams,
-          offset,
-          pageSize
-        )
+  const { items, total } = titlesPage(
+    where,
+    baseParams,
+    ids,
+    `${orderClause}, ${SAME_PLACE}`,
+    relParams,
+    offset,
+    pageSize
+  )
 
   return { items, page, pageSize, total }
 }

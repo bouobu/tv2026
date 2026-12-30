@@ -2,10 +2,9 @@ import type { ReactElement } from 'react'
 import { IconDownload, IconExternal } from '@renderer/components/ui/icons'
 import type { MovieDetail as Movie } from '@shared/types/phoneApi'
 import { downloadKey, downloadMovie } from '../lib/actions'
-import { titleKey } from '../lib/format'
 import { fmtLength } from '../lib/mine'
 import type { Route } from '../lib/nav'
-import { titleParams, usePageData } from '../lib/pageData'
+import { useTitlePage } from '../lib/pageData'
 import { isBusy, patch, useSending } from '../lib/resource'
 import { Button } from '../ui/Button'
 import { FavoriteButton } from '../ui/FavoriteButton'
@@ -14,17 +13,15 @@ import { BackHeader } from '../ui/Header'
 import { PageState } from '../ui/PageState'
 import { PlayBar } from '../ui/PlayBar'
 import { TitleHead } from '../ui/TitleHead'
+import { VersionChips } from '../ui/VersionChips'
 
 const score = (n: number): string => `★ ${String(n).replace('.', ',')}`
 
-export function MovieDetail({
-  route: { id, sourceId }
-}: {
-  route: Extract<Route, { page: 'movie' }>
-}): ReactElement {
-  const page = titleKey({ kind: 'movie', sourceId, id })
-  const { data, error, retry } = usePageData<Movie>(page, '/api/movie', titleParams(id, sourceId))
-  const source = data?.sourceId ?? sourceId
+export function MovieDetail({ route }: { route: Extract<Route, { page: 'movie' }> }): ReactElement {
+  const { page, data, error, retry } = useTitlePage<Movie>('movie', route)
+  // La copie ouverte n'est pas toujours celle de la carte.
+  const id = data?.id ?? route.id
+  const source = data?.sourceId ?? route.sourceId
   return (
     <Frame
       top={<BackHeader />}
@@ -104,6 +101,7 @@ function MovieBody({ movie }: { movie: Movie }): ReactElement {
           </p>
         )}
       </TitleHead>
+      <VersionChips kind="movie" versions={movie.versions} />
       <div className="flex flex-col gap-3 px-4 text-sm text-gray-300">
         {movie.local && (
           <p>

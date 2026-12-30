@@ -605,33 +605,7 @@ describe('one card per title', () => {
     })
   })
 
-  it('lists every copy, under the provider’s names, for the phone and the TVs', () => {
-    const both = ['default', 'conn-b']
-    const films = catalogRepo.listStreams(page, both, 'copies')
-    expect(films.total).toBe(6)
-    expect(films.items.map((i) => `${i.sourceId}/${i.name}`)).toEqual([
-      'default/Blade Runner (1982)',
-      'default/Dune (1984)',
-      'conn-b/Dune (2021)',
-      'default/FR - Dune (2021) 4K',
-      'conn-b/FR - Heat (1995)',
-      'default/MULTI - Dune (2021) FHD'
-    ])
-    // No version count, no copies: nothing there says a card stands for several.
-    expect(films.items.every((i) => !('versionCount' in i) && !('copies' in i))).toBe(true)
-    const second = catalogRepo.listStreams({ page: 2, pageSize: 4 }, both, 'copies')
-    expect(second.items.map((i) => i.name)).toEqual(films.items.slice(4).map((i) => i.name))
-    const dune = catalogRepo.searchStreams({ ...page, query: 'dune' }, both, 'copies')
-    expect(dune.total).toBe(4)
-    seriesRepo.upsertSeries([show(1, 'FR - Dark (2017)'), show(2, 'Dark (2017) VOSTFR')], 'default')
-    expect(seriesRepo.listSeries(page, both).total).toBe(1)
-    const series = seriesRepo.listSeries(page, both, 'copies')
-    expect(series.items.map((i) => i.name)).toEqual(['Dark (2017) VOSTFR', 'FR - Dark (2017)'])
-    expect(series.total).toBe(2)
-    expect(seriesRepo.searchSeries({ ...page, query: 'dark' }, both, 'copies').total).toBe(2)
-  })
-
-  it('gives the phone and the TVs that list', async () => {
+  it('gives the phone and the TVs the same cards', async () => {
     const { remoteServer } = await import('../../src/main/remoteServer/RemoteServer')
     const { wireRemoteServer } = await import('../../src/main/remoteServer/wire')
     const attach = vi.spyOn(remoteServer, 'attach').mockImplementation(() => undefined)
@@ -640,10 +614,10 @@ describe('one card per title', () => {
       const deps = attach.mock.calls[0]![0]
       const both = ['default', 'conn-b']
       seriesRepo.upsertSeries([show(1, 'FR - Dark (2017)'), show(2, 'Dark (2017)')], 'default')
-      expect(deps.listVodStreams(page, both).total).toBe(6)
-      expect(deps.searchVodStreams({ ...page, query: 'dune' }, both).total).toBe(4)
-      expect(deps.listSeries(page, both).total).toBe(2)
-      expect(deps.searchSeries({ ...page, query: 'dark' }, both).total).toBe(2)
+      expect(deps.listVodStreams(page, both).total).toBe(4)
+      expect(deps.searchVodStreams({ ...page, query: 'dune' }, both).total).toBe(2)
+      expect(deps.listSeries(page, both).total).toBe(1)
+      expect(deps.searchSeries({ ...page, query: 'dark' }, both).total).toBe(1)
     } finally {
       attach.mockRestore()
     }

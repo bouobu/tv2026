@@ -181,7 +181,7 @@ describe('the TV app says the source of a title', () => {
     })
     await t.open('movies')
     await t.cards('.poster-card')[1]!.click()
-    expect(t.titles()).toEqual(['/api/movie?id=7&sourceId=b'])
+    expect(t.titles()).toEqual(['/api/movie?id=7&sourceId=b&latest=1'])
 
     await t.el('dPlay').click()
     await t.el('dStart').click()
@@ -204,7 +204,7 @@ describe('the TV app says the source of a title', () => {
     })
     await t.open('series')
     await t.cards('.poster-card')[0]!.click()
-    expect(t.titles()).toEqual(['/api/series?id=3&sourceId=b'])
+    expect(t.titles()).toEqual(['/api/series?id=3&sourceId=b&latest=1'])
     await t.panel('[data-ep-idx]')[0]!.click()
     const [payload, opts] = t.play.mock.calls[0]!
     expect(payload).toEqual({ type: 'episode', id: 301, seriesId: 3, sourceId: 'b' })
@@ -255,7 +255,10 @@ describe('the TV app says the source of a title', () => {
     await t.el('heroPlay').click()
     expect(t.play.mock.calls[0]![0]).toEqual({ type: 'movie', id: 7, sourceId: 'b' })
     await t.el('heroInfo').click()
-    expect(t.titles()).toEqual(['/api/movie?id=7&sourceId=b', '/api/movie?id=7&sourceId=b'])
+    expect(t.titles()).toEqual([
+      '/api/movie?id=7&sourceId=b',
+      '/api/movie?id=7&sourceId=b&latest=1'
+    ])
   })
 
   it('resumes an episode from the home page, by its banner or its card, from its source', async () => {
@@ -311,6 +314,58 @@ describe('the TV app says the source of a title', () => {
     await t.el('tvLoadMore').click()
     await settle()
     expect([t.standalone(), t.pageOpen()]).toEqual([true, false])
+  })
+
+  it('opens the starred copy, not the one watched last', async () => {
+    const t = tv({
+      '/api/favorites': { movies: [film(7, 'b')], series: [film(3, 'b')], live: [] },
+      '/api/movie': film(7, 'b'),
+      '/api/series': SERIES
+    })
+    await t.open('favorites')
+    await t.cards('.poster-card')[0]!.click()
+    await t.cards('.poster-card')[1]!.click()
+    expect(t.titles()).toEqual(['/api/movie?id=7&sourceId=b', '/api/series?id=3&sourceId=b'])
+  })
+
+  it('shows the copy the PC answers with, and opens the version picked', async () => {
+    const versions = (a: number, b: number): Json[] => [
+      { id: a, sourceId: 'a', label: 'FR · 4K', current: false },
+      { id: b, sourceId: 'b', label: 'VOSTFR · HD', current: true }
+    ]
+    const t = tv({
+      '/api/browse': { items: [{ ...film(7, 'a'), versionCount: 2 }], total: 1, categories: [] },
+      // Watched last: not the card's own copy.
+      '/api/movie': { ...film(8, 'b'), versions: versions(7, 8) },
+      '/api/series': { ...SERIES, versions: versions(5, 3) }
+    })
+    await t.open('movies')
+    expect(t.el('contentScroll').innerHTML).toContain('2 versions')
+    await t.cards('.poster-card')[0]!.click()
+    await t.el('dPlay').click()
+    expect(t.play.mock.calls[0]![0]).toEqual({ type: 'movie', id: 8, sourceId: 'b' })
+    await t.el('dFav').click()
+    expect(t.posted[0]![1]).toMatchObject({ id: 8, sourceId: 'b' })
+    expect(t.panel('[data-ver]').map((b) => b['getAttribute'])).toHaveLength(2)
+    await t.panel('[data-ver="1"]')[0]!.click()
+    expect(t.titles(), 'the one on screen').toHaveLength(1)
+    await t.panel('[data-ver="0"]')[0]!.click()
+    expect(t.titles()[1]).toBe('/api/movie?id=7&sourceId=a')
+
+    await t.open('series')
+    await t.cards('.poster-card')[0]!.click()
+    await t.panel('[data-ver="0"]')[0]!.click()
+    expect(t.titles()[3]).toBe('/api/series?id=5&sourceId=a')
+  })
+
+  it('offers no version for a title that has one copy', async () => {
+    const t = tv({
+      '/api/browse': { items: [film(7, 'b')], total: 1, categories: [] },
+      '/api/movie': { ...film(7, 'b'), versions: [] }
+    })
+    await t.open('movies')
+    await t.cards('.poster-card')[0]!.click()
+    expect(t.panel('[data-ver]')).toEqual([])
   })
 
   it('says nothing of a source when there is none (TV mode)', async () => {

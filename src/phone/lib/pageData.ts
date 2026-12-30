@@ -2,10 +2,11 @@
  * Une réponse du PC pour une page, relue quand une lecture commence ou finit, et
  * quand une mise à jour du catalogue se termine.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type Params } from './api'
+import { titleKey } from './format'
 import { phonePlayer } from './launch'
-import { useResource } from './resource'
+import { peek, useResource } from './resource'
 import { usePhone } from './store'
 import { activeScreens } from './target'
 
@@ -41,4 +42,42 @@ export function usePageData<T>(
         },
     stamp
   )
+}
+
+/** Ce qu'on demande pour la fiche : la copie déjà ouverte, sinon celle de l'adresse. */
+export function openedParams(
+  route: { id: number; sourceId?: string; latest?: boolean },
+  opened: { id: number; sourceId?: string } | null,
+  source: string
+): Params {
+  const { id, sourceId } = opened ?? route
+  return {
+    ...titleParams(id, sourceId),
+    ...(route.latest && !opened ? { latest: '1' } : {}),
+    source
+  }
+}
+
+/**
+ * La fiche d'un titre. Une carte ouvre la copie regardée en dernier : une fois lue,
+ * c'est celle-là qu'on relit, et elle ne change plus sous le doigt.
+ */
+export function useTitlePage<T extends { id: number; sourceId?: string }>(
+  kind: 'movie' | 'series',
+  route: { id: number; sourceId?: string; latest?: boolean }
+): ReturnType<typeof useResource<T>> & { page: string } {
+  const page = titleKey({ kind, ...route }) + (route.latest ? ':latest' : '')
+  const source = usePhone((s) => (s.server ? s.sourceScope : null))
+  const [arrivedWith] = useState(() => peek(page).read)
+  const [opened, setOpened] = useState<{ id: number; sourceId?: string } | null>(null)
+  const result = usePageData<T>(
+    page,
+    `/api/${kind}`,
+    source === null ? null : openedParams(route, opened, source)
+  )
+  const { data, read } = result
+  useEffect(() => {
+    if (data && read !== arrivedWith && !opened) setOpened({ id: data.id, sourceId: data.sourceId })
+  }, [data, read, arrivedWith, opened])
+  return { ...result, page }
 }
