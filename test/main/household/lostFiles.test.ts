@@ -590,9 +590,12 @@ describe('a PC that enters a household', () => {
     expect(store.connectionsDamaged()).toBe(false)
   })
 
-  it('leaves the connections file alone when there is no choice to forget, or no file', () => {
+  it('makes no connections file when there is none', () => {
     sharedSourcesCleared()
     expect(existsSync(file)).toBe(false)
+  })
+
+  it('leaves the connections file alone when there is no choice to forget', () => {
     add('Salon', HOME, 'default')
     const before = readFileSync(file, 'utf-8')
     sharedSourcesCleared()

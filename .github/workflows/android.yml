@@ -49,7 +49,7 @@ jobs:
       # The PC app's dependencies, for the live exchange between the two implementations of
       # the household sync (PcInteropTest starts the PC side with vitest). No build scripts:
       # that test needs neither Electron nor SQLite.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 9
       - uses: actions/setup-node@v7
