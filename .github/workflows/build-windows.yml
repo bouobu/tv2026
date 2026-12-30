@@ -5,7 +5,9 @@ name: Build Windows (manuel)
 # Les Releases officielles sont gérées automatiquement par `release.yml`
 # (semantic-release sur `main`).
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - test/windows-127
 
 permissions:
   contents: read
