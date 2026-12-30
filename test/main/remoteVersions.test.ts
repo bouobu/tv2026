@@ -22,6 +22,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir } }))
 
 const { initDatabase, closeDatabase, getDb } = await import('@main/store/db')
 const catalogRepo = await import('@main/store/catalogRepo')
+const downloadsRepo = await import('@main/store/downloadsRepo')
 const seriesRepo = await import('@main/store/seriesRepo')
 const versionsRepo = await import('@main/store/versionsRepo')
 const choices = await import('@main/store/titleChoicesRepo')
@@ -212,6 +213,27 @@ describe('the page of a title on the phone and the TVs', () => {
     expect(
       refs([await get<SeriesDetail>('/api/series?id=3&sourceId=a&source=all&latest=1')])
     ).toEqual(['b/4'])
+  })
+
+  it('opens a film never watched on the copy already downloaded', async () => {
+    const { id } = downloadsRepo.addDownload({
+      sourceId: 'b',
+      streamId: 10,
+      kind: 'movie',
+      name: 'Dune',
+      fileName: 'dune.mkv',
+      destPath: join(dir, 'dune.mkv'),
+      containerExtension: 'mkv'
+    })
+    downloadsRepo.archiveToHistory(id, 'completed')
+    try {
+      const { get } = await start()
+      const card = '/api/movie?id=10&sourceId=a&source=all'
+      expect(refs([await get<MovieDetail>(`${card}&latest=1`)])).toEqual(['b/10'])
+      expect(refs([await get<MovieDetail>(card)]), 'a favourite').toEqual(['a/10'])
+    } finally {
+      getDb().exec('DELETE FROM download_history')
+    }
   })
 
   it('tells the versions with what sets two of the same label apart', () => {

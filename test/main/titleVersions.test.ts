@@ -143,7 +143,7 @@ describe('the page of a title', () => {
     }
   })
 
-  it('opens a film never watched on the copy already downloaded', () => {
+  it('opens a film never watched on the copy already downloaded', async () => {
     const copies = [
       { sourceId: 'default', id: 10 },
       { sourceId: 'conn-b', id: 10 },
@@ -170,6 +170,18 @@ describe('the page of a title', () => {
     download('conn-b', 10, 'completed')
     expect(choices.versionToOpen('movie', copies)).toEqual({ sourceId: 'conn-b', id: 10 })
     expect(choices.versionToOpen('series', copies), 'a series of that number').toBeNull()
+    const shown = vi.spyOn(connectionsStore, 'resolveSourceIds').mockReturnValue(both)
+    const page = await handlers[InvokeChannels.CATALOG_VERSIONS]({
+      streamId: 10,
+      sourceId: 'default'
+    })
+    shown.mockRestore()
+    expect(page, 'what the page is told').toMatchObject({
+      data: { toOpen: { sourceId: 'conn-b', id: 10 } }
+    })
+    // Two of them: the better one, whichever came last.
+    download('default', 5, 'completed')
+    expect(choices.versionToOpen('movie', copies)).toEqual({ sourceId: 'conn-b', id: 10 })
     choices.played('movie', 'default', 5, 1_000)
     expect(choices.versionToOpen('movie', copies), 'watched first').toEqual({
       sourceId: 'default',
