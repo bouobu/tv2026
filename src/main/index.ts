@@ -12,7 +12,15 @@
 import { join } from 'path'
 import { app, BrowserWindow, Menu, nativeImage, screen, session, shell, Tray } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { initDatabase, closeDatabase, downloadsRepo, settingsRepo } from './store'
+import {
+  initDatabase,
+  closeDatabase,
+  catalogRepo,
+  downloadsRepo,
+  seriesRepo,
+  settingsRepo,
+  versionsRepo
+} from './store'
 import {
   registerIpcHandlers,
   unregisterIpcHandlers,
@@ -20,7 +28,7 @@ import {
   makeEmitter
 } from './ipc/register'
 import { connectionLockPool } from './lock/ConnectionLock'
-import { initConnectionLocks } from './secrets/connectionsStore'
+import { initConnectionLocks, listConnectionProfiles } from './secrets/connectionsStore'
 import { downloadManager } from './downloads/DownloadManager'
 import { playerController } from './player/PlayerController'
 import { createProgressSink } from './player/progressTracker'
@@ -296,6 +304,12 @@ if (!gotLock) {
     // Initialize store + multi-connection lock capacities + reconcile any download left mid-flight.
     initDatabase()
     initConnectionLocks()
+    // Copies of one film or series are grouped under one title: between two equally good
+    // copies the main provider's is preferred, so the grouping asks for the sources' order.
+    // A catalogue imported before the grouping existed is grouped now, once.
+    versionsRepo.onSourceOrder(() => listConnectionProfiles().map((p) => p.id))
+    catalogRepo.regroupMovies(true)
+    seriesRepo.regroupSeries(true)
     downloadsRepo.reconcileOnStartup()
     // Bibliothèque: once per install, list the downloads already on disk.
     void backfillLibraryOnce()

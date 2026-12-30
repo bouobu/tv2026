@@ -3,7 +3,7 @@
  * first, computed locally (main/store/recoRepo). Hidden when there is nothing.
  */
 import { useEffect, useState, type ReactElement } from 'react'
-import { displayName } from '@shared/displayName'
+import { displayName, titleOf } from '@shared/displayName'
 import type { RecoItem, VodStream } from '@shared/index'
 import { api } from '../../lib/ipc'
 import { useFocusItem } from '../../lib/remote/focus'
@@ -54,7 +54,7 @@ export function SimilarMovies({
 
 function SimilarCard({ item, onOpen }: { item: RecoItem; onOpen: () => void }): ReactElement {
   const { ref, itemProps } = useFocusItem<HTMLButtonElement>()
-  const name = displayName(item.name)
+  const name = titleOf(item)
   return (
     <button
       ref={ref}

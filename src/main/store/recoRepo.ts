@@ -151,6 +151,30 @@ interface CandidateRow {
   categoryName: string | null
   containerExtension: string | null
   addedAt: number | null
+  groupKey: string
+  displayName: string
+  versionRank: number
+}
+
+/**
+ * Pure: one row per title. Among the copies of a title (same group key) the best one stays
+ * (version_rank; the first on a tie), at the place of the first copy met. A row not grouped
+ * yet ('') is a title of its own.
+ */
+export function onePerTitle<T extends { groupKey?: string; versionRank?: number }>(rows: T[]): T[] {
+  const at = new Map<string, number>()
+  const out: T[] = []
+  for (const r of rows) {
+    const key = r.groupKey ?? ''
+    const i = key === '' ? undefined : at.get(key)
+    if (i === undefined) {
+      if (key !== '') at.set(key, out.length)
+      out.push(r)
+    } else if ((r.versionRank ?? 0) > (out[i]!.versionRank ?? 0)) {
+      out[i] = r
+    }
+  }
+  return out
 }
 
 /** Titles to leave out: started, pinned or dismissed (same source only). */
@@ -179,7 +203,8 @@ function movieCandidates(where: string, params: unknown[], limit: number): Candi
     .prepare(
       `SELECT v.source_id AS sourceId, v.stream_id AS itemId, v.name, v.stream_icon AS image,
               v.rating, v.year, v.category_id AS categoryId, c.category_name AS categoryName,
-              v.container_extension AS containerExtension, v.added_at AS addedAt
+              v.container_extension AS containerExtension, v.added_at AS addedAt,
+              v.group_key AS groupKey, v.display_name AS displayName, v.version_rank AS versionRank
          FROM vod_streams v
          LEFT JOIN vod_categories c
            ON c.source_id = v.source_id AND c.category_id = v.category_id
@@ -195,7 +220,8 @@ function seriesCandidates(where: string, params: unknown[], limit: number): Cand
     .prepare(
       `SELECT s.source_id AS sourceId, s.series_id AS itemId, s.name, s.cover AS image,
               s.rating, s.year, s.category_id AS categoryId, c.category_name AS categoryName,
-              NULL AS containerExtension, s.last_modified AS addedAt
+              NULL AS containerExtension, s.last_modified AS addedAt,
+              s.group_key AS groupKey, s.display_name AS displayName, s.version_rank AS versionRank
          FROM series s
          LEFT JOIN series_categories c
            ON c.source_id = s.source_id AND c.category_id = s.category_id
@@ -215,7 +241,8 @@ function coldMovies(sourceId: string, limit: number): CandidateRow[] {
     .prepare(
       `SELECT v.source_id AS sourceId, v.stream_id AS itemId, v.name, v.stream_icon AS image,
               v.rating, v.year, v.category_id AS categoryId, c.category_name AS categoryName,
-              v.container_extension AS containerExtension, v.added_at AS addedAt
+              v.container_extension AS containerExtension, v.added_at AS addedAt,
+              v.group_key AS groupKey, v.display_name AS displayName, v.version_rank AS versionRank
          FROM vod_streams v
          LEFT JOIN vod_categories c
            ON c.source_id = v.source_id AND c.category_id = v.category_id
@@ -234,7 +261,8 @@ function coldSeries(sourceId: string, limit: number): CandidateRow[] {
     .prepare(
       `SELECT s.source_id AS sourceId, s.series_id AS itemId, s.name, s.cover AS image,
               s.rating, s.year, s.category_id AS categoryId, c.category_name AS categoryName,
-              NULL AS containerExtension, s.last_modified AS addedAt
+              NULL AS containerExtension, s.last_modified AS addedAt,
+              s.group_key AS groupKey, s.display_name AS displayName, s.version_rank AS versionRank
          FROM series s
          LEFT JOIN series_categories c
            ON c.source_id = s.source_id AND c.category_id = s.category_id
@@ -259,6 +287,8 @@ function toItem(kind: RecoKind, row: CandidateRow, reasonKind: RecoReasonKind): 
     categoryName: row.categoryName,
     containerExtension: row.containerExtension,
     addedAt: row.addedAt,
+    displayName: row.displayName,
+    groupKey: row.groupKey,
     reasonKind,
     reason: reasonText(reasonKind, row.categoryName)
   }
@@ -310,7 +340,7 @@ export function forYou(
         )
       }
     }
-    return interleave(lists, limit)
+    return suggested(lists, limit)
   }
 
   const lists: RecoItem[][] = []
@@ -341,7 +371,26 @@ export function forYou(
         )
     )
   }
-  return interleave(lists, limit)
+  return suggested(lists, limit)
+}
+
+/**
+ * The row shown: the lists taken in turn, each title once. A film listed in two categories
+ * or at two providers would otherwise be suggested twice.
+ */
+function suggested(lists: RecoItem[][], limit: number): RecoItem[] {
+  const all = lists.reduce((n, l) => n + l.length, 0)
+  return onePerTitle(interleave(lists, all)).slice(0, limit)
+}
+
+interface Self {
+  categoryId: string | null
+  groupKey: string
+}
+
+/** Another copy of the title whose page is open is not a suggestion. */
+export function notTheSame(r: { groupKey: string }, groupKey: string): boolean {
+  return groupKey === '' || r.groupKey !== groupKey
 }
 
 /** « Si tu aimes… » on a movie or series page: same source and category, best first. */
@@ -351,24 +400,30 @@ export function similar(req: SimilarRequest, sourceId = 'default'): RecoItem[] {
   if (req.kind === 'movie') {
     const self = db
       .prepare(
-        'SELECT category_id AS categoryId FROM vod_streams WHERE source_id = ? AND stream_id = ?'
+        'SELECT category_id AS categoryId, group_key AS groupKey FROM vod_streams WHERE source_id = ? AND stream_id = ?'
       )
-      .get(sourceId, req.itemId) as { categoryId: string | null } | undefined
+      .get(sourceId, req.itemId) as Self | undefined
     if (!self?.categoryId) return []
-    return movieCandidates(
-      'v.source_id = ? AND v.category_id = ? AND v.stream_id <> ?',
-      [sourceId, self.categoryId, req.itemId],
-      limit
+    return onePerTitle(
+      movieCandidates(
+        'v.source_id = ? AND v.category_id = ? AND v.stream_id <> ?',
+        [sourceId, self.categoryId, req.itemId],
+        limit
+      ).filter((r) => notTheSame(r, self.groupKey))
     ).map((r) => toItem('movie', r, 'similar'))
   }
   const self = db
-    .prepare('SELECT category_id AS categoryId FROM series WHERE source_id = ? AND series_id = ?')
-    .get(sourceId, req.itemId) as { categoryId: string | null } | undefined
+    .prepare(
+      'SELECT category_id AS categoryId, group_key AS groupKey FROM series WHERE source_id = ? AND series_id = ?'
+    )
+    .get(sourceId, req.itemId) as Self | undefined
   if (!self?.categoryId) return []
-  return seriesCandidates(
-    's.source_id = ? AND s.category_id = ? AND s.series_id <> ?',
-    [sourceId, self.categoryId, req.itemId],
-    limit
+  return onePerTitle(
+    seriesCandidates(
+      's.source_id = ? AND s.category_id = ? AND s.series_id <> ?',
+      [sourceId, self.categoryId, req.itemId],
+      limit
+    ).filter((r) => notTheSame(r, self.groupKey))
   ).map((r) => toItem('series', r, 'similar'))
 }
 

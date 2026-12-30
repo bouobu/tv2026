@@ -7,6 +7,7 @@
  */
 import type Database from 'better-sqlite3'
 import { LANG_TAGS_VERSION, languageTagsFor } from '@shared/languages'
+import { catalogueWritten } from './versionsRepo'
 
 interface Pending {
   sourceId: string
@@ -42,6 +43,7 @@ function backfillTable(
       update.run(tags.audio, tags.subFr ? 1 : 0, LANG_TAGS_VERSION, r.sourceId, r.id)
     }
   })()
+  catalogueWritten(table)
   return rows.length
 }
 

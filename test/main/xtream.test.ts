@@ -272,6 +272,28 @@ describe('getVodStreams', () => {
     expect(streams).toHaveLength(1)
     expect(streams[0].streamId).toBe(5)
   })
+
+  it('reads the TMDB id a provider gives, under either name, and takes 0 or junk as none', async () => {
+    requestMock.mockResolvedValueOnce(
+      fakeRes(
+        200,
+        JSON.stringify([
+          { stream_id: 1, name: 'a', tmdb: '329865' },
+          { stream_id: 2, name: 'b', tmdb_id: 603 },
+          { stream_id: 3, name: 'c', tmdb: '', tmdb_id: '11' },
+          // 0 is "no id": kept, it would group every such film of the provider as one title.
+          { stream_id: 4, name: 'd', tmdb: '0' },
+          { stream_id: 5, name: 'e', tmdb_id: 0 },
+          { stream_id: 6, name: 'f', tmdb: 'tt0111161' },
+          { stream_id: 7, name: 'g', tmdb: -5 },
+          { stream_id: 8, name: 'h' }
+        ])
+      )
+    )
+    const client = new XtreamClient(creds)
+    const streams = await client.getVodStreams()
+    expect(streams.map((s) => s.tmdbId)).toEqual([329865, 603, 11, null, null, null, null, null])
+  })
 })
 
 describe('getVodInfo', () => {

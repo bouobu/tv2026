@@ -11,3 +11,18 @@ export function displayName(name: string): string {
   const stripped = name.replace(FR_PREFIX, '')
   return stripped.trim() === '' ? name : stripped
 }
+
+/**
+ * The title of a film or series on a card: the clean title its copies share once the
+ * catalogue is grouped ("Dune" for "FR - Dune (2021) 4K" and "MULTI - Dune (2021) FHD"),
+ * else its name as above.
+ */
+export function titleOf(item: { name: string; displayName?: string }): string {
+  return item.displayName ? item.displayName : displayName(item.name)
+}
+
+/** « 3 versions » on a card whose title has several copies; null when it has one. */
+export function versionsBadge(item: { versionCount?: number }): string | null {
+  const n = item.versionCount ?? 1
+  return n > 1 ? `${n} versions` : null
+}

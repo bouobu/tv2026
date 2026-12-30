@@ -21,6 +21,16 @@ import { LANG_TAGS_VERSION, languageTagsFor, languagesFromTracks } from '@shared
 import { getDb } from './db'
 import { nameRelevanceOrder, nameSearch } from './searchText'
 import { langClause } from './langFilter'
+import {
+  bestCopiesSql,
+  copiesSql,
+  currentSourceOrder,
+  needsGrouping,
+  regroupTable,
+  bestCopies,
+  catalogueWritten,
+  titleOrderSql
+} from './versionsRepo'
 
 interface CategoryRow {
   source_id: string
@@ -49,6 +59,12 @@ interface StreamRow {
   lang_audio?: string | null
   lang_subfr?: number | null
   lang_probed?: number | null
+  tmdb_id?: number | null
+  group_key?: string
+  display_name?: string
+  version_label?: string
+  /** Copies of the title among the sources listed (list queries only). */
+  copies?: number
 }
 
 function normalizeSourceIds(sourceIds?: readonly string[]): string[] {
@@ -92,19 +108,59 @@ function mapStream(r: StreamRow): VodStream {
     // (lang_probed = 1), else the provider tags.
     langAudio: (r.lang_audio ?? null) as VodStream['langAudio'],
     subFr: Boolean(r.lang_subfr),
-    langProbed: r.lang_probed === 1
+    langProbed: r.lang_probed === 1,
+    tmdbId: r.tmdb_id ?? null,
+    groupKey: r.group_key ?? '',
+    displayName: r.display_name ?? '',
+    versionLabel: r.version_label ?? '',
+    ...(r.copies === undefined ? {} : { versionCount: r.copies })
   }
 }
 
 /** Columns read with every listed movie (`s` = vod_streams, `fc` = vod_file_check). */
-const STREAM_SELECT = `SELECT s.*,
+const streamSelect = (extra = '', from = 'FROM vod_streams s'): string => `SELECT s.*,${extra}
               EXISTS(SELECT 1 FROM download_history h
                      WHERE h.source_id = s.source_id AND h.stream_id = s.stream_id
                        AND h.kind = 'movie' AND h.status = 'completed') AS downloaded,
               fc.size_bytes AS file_size, fc.duration_secs AS file_duration,
               fc.width AS file_width, fc.height AS file_height, fc.video_codec AS file_codec
-       FROM vod_streams s
+       ${from}
        LEFT JOIN vod_file_check fc ON fc.source_id = s.source_id AND fc.stream_id = s.stream_id`
+const STREAM_SELECT = streamSelect()
+
+/**
+ * One card per title: the listed films are the best copy of each title among the rows
+ * `where` keeps (see versionsRepo.bestCopiesSql), each with the number of copies its title
+ * has in the sources listed. Parameters: `whereParams`, then those of `tail`.
+ */
+function titlesPage(
+  where: string,
+  whereParams: readonly (string | number)[],
+  ids: readonly string[],
+  tail: string,
+  tailParams: readonly (string | number)[]
+): { rows: StreamRow[]; total: number } {
+  const db = getDb()
+  const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
+  const best = bestCopies(
+    db,
+    'vod_streams',
+    bestCopiesSql('vod_streams', 'vod_streams s', 's.', where),
+    [main, ...whereParams]
+  )
+  const rows = db
+    .prepare(
+      // The kept titles first (CROSS JOIN fixes that order), then the row of each.
+      `${streamSelect(
+        ` ${copiesSql('vod_streams', 's', ids.length)} AS copies,`,
+        `FROM temp.${best.name} b
+         CROSS JOIN vod_streams s ON s.source_id = b.source_id AND s.stream_id = b.id`
+      )}
+       ${tail}`
+    )
+    .all(...ids, ...tailParams) as StreamRow[]
+  return { rows, total: best.total }
+}
 
 /**
  * Langue / Sous-titres filter on the bare indexed columns (idx_vod_streams_lang):
@@ -168,10 +224,10 @@ export function upsertStreams(streams: VodStream[], sourceId = DEFAULT_SOURCE_ID
   const stmt = db.prepare(
     `INSERT INTO vod_streams
        (source_id, stream_id, name, stream_icon, rating, container_extension, category_id, year, added_at, updated_at,
-        lang_audio, lang_subfr, lang_v)
+        lang_audio, lang_subfr, lang_v, tmdb_id)
      VALUES
        (@sourceId, @streamId, @name, @streamIcon, @rating, @containerExtension, @categoryId, @year, @addedAt, @now,
-        @langAudio, @langSubFr, @langV)
+        @langAudio, @langSubFr, @langV, @tmdbId)
      ON CONFLICT(source_id, stream_id) DO UPDATE SET
        -- Languages read from the file (« Analyser ») win over the provider tags.
        lang_audio          = CASE WHEN vod_streams.lang_probed = 1
@@ -179,6 +235,7 @@ export function upsertStreams(streams: VodStream[], sourceId = DEFAULT_SOURCE_ID
        lang_subfr          = CASE WHEN vod_streams.lang_probed = 1
                                   THEN vod_streams.lang_subfr ELSE excluded.lang_subfr END,
        lang_v              = excluded.lang_v,
+       tmdb_id             = excluded.tmdb_id,
        name                = excluded.name,
        stream_icon         = excluded.stream_icon,
        rating              = excluded.rating,
@@ -221,25 +278,48 @@ export function upsertStreams(streams: VodStream[], sourceId = DEFAULT_SOURCE_ID
         categoryId: catId,
         year: s.year,
         addedAt: s.addedAt,
+        tmdbId: s.tmdbId ?? null,
         now
       })
     }
   })
   tx(streams)
+  catalogueWritten('vod_streams')
+  regroupMovies()
+}
+
+/**
+ * Group the copies of each film again (see versionsRepo.ts). Best effort: if it fails the
+ * import stands, the new rows are listed one by one and the next start tries again.
+ */
+export function regroupMovies(onlyIfNeeded = false): void {
+  try {
+    const db = getDb()
+    // At start: only a catalogue imported before the grouping existed.
+    if (onlyIfNeeded && !needsGrouping(db, 'vod_streams')) return
+    regroupTable(db, 'vod_streams', currentSourceOrder())
+  } catch {
+    // see above
+  }
 }
 
 const SORT_COLUMNS: Record<NonNullable<ListStreamsRequest['sortBy']>, string> = {
-  name: 's.name COLLATE NOCASE',
+  name: titleOrderSql('s'),
   addedAt: 's.added_at',
   rating: 's.rating',
   year: 's.year'
 }
 
+/**
+ * Between two titles the sort does not tell apart ("Dune" of 1984 and of 2021 by name): a
+ * fixed order, so that two pages never show the same card.
+ */
+const SAME_PLACE = 's.name COLLATE NOCASE, s.source_id, s.stream_id'
+
 export function listStreams(
   req: ListStreamsRequest,
   sourceIds?: readonly string[]
 ): Page<VodStream> {
-  const db = getDb()
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
@@ -262,18 +342,13 @@ export function listStreams(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const total = (
-    db.prepare(`SELECT COUNT(*) AS n FROM vod_streams s ${where}`).get(...params) as { n: number }
-  ).n
-
-  const rows = db
-    .prepare(
-      `${STREAM_SELECT}
-       ${where}
-       ORDER BY ${sortCol} ${dir}
-       LIMIT ? OFFSET ?`
-    )
-    .all(...params, pageSize, offset) as StreamRow[]
+  const { rows, total } = titlesPage(
+    where,
+    params,
+    ids,
+    `ORDER BY ${sortCol} ${dir}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
+    [pageSize, offset]
+  )
 
   return { items: rows.map(mapStream), page, pageSize, total }
 }
@@ -293,7 +368,6 @@ export function searchStreams(
   req: SearchRequest,
   sourceIds?: readonly string[]
 ): Page<VodStream> {
-  const db = getDb()
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
@@ -314,25 +388,17 @@ export function searchStreams(
   const langSql = lang.sql ? `AND ${lang.sql}` : ''
   baseParams.push(...lang.params)
 
-  const total = (
-    db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM vod_streams s
-         WHERE ${srcClause} AND ${match.clause} ${catClause} ${langSql}`
-      )
-      .get(...baseParams) as { n: number }
-  ).n
-
   const rel = nameRelevanceOrder('s.name', req.query)
   const orderClause = rel ? `${rel.expr}, ${sortCol} ${dir}` : `${sortCol} ${dir}`
-  const rows = db
-    .prepare(
-      `${STREAM_SELECT}
-       WHERE ${srcClause} AND ${match.clause} ${catClause} ${langSql}
-       ORDER BY ${orderClause}
-       LIMIT ? OFFSET ?`
-    )
-    .all(...baseParams, ...(rel?.params ?? []), pageSize, offset) as StreamRow[]
+  // A title is found by any of its copies ("Arrival" finds « Premier Contact »'s English
+  // copy); the card is the best copy among those found.
+  const { rows, total } = titlesPage(
+    `WHERE ${srcClause} AND ${match.clause} ${catClause} ${langSql}`,
+    baseParams,
+    ids,
+    `ORDER BY ${orderClause}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
+    [...(rel?.params ?? []), pageSize, offset]
+  )
 
   return { items: rows.map(mapStream), page, pageSize, total }
 }
@@ -445,6 +511,8 @@ export function saveFileTracks(
        WHERE source_id = ? AND stream_id = ?`
     ).run(langs.audio, subFr, sourceId, streamId)
   })()
+  // A list filtered by language may gain or lose this film.
+  catalogueWritten('vod_streams')
 }
 
 /** Store the real resolution/codec read from the file ("Analyser"). */
@@ -534,4 +602,5 @@ export function clearAll(sourceId?: string): void {
       db.prepare('DELETE FROM vod_categories').run()
     }
   })()
+  catalogueWritten('vod_streams')
 }

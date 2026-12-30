@@ -7,7 +7,7 @@
  *   4. « En direct maintenant » (recently watched channels, with what is on air).
  */
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
-import { displayName } from '@shared/displayName'
+import { displayName, titleOf } from '@shared/displayName'
 import type {
   EpgEntry,
   LiveStream,
@@ -82,7 +82,7 @@ export function HomeScreen({
       setReco((cur) => cur?.filter((i) => !sameReco(i, item)) ?? cur)
       void api()
         .reco.dismiss(item.kind, item.itemId, item.sourceId)
-        .then(() => toast.show(`« ${displayName(item.name)} » ne sera plus proposé.`))
+        .then(() => toast.show(`« ${titleOf(item)} » ne sera plus proposé.`))
         .catch(() => {})
     },
     [toast]
@@ -284,7 +284,7 @@ function HeroResume({
           <span className="text-xs font-semibold uppercase tracking-[0.1em] text-accent-hover">
             Reprendre où tu t’es arrêté
           </span>
-          <h1 className="text-4xl font-extrabold leading-tight">{displayName(item.name)}</h1>
+          <h1 className="text-4xl font-extrabold leading-tight">{titleOf(item)}</h1>
           {left && <p className="text-gray-300">{left}</p>}
           <div className="h-1.5 max-w-md overflow-hidden rounded-full bg-gray-800">
             <div
@@ -305,7 +305,7 @@ function HeroResume({
           </div>
         </div>
         <div className="hidden aspect-[2/3] w-44 shrink-0 overflow-hidden rounded-xl md:block">
-          <Poster src={item.image} alt={displayName(item.name)} className="h-full w-full" />
+          <Poster src={item.image} alt={titleOf(item)} className="h-full w-full" />
         </div>
       </section>
     </FocusZone>
@@ -327,16 +327,14 @@ function ContinueCard({
       {...itemProps}
       type="button"
       onClick={() => onResume(item)}
-      title={`Reprendre ${displayName(item.name)}`}
+      title={`Reprendre ${titleOf(item)}`}
       className="remote-card group flex items-center gap-3 rounded-xl border border-gray-800 bg-surface-raised p-3 text-left transition-colors hover:border-gray-600"
     >
       <span className="block h-20 w-14 shrink-0 overflow-hidden rounded-lg">
         <Poster src={item.image} alt="" className="h-full w-full" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="truncate text-sm font-semibold text-gray-100">
-          {displayName(item.name)}
-        </span>
+        <span className="truncate text-sm font-semibold text-gray-100">{titleOf(item)}</span>
         <span className="h-1 overflow-hidden rounded-full bg-gray-800">
           <span
             className="block h-full bg-accent"
@@ -361,7 +359,7 @@ function RecoCard({
   onDismiss: () => void
 }): ReactElement {
   const { ref, itemProps } = useFocusItem<HTMLButtonElement>({ focusKey })
-  const name = displayName(item.name)
+  const name = titleOf(item)
   const meta = [item.kind === 'movie' ? 'Film' : 'Série', item.year].filter(Boolean).join(' · ')
   return (
     <article className="group relative flex flex-col gap-2">

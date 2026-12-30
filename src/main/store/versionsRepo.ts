@@ -1,0 +1,288 @@
+/**
+ * Copies of one film or series, grouped under one title (see @shared/versions, the port of
+ * the Android app's `Versions.kt`): fills group_key, display_name, version_label,
+ * version_rank, version_count and is_primary of `vod_streams` and `series`.
+ *
+ * The grouping looks at the whole table, every source together: the same film at two
+ * providers is one title. It runs after each import (catalogRepo.upsertStreams,
+ * seriesRepo.upsertSeries) and once at start for a catalogue imported before the columns
+ * existed. Only the rows whose columns change are written: a second pass over an unchanged
+ * catalogue writes nothing.
+ */
+import type Database from 'better-sqlite3'
+import { group, type VersionInput } from '@shared/versions'
+import { DEFAULT_SOURCE_ID } from '@shared/index'
+
+export type VersionsTable = 'vod_streams' | 'series'
+
+/** A catalogue row as the grouping reads it, with the columns it last wrote. */
+export interface VersionRow {
+  sourceId: string
+  id: number
+  name: string
+  year: number | null
+  categoryName: string | null
+  tmdbId: number | null
+  groupKey: string
+  displayName: string
+  label: string
+  rank: number
+  count: number
+  primary: number
+}
+
+/** What to write on one row. */
+export interface VersionWrite {
+  sourceId: string
+  id: number
+  groupKey: string
+  displayName: string
+  label: string
+  rank: number
+  count: number
+  primary: number
+}
+
+/**
+ * The sources in the order the grouping numbers them: `order` first (the main provider,
+ * then the others as the app lists them), then any source the table still has rows for,
+ * by name. Between two equally good copies the first source's wins.
+ */
+export function providerNumbers(
+  rows: readonly { sourceId: string }[],
+  order: readonly string[]
+): Map<string, number> {
+  const numbers = new Map<string, number>()
+  for (const id of order) if (!numbers.has(id)) numbers.set(id, numbers.size)
+  const others = new Set<string>()
+  for (const r of rows) if (!numbers.has(r.sourceId)) others.add(r.sourceId)
+  for (const id of [...others].sort()) numbers.set(id, numbers.size)
+  return numbers
+}
+
+/** The rows whose version columns are not what the grouping gives now. */
+export function planVersions(
+  rows: readonly VersionRow[],
+  order: readonly string[]
+): VersionWrite[] {
+  const numbers = providerNumbers(rows, order)
+  const inputs: VersionInput[] = rows.map((r) => ({
+    provider: numbers.get(r.sourceId)!,
+    id: r.id,
+    name: r.name,
+    year: r.year,
+    categoryName: r.categoryName,
+    tmdbId: r.tmdbId
+  }))
+  const out = group(inputs, 0)
+  const writes: VersionWrite[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!
+    const o = out[i]!
+    const primary = o.primary ? 1 : 0
+    if (
+      r.groupKey === o.groupKey &&
+      r.displayName === o.displayName &&
+      r.label === o.label &&
+      r.rank === o.rank &&
+      r.count === o.count &&
+      r.primary === primary
+    ) {
+      continue
+    }
+    writes.push({
+      sourceId: r.sourceId,
+      id: r.id,
+      groupKey: o.groupKey,
+      displayName: o.displayName,
+      label: o.label,
+      rank: o.rank,
+      count: o.count,
+      primary
+    })
+  }
+  return writes
+}
+
+const SHAPE = {
+  vod_streams: { id: 'stream_id', categories: 'vod_categories' },
+  series: { id: 'series_id', categories: 'series_categories' }
+} as const
+
+/** Group one table again. Returns the rows written. */
+export function regroupTable(
+  conn: Database.Database,
+  table: VersionsTable,
+  order: readonly string[]
+): number {
+  const { id, categories } = SHAPE[table]
+  const rows = conn
+    .prepare(
+      `SELECT t.source_id AS sourceId, t.${id} AS id, t.name, t.year, c.category_name AS categoryName,
+              t.tmdb_id AS tmdbId, t.group_key AS groupKey, t.display_name AS displayName,
+              t.version_label AS label, t.version_rank AS rank, t.version_count AS count,
+              t.is_primary AS "primary"
+       FROM ${table} t
+       LEFT JOIN ${categories} c ON c.source_id = t.source_id AND c.category_id = t.category_id
+       ORDER BY t.source_id, t.${id}`
+    )
+    .all() as VersionRow[]
+  const writes = planVersions(rows, order)
+  if (writes.length === 0) return 0
+  const update = conn.prepare(
+    `UPDATE ${table}
+     SET group_key = @groupKey, display_name = @displayName, version_label = @label,
+         version_rank = @rank, version_count = @count, is_primary = @primary
+     WHERE source_id = @sourceId AND ${id} = @id`
+  )
+  conn.transaction(() => {
+    for (const w of writes) update.run(w)
+  })()
+  catalogueWritten(table)
+  return writes.length
+}
+
+/** True when the table has a row the grouping never saw. */
+export function needsGrouping(conn: Database.Database, table: VersionsTable): boolean {
+  const row = conn
+    .prepare(`SELECT EXISTS(SELECT 1 FROM ${table} WHERE group_key = '') AS n`)
+    .get() as { n: number }
+  return row.n === 1
+}
+
+// ------------------------------------------------------------------ one card per title
+
+/**
+ * SQL giving, for the rows `where` keeps, each row's place among the copies of its title
+ * that `where` keeps too: `rn = 1` is the copy a grid shows. The best copy first
+ * (version_rank), then the main source's, then a fixed order. A row not grouped yet is a
+ * title of its own.
+ *
+ * A grid shows some sources only (the main one, all of them, one connection) and filters
+ * by category or language: the copy shown is chosen among the rows it lists, so a title is
+ * never hidden because its preferred copy is elsewhere.
+ *
+ * `prefix` is how `where` names the table's columns ('s.' or ''); `from` the table with
+ * that alias. Parameters, in order: the main source's id, then those of `where`.
+ */
+export function bestCopiesSql(
+  table: VersionsTable,
+  from: string,
+  prefix: string,
+  where: string
+): string {
+  const id = SHAPE[table].id
+  const p = prefix
+  return `SELECT ${p}source_id AS source_id, ${p}${id} AS id,
+            ROW_NUMBER() OVER (
+              PARTITION BY CASE WHEN ${p}group_key = ''
+                                THEN 'row:' || ${p}source_id || ':' || ${p}${id}
+                                ELSE ${p}group_key END
+              ORDER BY ${p}version_rank DESC, (${p}source_id = ?) DESC, ${p}source_id, ${p}${id}
+            ) AS rn
+          FROM ${from} ${where}`
+}
+
+const generations: Record<VersionsTable, number> = { vod_streams: 0, series: 0 }
+
+/**
+ * Rows of the table were written (an import, a grouping, a catalogue cleared, languages
+ * read): what was worked out from them is worked out again. Every write of `vod_streams`
+ * or `series` says so.
+ */
+export function catalogueWritten(table: VersionsTable): void {
+  generations[table]++
+}
+
+interface Kept {
+  key: string
+  table: VersionsTable
+  generation: number
+  name: string
+  total: number
+}
+
+/** The lists a person goes back and forth between: the grid, a category, a search. */
+const KEEP = 4
+const kept = new WeakMap<Database.Database, Kept[]>()
+let serial = 0
+
+/**
+ * The copies a grid shows (`rn = 1` of [bestCopiesSql]), worked out once for a view and
+ * kept in a temporary table until the catalogue is written: ranking every copy again for
+ * each page asked while scrolling takes seconds on a catalogue of a few hundred thousand
+ * titles, on the thread the whole app waits on. Returns the table's name (columns
+ * `source_id`, `id`) and how many titles it holds.
+ *
+ * `sql` and `params` are those of [bestCopiesSql]. The table belongs to the connection: it
+ * goes with it.
+ */
+export function bestCopies(
+  conn: Database.Database,
+  table: VersionsTable,
+  sql: string,
+  params: readonly (string | number)[]
+): { name: string; total: number } {
+  let list = kept.get(conn)
+  if (!list) {
+    list = []
+    kept.set(conn, list)
+  }
+  const key = `${table}\u0000${sql}\u0000${JSON.stringify(params)}`
+  const at = list.findIndex((k) => k.key === key)
+  if (at >= 0) {
+    const [found] = list.splice(at, 1)
+    if (found!.generation === generations[table]) {
+      list.unshift(found!)
+      return { name: found!.name, total: found!.total }
+    }
+    conn.exec(`DROP TABLE IF EXISTS temp.${found!.name}`)
+  }
+  const name = `best_copies_${++serial}`
+  conn
+    .prepare(`CREATE TEMP TABLE ${name} AS SELECT source_id, id FROM (${sql}) WHERE rn = 1`)
+    .run(...params)
+  conn.exec(`CREATE UNIQUE INDEX temp.${name}_row ON ${name} (source_id, id)`)
+  const total = (conn.prepare(`SELECT COUNT(*) AS n FROM temp.${name}`).get() as { n: number }).n
+  list.unshift({ key, table, generation: generations[table], name, total })
+  for (const old of list.splice(KEEP)) conn.exec(`DROP TABLE IF EXISTS temp.${old.name}`)
+  return { name, total }
+}
+
+/**
+ * SQL counting the copies of row `alias`'s title among `count` sources (one `?` each):
+ * what a card's « N versions » says, and what the title's page lists.
+ */
+export function copiesSql(table: VersionsTable, alias: string, count: number): string {
+  const marks = Array.from({ length: count }, () => '?').join(', ')
+  return `CASE WHEN ${alias}.group_key = '' THEN 1 ELSE
+            (SELECT COUNT(*) FROM ${table} v
+             WHERE v.group_key = ${alias}.group_key AND v.source_id IN (${marks})) END`
+}
+
+/** Sort by title: the clean title the copies share, not "FR - …" as the provider lists it. */
+export function titleOrderSql(alias: string): string {
+  const a = alias ? `${alias}.` : ''
+  return `CASE WHEN ${a}display_name = '' THEN ${a}name ELSE ${a}display_name END COLLATE NOCASE`
+}
+
+// ------------------------------------------------------------------ the app's order
+
+let sourceOrder: () => readonly string[] = () => [DEFAULT_SOURCE_ID]
+
+/**
+ * How the app orders its sources, main provider first (wired at start; the store layer does
+ * not read the connections itself). Until it is set, and when it cannot be read: the
+ * default source first.
+ */
+export function onSourceOrder(fn: (() => readonly string[]) | null): void {
+  sourceOrder = fn ?? (() => [DEFAULT_SOURCE_ID])
+}
+
+export function currentSourceOrder(): readonly string[] {
+  try {
+    return sourceOrder()
+  } catch {
+    return [DEFAULT_SOURCE_ID]
+  }
+}

@@ -696,6 +696,43 @@ export const MIGRATIONS: readonly Migration[] = [
       -- notes it when it starts.
       ALTER TABLE favorites ADD COLUMN hh_identity TEXT;
     `
+  },
+  {
+    version: 20,
+    description:
+      'copies of one film or series grouped under one title (as the Android app does), with a label per copy',
+    up: /* sql */ `
+      -- A catalogue lists the same film several times ("FR - Dune (2021) 4K", "MULTI - Dune
+      -- (2021) FHD"…), and so do two providers. src/shared/versions.ts groups the copies;
+      -- src/main/store/versionsRepo.ts fills these columns after each import, and once at
+      -- start for a catalogue imported before they existed ('' = not grouped yet).
+      --   tmdb_id        the provider's own TMDB id, when it gives one;
+      --   group_key      same for every copy of a title ("tmdb:<id>", "<title>|<year>",
+      --                  "id:<n>" for a title with one copy), over all the sources;
+      --   display_name   the title without its tags, the same for every copy;
+      --   version_label  what tells this copy apart ("FR · 4K · HDR");
+      --   version_rank   the higher, the better the copy (French first, then the picture);
+      --   version_count  copies of the title over all the sources;
+      --   is_primary     1 on the copy preferred over all the sources.
+      -- The grids count and choose among the sources they show (see catalogRepo.ts), so
+      -- the last two are not what they read.
+      ALTER TABLE vod_streams ADD COLUMN tmdb_id INTEGER;
+      ALTER TABLE vod_streams ADD COLUMN group_key TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN version_label TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN version_rank INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE vod_streams ADD COLUMN version_count INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE vod_streams ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX IF NOT EXISTS idx_vod_streams_group ON vod_streams(group_key);
+      ALTER TABLE series ADD COLUMN tmdb_id INTEGER;
+      ALTER TABLE series ADD COLUMN group_key TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN version_label TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN version_rank INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE series ADD COLUMN version_count INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE series ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX IF NOT EXISTS idx_series_group ON series(group_key);
+    `
   }
 ]
 

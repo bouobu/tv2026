@@ -5,7 +5,7 @@
  * arrows move an index, OK opens.
  */
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { displayName } from '@shared/displayName'
+import { titleOf } from '@shared/displayName'
 import type { RecoItem, RecoKind } from '@shared/index'
 import { api, unwrap } from '../../lib/ipc'
 import { useToast } from '../../lib/toast'
@@ -103,7 +103,7 @@ export function ForYouGrid({
       setItems((cur) => cur?.filter((i) => !sameReco(i, item)) ?? cur)
       void api()
         .reco.dismiss(item.kind, item.itemId, item.sourceId)
-        .then(() => toast.show(`« ${displayName(item.name)} » ne sera plus proposé.`))
+        .then(() => toast.show(`« ${titleOf(item)} » ne sera plus proposé.`))
         .catch(() => {})
     },
     [toast]
@@ -124,7 +124,7 @@ export function ForYouGrid({
             onClick={() => dismiss(activeItem)}
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-gray-300 hover:text-white data-[remote-focus=true]:bg-white/[0.08] data-[remote-focus=true]:text-white"
           >
-            <IconX size={12} /> Pas intéressé par « {displayName(activeItem.name)} »
+            <IconX size={12} /> Pas intéressé par « {titleOf(activeItem)} »
           </FocusButton>
         </div>
       )}
@@ -154,7 +154,7 @@ export function ForYouGrid({
             style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${MIN_CARD_WIDTH}px, 1fr))` }}
           >
             {list.map((item, i) => {
-              const name = displayName(item.name)
+              const name = titleOf(item)
               return (
                 <div
                   key={`${item.sourceId}:${item.itemId}`}

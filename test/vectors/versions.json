@@ -1,0 +1,2008 @@
+{
+  "titles": [
+    {
+      "name": "FR - Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "|FR| Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "[FR] Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "FR: Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "FR | Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "(FR) Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "NF - FR - Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "4K-FR - Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 34,
+      "label": "FR · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "Dune (2021) [MULTI] 4K HDR",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": 2021,
+        "langs": [
+          "MULTI"
+        ],
+        "quality": "4K",
+        "extras": [
+          "HDR"
+        ]
+      },
+      "rank": 24,
+      "label": "MULTI · 4K · HDR",
+      "title": "dune"
+    },
+    {
+      "name": "Mission: Impossible - VF",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Mission: Impossible",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "mission impossible"
+    },
+    {
+      "name": "Blade Runner (Director's Cut) (1982)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Blade Runner (Director's Cut)",
+        "year": 1982,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "blade runner director s cut"
+    },
+    {
+      "name": "Blade Runner 2049",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Blade Runner 2049",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "blade runner 2049"
+    },
+    {
+      "name": "Spider-Man - No Way Home",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Spider-Man - No Way Home",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "spider man no way home"
+    },
+    {
+      "name": "Us (2019)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Us",
+        "year": 2019,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "us"
+    },
+    {
+      "name": "Dune - 2021",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": 2021,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "Dune – 2021",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": 2021,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "Dune 2021",
+      "year": 2021,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": 2021,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "2021",
+      "year": 2021,
+      "category": null,
+      "parsed": {
+        "base": "2021",
+        "year": 2021,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "2021"
+    },
+    {
+      "name": "Dune",
+      "year": null,
+      "category": "FILMS | FRENCH",
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "Dune",
+      "year": null,
+      "category": "VOD EN 4K",
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "EN"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 4,
+      "label": "EN · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "Dune VOSTFR",
+      "year": null,
+      "category": "FILMS FR",
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "VOSTFR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 11,
+      "label": "VOSTFR",
+      "title": "dune"
+    },
+    {
+      "name": "FR - Dune HD",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "HD",
+        "extras": []
+      },
+      "rank": 32,
+      "label": "FR · HD",
+      "title": "dune"
+    },
+    {
+      "name": "FR - Dune 4K",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 34,
+      "label": "FR · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "Dune MULTI 4K",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "MULTI"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 24,
+      "label": "MULTI · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "Dune VOSTFR 4K",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "VOSTFR"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 14,
+      "label": "VOSTFR · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "EN - Dune 4K",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "EN"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 4,
+      "label": "EN · 4K",
+      "title": "dune"
+    },
+    {
+      "name": "|FR| Dune 4K HDR",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": [
+          "HDR"
+        ]
+      },
+      "rank": 34,
+      "label": "FR · 4K · HDR",
+      "title": "dune"
+    },
+    {
+      "name": "IT-[4K] - Lupin (2021) (FR)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Lupin",
+        "year": 2021,
+        "langs": [
+          "IT"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 4,
+      "label": "IT · 4K",
+      "title": "lupin"
+    },
+    {
+      "name": "4K - Lupin (2021) (FR)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Lupin",
+        "year": 2021,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 34,
+      "label": "FR · 4K",
+      "title": "lupin"
+    },
+    {
+      "name": "FR - Dune [MULTI]",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR",
+          "MULTI"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR · MULTI",
+      "title": "dune"
+    },
+    {
+      "name": "FR - Anniversary (2025)",
+      "year": 2025,
+      "category": "|FR| FILMS UHD",
+      "parsed": {
+        "base": "Anniversary",
+        "year": 2025,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 34,
+      "label": "FR · 4K",
+      "title": "anniversary"
+    },
+    {
+      "name": "  FR  -  Amélie   Poulain  (2001)  ",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Amélie Poulain",
+        "year": 2001,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "amelie poulain"
+    },
+    {
+      "name": "Amélie\tPoulain (2001)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Amélie Poulain",
+        "year": 2001,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "amelie poulain"
+    },
+    {
+      "name": "L’Œuvre au noir - TRUEFRENCH 1080p",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "L’Œuvre au noir",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "FHD",
+        "extras": []
+      },
+      "rank": 33,
+      "label": "FR · FHD",
+      "title": "l oeuvre au noir"
+    },
+    {
+      "name": "Straße der Träume [GER] [720P]",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Straße der Träume",
+        "year": null,
+        "langs": [
+          "DE"
+        ],
+        "quality": "HD",
+        "extras": []
+      },
+      "rank": 2,
+      "label": "DE · HD",
+      "title": "strasse der traume"
+    },
+    {
+      "name": "VOSTFR - 進撃の巨人 (2013) FHD",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "進撃の巨人",
+        "year": 2013,
+        "langs": [
+          "VOSTFR"
+        ],
+        "quality": "FHD",
+        "extras": []
+      },
+      "rank": 13,
+      "label": "VOSTFR · FHD",
+      "title": "進撃の巨人"
+    },
+    {
+      "name": "AMZN | EN | The Boys",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "The Boys",
+        "year": null,
+        "langs": [
+          "EN"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "EN",
+      "title": "the boys"
+    },
+    {
+      "name": "[4K] [HDR10+] Avatar (2009) DV",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": 2009,
+        "langs": [],
+        "quality": "4K",
+        "extras": [
+          "HDR",
+          "DV"
+        ]
+      },
+      "rank": 4,
+      "label": "4K · HDR · DV",
+      "title": "avatar"
+    },
+    {
+      "name": "Avatar 3D IMAX HEVC",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "HEVC",
+          "IMAX",
+          "3D"
+        ]
+      },
+      "rank": 1,
+      "label": "HEVC · IMAX · 3D",
+      "title": "avatar"
+    },
+    {
+      "name": "x265 - Avatar",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "HEVC"
+        ]
+      },
+      "rank": 1,
+      "label": "HEVC",
+      "title": "avatar"
+    },
+    {
+      "name": "FR",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "FR",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "fr"
+    },
+    {
+      "name": "FR - ",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "FR",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "fr"
+    },
+    {
+      "name": "4K",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "4K",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "4k"
+    },
+    {
+      "name": "(2021)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "(2021)",
+        "year": 2021,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "2021"
+    },
+    {
+      "name": "- Dune -",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "Dune:",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "Dune (Extended Edition) [FR/EN]",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune (Extended Edition)",
+        "year": null,
+        "langs": [
+          "FR",
+          "EN"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR · EN",
+      "title": "dune extended edition"
+    },
+    {
+      "name": "Dune (a very long parenthesis that goes over the forty characters allowed here) FR",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune (a very long parenthesis that goes over the forty characters allowed here)",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune a very long parenthesis that goes over the forty characters allowed here"
+    },
+    {
+      "name": "Dune [not a tag] (1984) SD",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune [not a tag]",
+        "year": 1984,
+        "langs": [],
+        "quality": "SD",
+        "extras": []
+      },
+      "rank": 0,
+      "label": "SD",
+      "title": "dune not a tag"
+    },
+    {
+      "name": "Dune (1984) (2021)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": 1984,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune"
+    },
+    {
+      "name": "Dune.2021.MULTI.1080p",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune.2021.MULTI.1080p",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "dune 2021 multi 1080p"
+    },
+    {
+      "name": "Dune + HD",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune +",
+        "year": null,
+        "langs": [],
+        "quality": "HD",
+        "extras": []
+      },
+      "rank": 2,
+      "label": "HD",
+      "title": "dune"
+    },
+    {
+      "name": "VO - Dune | SD",
+      "year": null,
+      "category": "CINEMA 4K MULTI",
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "VO"
+        ],
+        "quality": "SD",
+        "extras": []
+      },
+      "rank": 0,
+      "label": "VO · SD",
+      "title": "dune"
+    },
+    {
+      "name": "Be - Kind Rewind",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Kind Rewind",
+        "year": null,
+        "langs": [
+          "NL"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "NL",
+      "title": "kind rewind"
+    },
+    {
+      "name": "BR - Cidade de Deus (2002)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Cidade de Deus",
+        "year": 2002,
+        "langs": [
+          "PT"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "PT",
+      "title": "cidade de deus"
+    },
+    {
+      "name": "Max - Mad Max",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Mad Max",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "mad max"
+    },
+    {
+      "name": "Mad Max",
+      "year": null,
+      "category": "B",
+      "parsed": {
+        "base": "Mad Max",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "mad max"
+    },
+    {
+      "name": "Mad Max",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Mad Max",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "mad max"
+    },
+    {
+      "name": "Le Roi Lion 1994",
+      "year": 1994,
+      "category": "ENFANTS | VF | FHD",
+      "parsed": {
+        "base": "Le Roi Lion",
+        "year": 1994,
+        "langs": [
+          "FR"
+        ],
+        "quality": "FHD",
+        "extras": []
+      },
+      "rank": 33,
+      "label": "FR · FHD",
+      "title": "le roi lion"
+    },
+    {
+      "name": "1917 (2019)",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "1917",
+        "year": 2019,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "1917"
+    },
+    {
+      "name": "2001 : A Space Odyssey - 1968",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "2001 : A Space Odyssey",
+        "year": 1968,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "2001 a space odyssey"
+    },
+    {
+      "name": "Fast & Furious 9 4K UHD 2160P",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Fast & Furious 9",
+        "year": null,
+        "langs": [],
+        "quality": "4K",
+        "extras": []
+      },
+      "rank": 4,
+      "label": "4K",
+      "title": "fast furious 9"
+    },
+    {
+      "name": "QUEBEC - Bon Cop, Bad Cop",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Bon Cop, Bad Cop",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "bon cop bad cop"
+    },
+    {
+      "name": "►► FR ► Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "►► FR ► Dune",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "fr dune"
+    },
+    {
+      "name": "FR ►» Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "FR",
+      "title": "dune"
+    },
+    {
+      "name": "EN-FR-DE - Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Dune",
+        "year": null,
+        "langs": [
+          "EN",
+          "FR",
+          "DE"
+        ],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 31,
+      "label": "EN · FR · DE",
+      "title": "dune"
+    },
+    {
+      "name": "EN FR DE IT - Dune",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "EN FR DE IT - Dune",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "en fr de it dune"
+    },
+    {
+      "name": "Émile & İstanbul ß ǅ",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Émile & İstanbul ß ǅ",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": "emile istanbul ss ǆ"
+    },
+    {
+      "name": "",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": []
+      },
+      "rank": 1,
+      "label": "",
+      "title": ""
+    }
+  ],
+  "groups": [
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "EN - Dune (2021) 4K",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "FR - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Dune [MULTI]",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "name": "Dune (1984)",
+          "year": 1984,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "name": "Arrival",
+          "year": 2016,
+          "categoryName": "FILMS EN",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "name": "Premier Contact",
+          "year": 2016,
+          "categoryName": "FILMS FR",
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "EN · 4K",
+          "rank": 4,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "id:3",
+          "displayName": "Dune",
+          "label": "MULTI",
+          "rank": 21,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "groupKey": "id:4",
+          "displayName": "Dune",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "groupKey": "id:5",
+          "displayName": "Arrival",
+          "label": "EN",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "groupKey": "id:6",
+          "displayName": "Premier Contact",
+          "label": "FR",
+          "rank": 31,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - Oppenheimer (2023)",
+          "year": 2023,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "Oppenheimer 4K",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "oppenheimer - vostfr",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "oppenheimer|2023",
+          "displayName": "Oppenheimer",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "oppenheimer|2023",
+          "displayName": "Oppenheimer",
+          "label": "4K",
+          "rank": 4,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "oppenheimer|2023",
+          "displayName": "Oppenheimer",
+          "label": "VOSTFR",
+          "rank": 11,
+          "count": 3,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "EN - Arrival (2016)",
+          "year": 2016,
+          "categoryName": null,
+          "tmdbId": 329865
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "FR - Premier Contact (2016)",
+          "year": 2016,
+          "categoryName": null,
+          "tmdbId": 329865
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Arrival 4K",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "tmdb:329865",
+          "displayName": "Premier Contact",
+          "label": "EN",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "tmdb:329865",
+          "displayName": "Premier Contact",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "tmdb:329865",
+          "displayName": "Premier Contact",
+          "label": "4K",
+          "rank": 4,
+          "count": 3,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - The Thing",
+          "year": 1982,
+          "categoryName": null,
+          "tmdbId": 1091
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "EN - The Thing",
+          "year": 1982,
+          "categoryName": null,
+          "tmdbId": 60935
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "The Thing MULTI",
+          "year": 1982,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "tmdb:1091",
+          "displayName": "The Thing",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "tmdb:60935",
+          "displayName": "The Thing",
+          "label": "EN",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "tmdb:1091",
+          "displayName": "The Thing",
+          "label": "MULTI",
+          "rank": 21,
+          "count": 2,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "TR - Stiller Konussun",
+          "year": null,
+          "categoryName": "|TR| DIZI/SERIE",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "TR - Stiller Konussun",
+          "year": null,
+          "categoryName": "|TR| DIZI/SERIE",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "TR - Stiller Konussun",
+          "year": null,
+          "categoryName": "|TR| EXXEN",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "name": "FR - Dune",
+          "year": null,
+          "categoryName": "|FR| FILMS",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "name": "EN - Dune",
+          "year": null,
+          "categoryName": "|EN| MOVIES",
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "id:1",
+          "displayName": "Stiller Konussun",
+          "label": "TR",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "id:2",
+          "displayName": "Stiller Konussun",
+          "label": "TR",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "id:3",
+          "displayName": "Stiller Konussun",
+          "label": "TR",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "groupKey": "dune|",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "groupKey": "dune|",
+          "displayName": "Dune",
+          "label": "EN",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 9,
+          "name": "FR - Anniversary (2025)",
+          "year": 2025,
+          "categoryName": "|FR| FILMS UHD",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "EN - Anniversary (2025)",
+          "year": 2025,
+          "categoryName": "|EN| MOVIES",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "name": "Solo",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 9,
+          "groupKey": "anniversary|2025",
+          "displayName": "Anniversary",
+          "label": "FR · 4K",
+          "rank": 34,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "anniversary|2025",
+          "displayName": "Anniversary",
+          "label": "EN",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "groupKey": "id:5",
+          "displayName": "Solo",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 30,
+          "name": "FR - Lupin (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 7
+        },
+        {
+          "provider": 0,
+          "id": 10,
+          "name": "FR - Lupin (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 7
+        },
+        {
+          "provider": 0,
+          "id": 20,
+          "name": "EN - Lupin (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 7
+        },
+        {
+          "provider": 0,
+          "id": 40,
+          "name": "Solo",
+          "year": 2020,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 30,
+          "groupKey": "tmdb:7",
+          "displayName": "Lupin",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 10,
+          "groupKey": "tmdb:7",
+          "displayName": "Lupin",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 20,
+          "groupKey": "tmdb:7",
+          "displayName": "Lupin",
+          "label": "EN",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 40,
+          "groupKey": "id:40",
+          "displayName": "Solo",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 1,
+      "items": [
+        {
+          "provider": 0,
+          "id": 10,
+          "name": "FR - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 438631
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "name": "FR - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 438631
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 10,
+          "groupKey": "tmdb:438631",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "groupKey": "tmdb:438631",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 10,
+          "name": "FR - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 438631
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "name": "FR - Dune (2021) 4K",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": 438631
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 10,
+          "groupKey": "tmdb:438631",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "groupKey": "tmdb:438631",
+          "displayName": "Dune",
+          "label": "FR · 4K",
+          "rank": 34,
+          "count": 2,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Film 3",
+          "year": null,
+          "categoryName": "Films FR",
+          "tmdbId": null
+        },
+        {
+          "provider": 1,
+          "id": 3,
+          "name": "Film 3",
+          "year": null,
+          "categoryName": "Films FR",
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "film 3|",
+          "displayName": "Film 3",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 1,
+          "id": 3,
+          "groupKey": "film 3|",
+          "displayName": "Film 3",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "Film 3",
+          "year": null,
+          "categoryName": "Films FR",
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "Film 3",
+          "year": null,
+          "categoryName": "Films FR",
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "id:1",
+          "displayName": "Film 3",
+          "label": "FR",
+          "rank": 31,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "id:2",
+          "displayName": "Film 3",
+          "label": "FR",
+          "rank": 31,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 2,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "???",
+          "year": 2020,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "???",
+          "year": 2020,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 2,
+          "id": 3,
+          "name": "AMÉLIE (2001)",
+          "year": null,
+          "categoryName": "FILMS FR",
+          "tmdbId": null
+        },
+        {
+          "provider": 1,
+          "id": 4,
+          "name": "amelie",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "name": "Amélie - 2001 - 4K",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 1,
+          "id": 6,
+          "name": "Zoé",
+          "year": 2019,
+          "categoryName": null,
+          "tmdbId": 55
+        },
+        {
+          "provider": 2,
+          "id": 7,
+          "name": "Zoe",
+          "year": 2020,
+          "categoryName": null,
+          "tmdbId": 55
+        },
+        {
+          "provider": 2,
+          "id": 8,
+          "name": "Zoe",
+          "year": 2020,
+          "categoryName": null,
+          "tmdbId": 56
+        },
+        {
+          "provider": 0,
+          "id": 9,
+          "name": "Zoe (2020) FHD",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "id:1",
+          "displayName": "???",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "id:2",
+          "displayName": "???",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 2,
+          "id": 3,
+          "groupKey": "amelie|2001",
+          "displayName": "AMÉLIE",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 1,
+          "id": 4,
+          "groupKey": "amelie|2001",
+          "displayName": "AMÉLIE",
+          "label": "",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 1,
+          "id": 5,
+          "groupKey": "amelie|2001",
+          "displayName": "AMÉLIE",
+          "label": "4K",
+          "rank": 4,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 1,
+          "id": 6,
+          "groupKey": "tmdb:55",
+          "displayName": "Zoe",
+          "label": "",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 2,
+          "id": 7,
+          "groupKey": "tmdb:55",
+          "displayName": "Zoe",
+          "label": "",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 2,
+          "id": 8,
+          "groupKey": "tmdb:56",
+          "displayName": "Zoe",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 9,
+          "groupKey": "tmdb:55",
+          "displayName": "Zoe",
+          "label": "FHD",
+          "rank": 3,
+          "count": 3,
+          "primary": true
+        }
+      ]
+    }
+  ]
+}

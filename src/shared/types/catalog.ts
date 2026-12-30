@@ -52,6 +52,16 @@ export interface VodStream {
   subFr?: boolean
   /** True when the language comes from the file's tracks, not from the tags. */
   langProbed?: boolean
+  /** The provider's own TMDB id for this film, when it gives one: copies of one film share it. */
+  tmdbId?: number | null
+  /** Same for every copy of this title (see @shared/versions); '' = not grouped yet. */
+  groupKey?: string
+  /** The title without the provider's tags ("Dune"), shared by the copies; '' = not grouped yet. */
+  displayName?: string
+  /** What tells this copy apart from the others ("FR · 4K · HDR"); may be ''. */
+  versionLabel?: string
+  /** In a grid: copies of this title among the sources the grid shows (1 = only this one). */
+  versionCount?: number
 }
 
 /**

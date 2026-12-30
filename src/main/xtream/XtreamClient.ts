@@ -84,6 +84,12 @@ function toInt(v: StrNum): number | null {
   return n === null ? null : Math.trunc(n)
 }
 
+/** The provider's TMDB id of a listed title (as the Android app reads it); 0 and junk = none. */
+function tmdbOf(s: { tmdb?: StrNum; tmdb_id?: StrNum }): number | null {
+  const id = toInt(s.tmdb) ?? toInt(s.tmdb_id)
+  return id !== null && id > 0 && Number.isSafeInteger(id) ? id : null
+}
+
 function nonEmpty(v: string | number | null | undefined): string | null {
   if (v === null || v === undefined) return null
   // Panels are inconsistent about types: e.g. `category_id` arrives as a number
@@ -481,7 +487,8 @@ export class XtreamClient {
       containerExtension: nonEmpty(s.container_extension ?? null) ?? 'mkv',
       categoryId: nonEmpty(s.category_id ?? null) ?? fallbackCategoryId ?? '',
       year: this.extractYear(s.name, null),
-      addedAt: toInt(s.added)
+      addedAt: toInt(s.added),
+      tmdbId: tmdbOf(s)
     }
   }
 
@@ -561,7 +568,8 @@ export class XtreamClient {
       year: this.extractYear(name, s.releaseDate ?? s.release_date ?? null),
       lastModified: toInt(s.last_modified),
       plot: nonEmpty(s.plot ?? null),
-      genre: nonEmpty(s.genre ?? null)
+      genre: nonEmpty(s.genre ?? null),
+      tmdbId: tmdbOf(s)
     }
   }
 

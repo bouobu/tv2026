@@ -4,7 +4,7 @@
  * button that opens the matching tab with the same query.
  */
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { displayName } from '@shared/displayName'
+import { titleOf } from '@shared/displayName'
 import type { EpgEntry, LiveStream, SeriesStream, VodStream } from '@shared/index'
 import { api, unwrap } from '../../lib/ipc'
 import { useAsync, useDebounced } from '../../lib/hooks'
@@ -244,7 +244,7 @@ export function SearchScreen({
                     <ResultRow
                       key={`${m.sourceId ?? 'default'}:${m.streamId}`}
                       image={m.streamIcon}
-                      title={displayName(m.name)}
+                      title={titleOf(m)}
                       sub={['Film', m.year].filter(Boolean).join(' · ')}
                       highlight={filter === 'all' && i === 0}
                       tag={
@@ -280,7 +280,7 @@ export function SearchScreen({
                   <ResultRow
                     key={`${sr.sourceId ?? 'default'}:${sr.seriesId}`}
                     image={sr.cover}
-                    title={displayName(sr.name)}
+                    title={titleOf(sr)}
                     sub={['Série', sr.year, sr.genre].filter(Boolean).join(' · ')}
                     tag={
                       sr.rating != null && sr.rating > 0
