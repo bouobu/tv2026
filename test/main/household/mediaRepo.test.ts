@@ -253,6 +253,72 @@ describe('watch_progress, as the household sync sees it', () => {
     })
   })
 
+  it('notes, when the app starts, the account of what was watched before rows said one', () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    repo.householdMedia.put(film({ itemId: 1, hhIdentity: null }))
+    repo.householdMedia.put(film({ itemId: 2, hhIdentity: null, kind: 'series' }))
+    repo.householdMedia.put(film({ itemId: 3, hhIdentity: OTHER }))
+    repo.householdMedia.put(film({ itemId: 4, hhIdentity: null, sourceId: 'second' }))
+    repo.householdMedia.put(film({ itemId: 5, hhIdentity: null, sourceId: 'playlist' }))
+    // A live channel says no account, and none is noted on it.
+    repo.saveProgress({
+      sourceId: 'default',
+      kind: 'live',
+      itemId: 55,
+      positionSecs: 0,
+      durationSecs: null,
+      watched: false,
+      name: 'Chaîne',
+      image: null,
+      containerExtension: null,
+      seriesId: null
+    })
+    const asked: string[] = []
+    const noted = repo.noteMissingAccounts((sourceId) => {
+      asked.push(sourceId)
+      return sourceId === 'default' ? ACC : sourceId === 'second' ? OTHER : null
+    })
+    expect(noted).toBe(3)
+    expect(asked.sort(), 'each connection asked once').toEqual(['default', 'playlist', 'second'])
+    const account = (sourceId: string, kind: 'movie' | 'series', itemId: number): unknown =>
+      repo.householdMedia.get(sourceId, kind, itemId)?.hhIdentity
+    expect(account('default', 'movie', 1)).toBe(ACC)
+    expect(account('default', 'series', 2)).toBe(ACC)
+    expect(account('default', 'movie', 3), 'a row that says its account keeps it').toBe(OTHER)
+    expect(account('second', 'movie', 4)).toBe(OTHER)
+    expect(account('playlist', 'movie', 5), 'no account there: left as it is').toBeNull()
+    const live = getDb().prepare(`SELECT hh_identity FROM watch_progress WHERE kind = 'live'`).get()
+    expect(live).toEqual({ hh_identity: null })
+    // The next start asks only for the connection that still has rows saying none.
+    asked.length = 0
+    const again = repo.noteMissingAccounts((sourceId) => {
+      asked.push(sourceId)
+      return null
+    })
+    expect(again).toBe(0)
+    expect(asked).toEqual(['playlist'])
+  })
+
+  it('moves to its new account what was watched on a connection edited in place, and nothing else', () => {
+    const NEW = 'ffffffffffffffffffffffff'
+    const THIRD = '0123456789abcdef01234567'
+    repo.householdMedia.put(film({ itemId: 1 }))
+    repo.householdMedia.put(film({ itemId: 2, hhIdentity: THIRD }))
+    repo.householdMedia.put(film({ itemId: 3, sourceId: 'second' }))
+    repo.householdMedia.put(film({ itemId: 4, hhIdentity: null }))
+    repo.moveAccount('default', ACC, NEW)
+    const account = (sourceId: string, itemId: number): unknown =>
+      repo.householdMedia.get(sourceId, 'movie', itemId)?.hhIdentity
+    expect(account('default', 1)).toBe(NEW)
+    expect(account('default', 2), 'another provider’s row left there').toBe(THIRD)
+    expect(account('second', 3), 'another connection').toBe(ACC)
+    expect(account('default', 4)).toBeNull()
+    // The rest of the row is untouched.
+    expect(repo.householdMedia.get('default', 'movie', 1)).toEqual(
+      film({ itemId: 1, hhIdentity: NEW })
+    )
+  })
+
   it('un-marks a film without removing the resume point the household has for it', () => {
     // « Vu » here, started again on another device.
     repo.householdMedia.put(

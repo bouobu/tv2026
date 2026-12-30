@@ -285,17 +285,27 @@ export class PlayerController {
    * Throttled while playing; `final` forces it (stop, end, crash). Must run
    * BEFORE `currentReq` is cleared. Never throws: progress is a nicety.
    */
-  private trackProgress(final: boolean, ended = false): void {
+  private trackProgress(final: boolean, ended = false, atOnce = false): void {
     const req = this.currentReq
     if (!this.progress || !req) return
     const now = Date.now()
-    if (!final && now - this.lastProgressReport < PROGRESS_REPORT_MS) return
+    if (!final && !atOnce && now - this.lastProgressReport < PROGRESS_REPORT_MS) return
     this.lastProgressReport = now
     try {
       this.progress.position(req, this.status.positionSecs, this.status.durationSecs, { ended, final })
     } catch (e) {
       appLog.warn('player', `Progression non enregistrée : ${describeError(e)}`)
     }
+  }
+
+  /**
+   * The person pauses: where they stopped is saved now, not when the player is closed. A
+   * player left paused and closed hours later would otherwise date that old position at
+   * the closing, and it would pass for the latest word on the film on every device of the
+   * household — over what was watched elsewhere in between.
+   */
+  private pausedNow(): void {
+    if (this.status.state === 'playing') this.trackProgress(false, false, true)
   }
 
   /** Current snapshot of the player state. */
@@ -841,6 +851,7 @@ export class PlayerController {
             this.hadPlayed = true
             if (this.isLiveSession() || this.vodResumedAtSecs === null) this.retryAttempt = 0
           }
+          if (paused) this.pausedNow()
           this.setState(paused ? 'paused' : 'playing')
         }
         break
@@ -1212,6 +1223,7 @@ export class PlayerController {
 
   async pause(): Promise<PlayerStatus> {
     await this.ipc?.setProperty('pause', true).catch(() => undefined)
+    this.pausedNow()
     if (this.status.state === 'playing') this.setState('paused')
     return this.getStatus()
   }

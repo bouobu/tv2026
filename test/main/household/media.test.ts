@@ -199,7 +199,16 @@ function device(): {
   let clock = 100_000
   const engine = new SyncEngine(
     records,
-    [new ResumeSource(rows, identities, changed), new WatchedSource(rows, identities, changed)],
+    [
+      new ResumeSource(
+        rows,
+        identities,
+        changed,
+        // As the app wires it: the record held for this key still waits to be taken here.
+        (key) => records.get(SyncTypes.PROGRESS, key)?.pending === true
+      ),
+      new WatchedSource(rows, identities, changed)
+    ],
     () => 'pc',
     () => clock++
   )
@@ -381,6 +390,78 @@ describe('household resume points and « Vu » marks', () => {
     rows.save({ kind: 'movie', itemId: 7, positionSecs: 800, watched: false, updatedAt: 500_000 })
     await engine.merge([rec(SyncTypes.PROGRESS, FILM, box(900_000, 600_000), 99_000_000)])
     expect(rows.get('default', 'movie', 7)?.positionSecs).toBe(900)
+  })
+
+  it('keeps what was watched here while a record waited, whether the look or the record comes first', async () => {
+    const box = encodeProgress({ ...PROGRESS[0]!, pos: 900_000, at: 300_000 })
+    for (const first of ['the look', 'the waiting record']) {
+      const { rows, accounts, records, engine } = device()
+      // The providers can't be read: the box's 900 s waits.
+      accounts.unreadable = true
+      await engine.merge([rec(SyncTypes.PROGRESS, FILM, box, 300_000)])
+      expect(records.get(SyncTypes.PROGRESS, FILM)?.pending, first).toBe(true)
+      // Meanwhile this PC plays on to 2,500 s. Then the providers are back.
+      rows.save({
+        kind: 'movie',
+        itemId: 7,
+        positionSecs: 2500,
+        watched: false,
+        updatedAt: 400_000
+      })
+      accounts.unreadable = false
+      if (first === 'the look') await engine.scan()
+      await engine.retryPending()
+      expect(rows.get('default', 'movie', 7)?.positionSecs, first).toBe(2500)
+      await engine.scan()
+      const sent = records.get(SyncTypes.PROGRESS, FILM)!
+      expect(decodeProgress(sent.value!).pos, first).toBe(2_500_000)
+      expect(sent.origin, first).toBe('pc')
+      expect(sent.pending, first).toBe(false)
+      expect(sent.updatedAt, first).toBeGreaterThan(300_000)
+      expect(rows.get('default', 'movie', 7)?.positionSecs, first).toBe(2500)
+      expect(await engine.scan(), first).toBe(false)
+    }
+  })
+
+  it('takes, after a look, a waiting record made later than what was watched here', async () => {
+    const { rows, accounts, records, engine } = device()
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 100, watched: false, updatedAt: 200_000 })
+    accounts.unreadable = true
+    const box = encodeProgress({ ...PROGRESS[0]!, pos: 900_000, at: 300_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, box, 300_000)])
+    accounts.unreadable = false
+    await engine.scan()
+    await engine.retryPending()
+    expect(rows.get('default', 'movie', 7)?.positionSecs).toBe(900)
+    expect(await engine.scan()).toBe(false)
+    expect(held(records, SyncTypes.PROGRESS, FILM)).toBe(box)
+  })
+
+  it('goes on taking records after one dated by a device whose clock runs ahead', async () => {
+    const { rows, records, engine } = device()
+    // The box's clock is months ahead: the row it leaves here is dated in the future.
+    const ahead = encodeProgress({ ...PROGRESS[0]!, pos: 300_000, at: 9_000_000_000_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, ahead, 1000)])
+    expect(rows.get('default', 'movie', 7)).toMatchObject({ positionSecs: 300 })
+    // The phone, on time, goes further: its record is newer for the household, and the
+    // row here still stands at the household's word, so it is taken.
+    const later = encodeProgress({ ...PROGRESS[0]!, pos: 600_000, at: 5000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, later, 2000)])
+    expect(rows.get('default', 'movie', 7)).toMatchObject({ positionSecs: 600 })
+    expect(await engine.scan()).toBe(false)
+    expect(held(records, SyncTypes.PROGRESS, FILM)).toBe(later)
+  })
+
+  it('notes on a « Vu » received the account it is for, on a new row and on one that said none', async () => {
+    const { rows, engine } = device()
+    const vu = encodeWatched({ at: 9000, parent: null })
+    await engine.merge([rec(SyncTypes.WATCHED, FILM, vu)])
+    expect(rows.get('default', 'movie', 7)).toMatchObject({ watched: true, hhIdentity: ACC })
+    // A film watched here before rows said their account, not looked at yet.
+    rows.save({ kind: 'movie', itemId: 8, positionSecs: 40, watched: false })
+    expect(rows.get('default', 'movie', 8)?.hhIdentity).toBeNull()
+    await engine.merge([rec(SyncTypes.WATCHED, mediaKey('movie', ACC, 8), vu)])
+    expect(rows.get('default', 'movie', 8)).toMatchObject({ watched: true, hhIdentity: ACC })
   })
 
   it('still takes an older resume point for a film that is « Vu » here', async () => {

@@ -64,6 +64,12 @@ vi.mock('@main/store', async (original) => ({
     onProgressAccount: (fn: ((sourceId: string) => string | null) | null) => {
       account = fn
     },
+    noteMissingAccounts: (lookup: (sourceId: string) => string | null) => {
+      noted.push(lookup('default'))
+      // Whatever goes wrong there, the household still starts.
+      throw new Error('the connections cannot be read')
+    },
+    moveAccount: (...args: string[]) => void moves.push(args),
     householdMedia: {
       all: () => [],
       get: () => null,
@@ -71,8 +77,17 @@ vi.mock('@main/store', async (original) => ({
       remove: () => undefined
     }
   },
-  syncRecordsRepo: { store: {} }
+  syncRecordsRepo: {
+    store: {
+      get: (type: string, key: string) =>
+        type === SyncTypes.PROGRESS && key === 'waits' ? { pending: true } : { pending: false }
+    }
+  }
 }))
+/** What the start noted of the rows that said no account: one lookup's answer per call. */
+const noted: (string | null)[] = []
+/** The histories moved to an account's new identity. */
+const moves: string[][] = []
 
 let dated: unknown = null
 vi.mock('@main/secrets/householdRemovals', async (original) => ({
@@ -85,6 +100,8 @@ vi.mock('@main/secrets/householdRemovals', async (original) => ({
 const { startHousehold, stopHousehold, householdProgressChanged } =
   await import('@main/household/service')
 const { sharedSourcesCleared } = await import('@main/household/sharedSources')
+const connections = await import('@main/secrets/connectionsStore')
+const { identityOf } = await import('@main/household/accounts')
 
 afterAll(() => {
   stopHousehold()
@@ -143,7 +160,31 @@ describe('the household as the app starts it', () => {
       expect(account).not.toBeNull()
       expect(account!('default')).toBeNull()
 
+      // What was watched before rows said their account is noted at the start, from the
+      // connections, in a household or not (no manager was asked anything).
+      expect(noted).toEqual([null])
+
+      // A row is not marked as told while a record from elsewhere waits for its key.
+      const waiting = (options.sources[2] as unknown as { waiting(key: string): boolean }).waiting
+      expect(waiting('waits')).toBe(true)
+      expect(waiting('held')).toBe(false)
+
+      // An account corrected in place out of a household: its history follows.
+      const home = { baseUrl: 'http://one.example', username: 'alice', password: 'pw' }
+      connections.syncMasterXtreamFromLegacy(home)
+      expect(moves).toEqual([])
+      connections.syncMasterXtreamFromLegacy({ ...home, baseUrl: 'http://two.example' })
+      expect(moves).toEqual([
+        [
+          'default',
+          identityOf('http://one.example', 'alice'),
+          identityOf('http://two.example', 'alice')
+        ]
+      ])
+
       stopHousehold()
+      connections.syncMasterXtreamFromLegacy(home)
+      expect(moves, 'no longer once stopped').toHaveLength(1)
       expect(written).toBeNull()
       expect(account).toBeNull()
       expect(dated).toBeNull()

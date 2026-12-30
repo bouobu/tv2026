@@ -17,6 +17,7 @@ import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
 import { HouseholdManager } from './manager'
 import { gathered, paced, type Gathered } from './pace'
+import { SyncTypes } from './records'
 import { sharedAccounts, sharedSources, sharedSourcesCleared } from './sharedSources'
 import { HouseholdState, SplitRecordStore, type Sealer } from './state'
 
@@ -61,6 +62,19 @@ export function startHousehold(emit: Emit): void {
   // household or not: a PC that joins later must not tell under its provider of that day
   // what it watched on another one before.
   progressRepo.onProgressAccount((sourceId) => connectionsStore.accountIdentity(sourceId))
+  // What was watched before rows said their account takes the one its connection has
+  // now, at once and in a household or not: left for the household's first look, a PC that
+  // changes provider before pairing would tell its whole old history under the new one.
+  try {
+    progressRepo.noteMissingAccounts((sourceId) => connectionsStore.accountIdentity(sourceId))
+  } catch {
+    // The connections can't be read now: tried again the next time the app starts.
+  }
+  // Out of a household an account corrected in place (its address, its user name) is known
+  // by another identity: what was watched on it follows, as an edit in a household keeps it.
+  connectionsStore.onAccountEdited((id, before, after) =>
+    progressRepo.moveAccount(id, before, after)
+  )
   const records = new SplitRecordStore(state.secretRecords, syncRecordsRepo.store)
   // A removal the person makes is dated after the record it removes, even when that record
   // was dated by a device whose clock runs ahead.
@@ -77,7 +91,12 @@ export function startHousehold(emit: Emit): void {
         withheld
       }),
       // After the providers: a resume point or a « Vu » refers to one of them.
-      new ResumeSource(progressRepo.householdMedia, accounts, progressShown),
+      new ResumeSource(
+        progressRepo.householdMedia,
+        accounts,
+        progressShown,
+        (key) => records.get(SyncTypes.PROGRESS, key)?.pending === true
+      ),
       new WatchedSource(progressRepo.householdMedia, accounts, progressShown)
     ],
     unshared: () => ({
@@ -129,6 +148,7 @@ export function householdProgressChanged(): void {
 export function stopHousehold(): void {
   progressRepo.onProgressWritten(null)
   progressRepo.onProgressAccount(null)
+  connectionsStore.onAccountEdited(null)
   removals.onRemovalDated(null)
   playback.cancel()
   shown?.cancel()

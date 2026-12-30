@@ -208,6 +208,44 @@ export function onProgressAccount(fn: ((sourceId: string) => string | null) | nu
   accounts = fn
 }
 
+/**
+ * Films and episodes that say no account (watched before the column existed) take the one
+ * their connection has now. Done when the app starts, in a household or not: left for the
+ * household's first look, a PC that changed provider before pairing would tell its whole
+ * old history under the new one. Rows whose connection has no account are left as they
+ * are. Returns how many rows were noted.
+ */
+export function noteMissingAccounts(lookup: (sourceId: string) => string | null): number {
+  const db = getDb()
+  const mute = `hh_identity IS NULL AND kind IN ('movie', 'series')`
+  const sources = db
+    .prepare(`SELECT DISTINCT source_id FROM watch_progress WHERE ${mute}`)
+    .all() as { source_id: string }[]
+  const note = db.prepare(
+    `UPDATE watch_progress SET hh_identity = ? WHERE source_id = ? AND ${mute}`
+  )
+  let noted = 0
+  for (const { source_id } of sources) {
+    const identity = lookup(source_id)
+    if (identity !== null) noted += note.run(identity, source_id).changes
+  }
+  return noted
+}
+
+/**
+ * The account of a connection was edited in place and is known by another identity since
+ * (see `connectionsStore.onAccountEdited`): what was watched on it follows, as it does in a
+ * household, where an edit keeps the identity. Rows of any other account stay as they are.
+ */
+export function moveAccount(sourceId: string, before: string, after: string): void {
+  getDb()
+    .prepare(
+      `UPDATE watch_progress SET hh_identity = ?
+        WHERE source_id = ? AND hh_identity = ? AND kind IN ('movie', 'series')`
+    )
+    .run(after, sourceId, before)
+}
+
 function accountOf(sourceId: string): string | null {
   try {
     return accounts?.(sourceId) ?? null

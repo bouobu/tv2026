@@ -75,7 +75,16 @@ vi.mock('../../src/main/player/mpvIpc', async () => {
   return { MpvIpc: FakeIpc }
 })
 
+/** What the real tracker saves (the table itself is not this file's business). */
+const saved: { itemId: number; positionSecs: number }[] = []
+vi.mock('../../src/main/store/progressRepo', () => ({
+  saveProgress: (p: { itemId: number; positionSecs: number }) => {
+    saved.push({ itemId: p.itemId, positionSecs: p.positionSecs })
+  }
+}))
+
 import { PlayerController } from '../../src/main/player/PlayerController'
+import { createProgressSink } from '../../src/main/player/progressTracker'
 import { connectionLock } from '../../src/main/lock/ConnectionLock'
 
 import type { PlaybackProgressSink } from '../../src/main/player/progressTracker'
@@ -175,6 +184,52 @@ describe('PlayerController — watch progress', () => {
     h.procs[0].emit('exit', 0)
     await vi.advanceTimersByTimeAsync(0)
     expect(player.getStatus()).toMatchObject({ state: 'error', error: 'Erreur de lecture mpv (codec ou réseau).' })
+  })
+
+  it('reports where the person pauses, at once, by the window’s own key or by the app', async () => {
+    await player.play(MOVIE)
+    const ipc = h.ipcs[0]
+    playing(ipc, 1200)
+    // Seven seconds on, well inside the ten between two reports.
+    ipc.emit('property-change', { name: 'time-pos', data: 1207 })
+    reports.length = 0
+    ipc.emit('property-change', { name: 'pause', data: true })
+    expect(reports).toEqual([{ id: 7, pos: 1207, dur: 6000, ended: false, final: false }])
+    // Paused already: nothing more to say, whatever mpv repeats.
+    ipc.emit('property-change', { name: 'pause', data: true })
+    await player.pause()
+    expect(reports).toHaveLength(1)
+
+    ipc.emit('property-change', { name: 'pause', data: false })
+    ipc.emit('property-change', { name: 'time-pos', data: 1210 })
+    reports.length = 0
+    await player.pause()
+    expect(reports).toEqual([{ id: 7, pos: 1210, dur: 6000, ended: false, final: false }])
+  })
+
+  it('saves a paused film at the pause, and nothing when the player is closed hours later', async () => {
+    saved.length = 0
+    const real = new PlayerController()
+    real.attachProgress(createProgressSink(() => undefined))
+    try {
+      await real.play(MOVIE)
+      const ipc = h.ipcs.at(-1)!
+      playing(ipc, 1200)
+      expect(saved.map((s) => s.positionSecs)).toEqual([1200])
+      // Watched seven seconds more, then paused: the last save is seven seconds behind.
+      ipc.emit('property-change', { name: 'time-pos', data: 1207 })
+      ipc.emit('property-change', { name: 'pause', data: true })
+      expect(
+        saved.map((s) => s.positionSecs),
+        'saved at the pause'
+      ).toEqual([1200, 1207])
+      // Hours later, the film went on elsewhere; the player is closed here.
+      await vi.advanceTimersByTimeAsync(3 * 3600_000)
+      await real.stop()
+      expect(saved, 'the closing saves nothing, so dates nothing').toHaveLength(2)
+    } finally {
+      real.disposeForShutdown()
+    }
   })
 
   it('announces every playback request (recent channels)', async () => {

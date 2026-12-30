@@ -45,12 +45,64 @@ describe('the player’s reports', () => {
     expect(told).toBe(1)
   })
 
+  it('saves the pause seven seconds past the last save, then nothing at the closing', () => {
+    const req = film()
+    sink.started(req)
+    sink.position(req, 1200, 5400, playing)
+    // Paused at 1207: the player says so at once; closed there hours later.
+    sink.position(req, 1207, 5400, playing)
+    sink.position(req, 1207, 5400, closing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([1200, 1207])
+  })
+
   it('saves nothing when a film opened at its resume position is closed at once', () => {
     const req = film({ startSecs: 1200 })
     sink.started(req)
     // mpv lands on the key frame before.
     sink.position(req, 1198.6, 5400, closing)
     expect(saved).toEqual([])
+  })
+
+  it('takes the key frame the player landed on, however far before the resume point, as where it stood', () => {
+    const req = film({ startSecs: 1200 })
+    sink.started(req)
+    // Six seconds before: the first report. Paused and closed there: nothing watched.
+    sink.position(req, 1194, 5400, playing)
+    sink.position(req, 1194.5, 5400, closing)
+    expect(saved).toEqual([])
+    // Only the first report is a landing: going back later is the person's doing.
+    sink.started(req)
+    sink.position(req, 1201, 5400, playing)
+    sink.position(req, 1190, 5400, closing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([1190])
+  })
+
+  it('does not take a film for another that stood at the same second', () => {
+    const one = film({ startSecs: 1200 })
+    // A report for another film than the one opened last (same second) is saved, whether
+    // it differs by its number, its source or its kind. The film is opened anew each time:
+    // what was just saved would otherwise be the one compared with.
+    sink.started(one)
+    sink.position(film({ streamId: 8 }), 1200, 5400, closing)
+    expect(saved).toHaveLength(1)
+    sink.started(one)
+    sink.position(film({ sourceId: 'other' }), 1200, 5400, closing)
+    expect(saved).toHaveLength(2)
+    sink.started(one)
+    sink.position(film({ mediaKind: 'series' }), 1200, 5400, closing)
+    expect(saved).toHaveLength(3)
+  })
+
+  it('counts as the same place only what is closer than two seconds', () => {
+    const req = film({ startSecs: 1200 })
+    sink.started(req)
+    sink.position(req, 1201.9, 5400, playing)
+    expect(saved).toEqual([])
+    sink.position(req, 1202, 5400, playing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([1202])
+    // Ten seconds would swallow every ordinary report of a film being watched.
+    sink.position(req, 1211, 5400, playing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([1202, 1211])
   })
 
   it('saves what was watched, forwards or after a jump back', () => {

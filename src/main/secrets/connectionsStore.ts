@@ -527,13 +527,50 @@ export function saveConnectionProfile(input: SaveConnectionInput): IptvConnectio
     target.m3u = encryptM3u(input.m3u)
   }
 
+  const was = existingIdx >= 0 ? list[existingIdx]! : null
   if (existingIdx >= 0) {
     list[existingIdx] = target
   } else {
     list.push(target)
   }
   writeConnectionsFile(list)
+  accountEdited(was, target)
   return toPublicProfile(target)
+}
+
+let edited: ((connectionId: string, before: string, after: string) => void) | null = null
+
+/**
+ * Called when the account of a connection was edited in place and is known by another
+ * identity since. That only happens while its identity is not written down (the PC is in no
+ * household, or the account was never fit to send): the identity is then computed from the
+ * address and the user name, and correcting either gives another one. What was watched on
+ * that connection is still that provider's: it follows. One listener; null removes it.
+ *
+ * Only when the address or the user name stayed as it was: a provider that moved, an
+ * address or a name corrected. Both changed at once is another provider typed over the old
+ * one, and what was watched on the old one must not be told under the new. Nor is it called
+ * when an account is cleared and another typed.
+ */
+export function onAccountEdited(
+  fn: ((connectionId: string, before: string, after: string) => void) | null
+): void {
+  edited = fn
+}
+
+function accountEdited(was: StoredConnection | null, now: StoredConnection): void {
+  if (!was?.xtream || !now.xtream) return
+  const before = identityFor(was)
+  const after = identityFor(now)
+  if (before === null || after === null || before === after) return
+  const sameProvider =
+    was.xtream.baseUrl === now.xtream.baseUrl || was.xtream.username === now.xtream.username
+  if (!sameProvider) return
+  try {
+    edited?.(now.id, before, after)
+  } catch {
+    // The edit is saved all the same; what was watched before stays under the old account.
+  }
 }
 
 /** Promote `id` to be the single Master connection. */
@@ -610,6 +647,7 @@ export function recordDetectedMaxConnections(sourceId: string, maxConns: number 
 export function syncMasterXtreamFromLegacy(creds: XtreamCredentials | null): void {
   const list = loadConnections()
   const master = findConnection(list, null)
+  const was = { ...master }
   if (!creds) {
     master.xtream = null
     // The person disconnects this provider: noted, so that the household is told.
@@ -627,6 +665,7 @@ export function syncMasterXtreamFromLegacy(creds: XtreamCredentials | null): voi
     }
   }
   writeConnectionsFile(list)
+  accountEdited(was, master)
 }
 
 /** Keep Master profile synchronized when legacy `m3uConfig.setM3uConfig()` is called. */

@@ -149,6 +149,59 @@ describe('the providers of this PC, as the household sees them', () => {
     expect(() => store.accountIdentity('default')).toThrow()
   })
 
+  it('says when an account edited in place is known by another identity, and only then', () => {
+    const said: [string, string, string][] = []
+    store.onAccountEdited((id, before, after) => void said.push([id, before, after]))
+    try {
+      // A PC on its own: the identity follows the address and the user name.
+      store.syncMasterXtreamFromLegacy(HOME)
+      expect(said, 'a first account: nothing before it').toEqual([])
+      const moved = { ...HOME, baseUrl: 'http://moved.example:8080' }
+      const idMoved = identityOf(moved.baseUrl, moved.username)!
+      store.syncMasterXtreamFromLegacy(moved)
+      expect(said).toEqual([['default', idHome, idMoved]])
+      // By the connections card too; a new password alone changes nothing.
+      said.length = 0
+      add('Salon', { ...moved, password: 'another' }, 'default')
+      expect(said).toEqual([])
+      add('Salon', { ...HOME, password: '' }, 'default')
+      expect(said).toEqual([['default', idMoved, idHome]])
+      // The user name alone corrected: the same provider still.
+      said.length = 0
+      add('Salon', { ...HOME, username: 'alicia', password: '' }, 'default')
+      expect(said).toEqual([['default', idHome, identityOf(HOME.baseUrl, 'alicia')]])
+      add('Salon', { ...HOME, password: '' }, 'default')
+      // Another provider typed over this one, address and user name both: what was
+      // watched on the old one does not follow, by the main form or by the card.
+      said.length = 0
+      store.syncMasterXtreamFromLegacy(OTHER)
+      expect(store.accountIdentity('default')).toBe(idOther)
+      add('Salon', HOME, 'default')
+      expect(store.accountIdentity('default')).toBe(idHome)
+      expect(said, 'another provider: nothing follows').toEqual([])
+      // Cleared, then another provider typed: not an edit, nothing follows.
+      store.syncMasterXtreamFromLegacy(null)
+      store.syncMasterXtreamFromLegacy(OTHER)
+      expect(said).toEqual([])
+      // A new connection has nothing before it either.
+      add('Secours', HOME)
+      expect(said).toEqual([])
+      // Once the identity is written down (a household looked), an edit keeps it.
+      store.listHouseholdAccounts()
+      add('Salon', { ...OTHER, baseUrl: 'http://new.example', password: '' }, 'default')
+      expect(said).toEqual([])
+      // A listener that fails does not stop the edit from being saved.
+      store.onAccountEdited(() => {
+        throw new Error('the table is closed')
+      })
+      const third = add('Troisième', { ...HOME, username: 'carol' })
+      add('Troisième', { ...HOME, username: 'dave', password: '' }, third)
+      expect(store.accountIdentity(third)).toBe(identityOf(HOME.baseUrl, 'dave'))
+    } finally {
+      store.onAccountEdited(null)
+    }
+  })
+
   it('tells which connection stands for which provider, without opening a password', () => {
     const salon = add('Salon', HOME, 'default')
     const odd = add('Bizarre', { ...HOME, baseUrl: 'http://my_panel.example' })

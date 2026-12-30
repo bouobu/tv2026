@@ -378,7 +378,13 @@ export class ResumeSource implements SyncSource {
     private readonly store: MediaStore,
     private readonly accounts: MediaAccounts,
     /** Something was changed here by the household: the screens are told. */
-    private readonly changed: () => void = () => undefined
+    private readonly changed: () => void = () => undefined,
+    /**
+     * True while the household's record for this key came from elsewhere and still waits
+     * to be taken here. The engine records nothing over such a key at a look, so the row
+     * must not be marked as told.
+     */
+    private readonly waiting: (key: string) => boolean = () => false
   ) {}
 
   snapshot(): Map<string, LocalValue> {
@@ -408,7 +414,12 @@ export class ResumeSource implements SyncSource {
       const value = encodeProgress(
         progressOf(row, identity, readable(row.hhProgress, decodeProgress))
       )
-      this.store.put({ ...row, hhProgress: value, hhProgressFp: standing(row) })
+      // While a record from elsewhere waits for this key, the row is not marked as told:
+      // marked, it would read as standing at the household's word when that record is
+      // tried, and an older position would be taken over what was watched here since.
+      if (!this.waiting(key)) {
+        this.store.put({ ...row, hhProgress: value, hhProgressFp: standing(row) })
+      }
       out.set(key, { value, updatedAt: row.updatedAt })
     }
     return out

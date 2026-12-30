@@ -57,6 +57,8 @@ export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
   // a player left paused, closed hours later, would put its old position over what another
   // device of the household watched since.
   let stood: { of: string; at: number } | null = null
+  // True until the player's first report: where it landed is not yet known.
+  let landing = false
   const of = (req: PlayRequest): string =>
     `${req.sourceId ?? ''}/${req.mediaKind ?? 'movie'}/${req.streamId}`
 
@@ -66,6 +68,7 @@ export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
         of: of(req),
         at: typeof req.startSecs === 'number' && req.startSecs > 0 ? req.startSecs : 0
       }
+      landing = true
       if (req.mediaKind !== 'live' || req.streamId == null) return
       progressRepo.saveProgress({
         ...snapshot(req, 'live'),
@@ -80,6 +83,13 @@ export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
       const kind = req.mediaKind ?? 'movie'
       if (req.streamId == null || (kind !== 'movie' && kind !== 'series')) return
       const update = progressUpdate(positionSecs, durationSecs, ended)
+      // A film opened at its resume point starts on the key frame before it, however far
+      // back that is: the first report at or before that point is where the player landed,
+      // not something watched.
+      if (landing && stood?.of === of(req) && positionSecs <= stood.at) {
+        stood = { of: stood.of, at: positionSecs }
+      }
+      landing = false
       const still =
         !ended && stood?.of === of(req) && Math.abs(positionSecs - stood.at) < SAME_PLACE_SECS
       if (update && !still) {
