@@ -8,6 +8,7 @@ import io.tv2026.android.core.sync.SettingSource
 import io.tv2026.android.core.sync.SyncEngine
 import io.tv2026.android.core.sync.SyncRecord
 import io.tv2026.android.core.sync.SyncTypes
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -247,6 +248,13 @@ class ProviderStoreTest {
         again.engine.retryPending()
         assertEquals("one", again.store.credentials(again.store.idOf("id")!!)?.password)
         assertFalse(again.engine.scan())
+    }
+
+    /** SyncManager can't run here: only that it passes on whether « Seulement en français » was written. */
+    @Test fun frenchOnlyThatCannotBeWritten_isNotSaidApplied() {
+        val path = "src/main/java/io/tv2026/android/core/sync/SyncManager.kt"
+        val source = listOf(path, "android/app/$path").map(::File).first { it.exists() }.readText()
+        assertTrue(Regex(""""frenchOnly" -> \{ settings\.setFrenchOnly\(value == "1"\) \}""").containsMatchIn(source))
     }
 
     @Test fun keyThatCannotBeOpened_isNotARemovalOfTheSetting() = runBlocking {
