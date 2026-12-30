@@ -196,10 +196,15 @@ export function householdProgressChanged(): void {
 }
 
 /** A film or a series was watched on this PC, or through it (see `startedTitles.ts`). */
-export const householdTitleWatched: TitleWatched = (kind, sourceId, itemId, began) => {
+export const householdTitleWatched: TitleWatched = (kind, sourceId, itemId, began, libraryId) => {
   if (!manager?.status().member) return
-  const left = householdFavouritesRepo.takeWatchedOff(kind, sourceId, itemId, began, (id) =>
-    connectionsStore.accountIdentity(id)
+  const left = householdFavouritesRepo.takeWatchedOff(
+    kind,
+    sourceId,
+    itemId,
+    began,
+    (id) => connectionsStore.accountIdentity(id),
+    libraryId
   )
   if (left === 0) return
   favouritesShown?.call()

@@ -431,10 +431,10 @@ describe('/api/progress : « Ma liste »', () => {
     // A file whose provider is not known, a film the catalogue no longer has.
     await watch({ type: 'library', id: 2 })
     await watch({ type: 'movie', id: 8, sourceId: 'b' })
-    expect(watched.slice(2).map((w) => w.slice(0, 3))).toEqual([
-      ['series', 'b', 3],
-      ['movie', 'c', 7],
-      ['series', 'c', 4]
+    expect(watched.slice(2).map((w) => [...w.slice(0, 3), w[4]])).toEqual([
+      ['series', 'b', 3, undefined],
+      ['movie', 'c', 7, 1],
+      ['series', 'c', 4, 3]
     ])
   })
 })

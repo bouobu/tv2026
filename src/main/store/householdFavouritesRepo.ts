@@ -8,6 +8,7 @@
  */
 
 import type { FavoriteKind } from '@shared/index'
+import { displayName } from '@shared/displayName'
 import type { LiveFavRow, LiveFavStore } from '../household/liveFavourites'
 import type { MyListKind, MyListRow, MyListStore } from '../household/myList'
 import { getDb } from './db'
@@ -151,6 +152,14 @@ export const householdMyList: MyListStore = {
         .get(row.sourceId, row.kind, row.itemId) as Pick<Row, 'hh_identity'> | undefined
       if (here && (here.hh_identity === null || here.hh_identity === row.identity)) {
         note(row.kind, row.sourceId, row.itemId, row.hh, row.identity)
+        // Starred again elsewhere, perhaps since it was watched here: its date decides whether
+        // a viewing takes it off (`takeWatchedOff`).
+        db.prepare(`UPDATE favorites SET added_at = ? WHERE ${AT}`).run(
+          row.addedAt,
+          row.sourceId,
+          row.kind,
+          row.itemId
+        )
         return
       }
       if (here) drop(row.kind, row.sourceId, row.itemId)
@@ -218,19 +227,47 @@ export function noteMissingFavouriteAccounts(lookup: (sourceId: string) => strin
 }
 
 /**
+ * That file of the Bibliothèque is the title this connection has under its number. A file
+ * does not say on which account it was downloaded, and another one may have taken its place
+ * on the connection since: told by the name, and unknown means no.
+ */
+function fileIs(libraryId: number, kind: MyListKind, sourceId: string, itemId: number): boolean {
+  const db = getDb()
+  const file = db
+    .prepare('SELECT title, series_name FROM library_items WHERE id = ?')
+    .get(libraryId) as { title: string; series_name: string | null } | undefined
+  const here = db
+    .prepare(
+      kind === 'movie'
+        ? 'SELECT name, display_name FROM vod_streams WHERE source_id = ? AND stream_id = ?'
+        : 'SELECT name, display_name FROM series WHERE source_id = ? AND series_id = ?'
+    )
+    .get(sourceId, itemId) as { name: string; display_name: string | null } | undefined
+  const plain = (name: string | null | undefined): string =>
+    displayName(name ?? '')
+      .trim()
+      .toLowerCase()
+  const name = plain(kind === 'movie' ? file?.title : file?.series_name)
+  return name !== '' && (name === plain(here?.name) || name === plain(here?.display_name))
+}
+
+/**
  * A title was watched here: it leaves the favourites, with its other copies on every
  * connection. Three are kept: one starred after `began`; one starred on an account its
  * connection no longer has (`lookup`: the account it has now) — the same number is another
  * title there; and one of a connection without a known account (an M3U list), which the
- * household does not share. Returns how many left.
+ * household does not share. Watched from a file (`libraryId`) that is not known to be this
+ * title, all stay. Returns how many left.
  */
 export function takeWatchedOff(
   kind: MyListKind,
   sourceId: string,
   itemId: number,
   began: number,
-  lookup: (sourceId: string) => string | null
+  lookup: (sourceId: string) => string | null,
+  libraryId?: number
 ): number {
+  if (libraryId !== undefined && !fileIs(libraryId, kind, sourceId, itemId)) return 0
   const db = getDb()
   const leave = db.prepare(
     `DELETE FROM favorites

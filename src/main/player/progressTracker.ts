@@ -136,10 +136,12 @@ export function createProgressSink(
         req.sourceId &&
         title != null &&
         !still &&
-        (ended || positionSecs >= STARTED_SECS)
+        // An end at 0: the provider answered with nothing, not a film played.
+        ((ended && positionSecs >= 1) || positionSecs >= STARTED_SECS) &&
+        (req.kind !== 'local' || req.libraryId != null)
       ) {
         try {
-          titleWatched(kind, req.sourceId, title, began)
+          titleWatched(kind, req.sourceId, title, began, req.libraryId)
         } catch {
           // The list never gets in the way of what is being watched.
         }
