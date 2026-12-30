@@ -331,6 +331,16 @@ describe('not over what plays', () => {
     expect(r.done()).toBe(true)
   })
 
+  it('says it waits for a playback that begins during the quiet', async () => {
+    const pool = new ConnectionLockPool()
+    const r = run(pool)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(r.waited()).toBe(false)
+    await pool.forSource('other').acquire('playback')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([r.done(), r.waited()]).toEqual([false, true])
+  })
+
   it('waits for a download only when it holds the provider’s last connection', async () => {
     const pool = new ConnectionLockPool()
     const token = await pool.forSource('a').acquire('download')

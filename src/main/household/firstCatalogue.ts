@@ -219,7 +219,6 @@ export async function whenNothingPlays(
 ): Promise<void> {
   const busy = (): boolean =>
     pool.aggregateState().reason === 'playback' || pool.forSource(id).isBusy()
-  if (busy()) waiting()
   await new Promise<void>((resolve) => {
     let quiet: NodeJS.Timeout | null = null
     const end = (): void => {
@@ -230,7 +229,10 @@ export async function whenNothingPlays(
     }
     const look = (): void => {
       if (quiet) clearTimeout(quiet)
-      quiet = busy() ? null : setTimeout(end, quietMs)
+      quiet = null
+      // Said each time: a playback may begin during the quiet, and last a whole film.
+      if (busy()) waiting()
+      else quiet = setTimeout(end, quietMs)
     }
     const off = pool.onBusyChange(look)
     signal.addEventListener('abort', end)
