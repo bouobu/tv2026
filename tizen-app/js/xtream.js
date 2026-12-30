@@ -16,7 +16,7 @@
   var memoryConfig = null;
   var clearedConfig = null; // account just erased in the settings: the history kept here is still its own
   var progressList = null; // parsed once: a series page looks up every episode
-  var playRefs = {};       // 'type:id' as played -> its progress row on the PC
+  var playRefs = {};       // playKey() of what is played -> its progress row on the PC
   var historyRev = 0;      // bumped by every local change, to notice one made during a sync
 
   // On-TV catalogue copy (IndexedDB): one record per kind, reused across launches.
@@ -1038,10 +1038,14 @@
     historyRev++;
   }
 
+  // Another provider of the PC may use the same number for another title.
+  function playKey(body) { return body.type + ':' + (body.sourceId || '') + ':' + body.id; }
+
   function handleSaveProgress(body) {
     // A file of the PC's library: its own id means nothing here, only the title it was matched to.
-    var ref = playRefs[body.type + ':' + body.id] || null;
-    if (body.type === 'library' && !ref) return { ok: true };
+    var ref = playRefs[playKey(body)] || null;
+    // The same for a title of the PC never said to be one of this TV's provider.
+    if ((body.type === 'library' || body.sourceId) && !ref) return { ok: true };
     var kind = ref ? ref.kind : body.type === 'episode' ? 'series' : body.type === 'live' ? 'live' : 'movie';
     var id = ref ? ref.id : Number(body.id);
     var seriesId = (ref && ref.seriesId) || (body.seriesId ? Number(body.seriesId) : null);
@@ -1090,16 +1094,18 @@
   function mirrorProgress(body, entry) {
     if (!entry || !Number(entry.id) || !entry.kind) return;
     var row = Object.assign({}, entry, { id: Number(entry.id), updatedAt: Date.now() });
-    playRefs[body.type + ':' + body.id] = row;
+    playRefs[playKey(body)] = row;
     putProgress(row);
   }
 
   /** The PC did not answer: keep the position here, if we know which title it is. */
   function keepProgress(body) {
-    if (body && playRefs[body.type + ':' + body.id]) handleSaveProgress(body);
+    if (body && playRefs[playKey(body)]) handleSaveProgress(body);
   }
 
-  function mirrorFavorite(body) {
+  /** `res.shared` false: a title of another provider of the PC, whose number means nothing here. */
+  function mirrorFavorite(body, res) {
+    if (res && res.shared === false) return;
     var kind = body.kind === 'series' ? 'series' : body.kind === 'live' ? 'live' : 'movie';
     var id = Number(body.id);
     setLocalFavorite(loadConfig(), kind, id, Boolean(body.favorite), body);

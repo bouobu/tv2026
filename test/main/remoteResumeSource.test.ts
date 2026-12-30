@@ -297,6 +297,38 @@ describe('/api/resume : source des reprises', () => {
   })
 })
 
+describe('/api/favorite : le fournisseur du titre', () => {
+  it('dit à la TV si le favori est du fournisseur principal, le sien', async () => {
+    const removeFavorite = vi.fn()
+    const api = await start({ removeFavorite })
+    const star = (over: object): Promise<unknown> =>
+      api.tvPost('/api/favorite', { kind: 'movie', id: 7, favorite: false, ...over })
+    expect(await star({ sourceId: 'b' })).toEqual({ ok: true, favorite: false, shared: false })
+    expect(await star({ sourceId: 'a' })).toMatchObject({ shared: true })
+    // Une app TV d'avant ne dit pas la source : c'est la principale.
+    expect(await star({})).toMatchObject({ shared: true })
+    expect(removeFavorite.mock.calls.map((c) => c[2])).toEqual(['b', 'a', 'a'])
+  })
+
+  it('le dit aussi quand le favori est ajouté : film, série ou chaîne', async () => {
+    const addFavorite = vi.fn()
+    const title = (sourceId?: string): object => ({ sourceId, streamId: 7, seriesId: 7, name: 'x' })
+    const api = await start({
+      addFavorite,
+      getVodStream: ((_id, s) => title(s)) as RemoteServerDeps['getVodStream'],
+      getSeries: ((_id, s) => title(s)) as RemoteServerDeps['getSeries'],
+      getLiveChannel: ((_id, s) => title(s)) as RemoteServerDeps['getLiveChannel']
+    })
+    for (const kind of ['movie', 'series', 'live']) {
+      const star = (sourceId: string): Promise<unknown> =>
+        api.tvPost('/api/favorite', { kind, id: 7, favorite: true, sourceId })
+      expect(await star('b')).toEqual({ ok: true, favorite: true, shared: false })
+      expect(await star('a')).toEqual({ ok: true, favorite: true, shared: true })
+    }
+    expect(addFavorite.mock.calls.map(([f]) => f.sourceId)).toEqual(['b', 'a', 'b', 'a', 'b', 'a'])
+  })
+})
+
 describe('/api/resume : épisode dont la série est inconnue', () => {
   const orphan = (over: Partial<WatchProgress> = {}) =>
     progress({ kind: 'series', itemId: 901, seriesId: null, ...over })
