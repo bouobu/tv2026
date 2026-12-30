@@ -5,6 +5,7 @@ import type { FavoriteItem, LangFilter, VodCategory, VodStream, WatchProgress } 
 import { api, unwrap } from '../../lib/ipc'
 import { useAsync, useDebounced } from '../../lib/hooks'
 import { useDownloads } from '../../lib/downloads'
+import { emptyCatalogue } from '../../lib/catalogueLoad'
 import { useConnections } from '../../lib/connections'
 import { useFavorites, FAVORITES_CATEGORY_ID } from '../../lib/favorites'
 import { FavoritesView } from '../favorites/FavoritesView'
@@ -74,7 +75,8 @@ export function CatalogScreen({
   const langActive = Boolean(lang.audio) || Boolean(lang.subFr)
 
   const { downloadedStreamIds } = useDownloads()
-  const { scope } = useConnections()
+  const { scope, connections } = useConnections()
+  const loading = emptyCatalogue(connections, scope)
   const favorites = useFavorites()
   const isFavorites = categoryId === FAVORITES_CATEGORY_ID
   // "Reprendre": started but not finished. Like Favoris, it is a list of its
@@ -264,8 +266,11 @@ export function CatalogScreen({
             ) : (
               <EmptyState
                 icon={<IconFilm size={36} />}
-                title="Catalogue vide"
-                description="Le cache local est vide. Lancez un rafraîchissement du catalogue depuis les Réglages."
+                title={loading?.title ?? 'Catalogue vide'}
+                description={
+                  loading?.description ??
+                  'Le cache local est vide. Lancez un rafraîchissement du catalogue depuis les Réglages.'
+                }
                 action={
                   <Button
                     variant="primary"

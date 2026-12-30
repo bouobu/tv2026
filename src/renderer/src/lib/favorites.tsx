@@ -14,8 +14,8 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react'
-import { DEFAULT_SOURCE_ID } from '@shared/index'
 import type { AddFavoriteRequest, FavoriteItem, FavoriteKind } from '@shared/index'
+import { isStarred, pressStar } from './favouriteRequest'
 import { api, describeError, unwrap } from './ipc'
 
 /** Synthetic category id used to show the favorites of a section. */
@@ -35,10 +35,6 @@ interface FavoritesContextValue {
 const EMPTY: Lists = { movie: [], series: [], live: [] }
 const FavoritesContext = createContext<FavoritesContextValue | null>(null)
 const KINDS: FavoriteKind[] = ['movie', 'series', 'live']
-
-function sameSource(a?: string, b?: string): boolean {
-  return (a ?? DEFAULT_SOURCE_ID) === (b ?? DEFAULT_SOURCE_ID)
-}
 
 export function FavoritesProvider({ children }: { children: ReactNode }): ReactElement {
   const [lists, setLists] = useState<Lists>(EMPTY)
@@ -64,9 +60,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }): ReactE
 
   const isFavorite = useCallback(
     (kind: FavoriteKind, itemId: number, sourceId?: string) =>
-      lists[kind].some(
-        (f) => f.itemId === itemId && (sourceId === undefined || sameSource(f.sourceId, sourceId))
-      ),
+      isStarred(lists[kind], itemId, sourceId),
     [lists]
   )
 
@@ -74,12 +68,8 @@ export function FavoritesProvider({ children }: { children: ReactNode }): ReactE
 
   const toggle = useCallback(
     async (req: AddFavoriteRequest) => {
-      const already = lists[req.kind].some(
-        (f) => f.itemId === req.itemId && sameSource(f.sourceId, req.sourceId)
-      )
       try {
-        if (already) unwrap(await api().favorites.remove(req.kind, req.itemId, req.sourceId))
-        else unwrap(await api().favorites.add(req))
+        unwrap(await pressStar(lists[req.kind], req, api().favorites))
       } catch (e) {
         console.warn('favorites toggle a échoué :', describeError(e))
       }

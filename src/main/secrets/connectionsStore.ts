@@ -71,6 +71,8 @@ interface StoredConnection {
   identity?: string
   /** On the Master: the person chose it (a first or inherited Master isn't a choice). */
   mainChosen?: boolean
+  /** « Appareils de la maison »: received, and its catalogue not fetched whole yet. */
+  catalogueOwed?: boolean
 }
 
 interface StoredConnectionsFile {
@@ -817,7 +819,10 @@ export function saveHouseholdAccount(
     target.name = name
     target.xtream = xtream
     target.identity = identity
-    if (!known) target.sourceType = 'xtream'
+    if (!known) {
+      target.sourceType = 'xtream'
+      target.catalogueOwed = true
+    }
   } else {
     target = {
       id: `conn-${randomBytes(4).toString('hex')}`,
@@ -829,7 +834,8 @@ export function saveHouseholdAccount(
       maxConnections: 1,
       maxConnectionsOverride: null,
       includeInMix: true,
-      identity
+      identity,
+      catalogueOwed: true
     }
     list.push(target)
   }
@@ -842,6 +848,41 @@ export function saveHouseholdAccount(
     }
   }
   return { id: target.id, created: !known }
+}
+
+/**
+ * The household's accounts here whose catalogue is still to be fetched, Master first: those
+ * received and not fetched whole, and those with nothing at all (`empty`) — received by a
+ * version that did not fetch it. The latter are written down as owed, so that one fetched
+ * in part when the app closes is finished later. Throws when the file can't be read.
+ */
+export function connectionsOwedCatalogue(
+  empty: (connectionId: string) => boolean
+): { id: string; identity: string }[] {
+  const list = loadConnectionsForHousehold()
+  const owed = list.filter(
+    (c) =>
+      c.xtream !== null &&
+      c.sourceType === 'xtream' &&
+      c.identity !== undefined &&
+      (c.catalogueOwed || empty(c.id))
+  )
+  if (owed.some((c) => !c.catalogueOwed)) {
+    for (const c of owed) c.catalogueOwed = true
+    writeConnectionsFile(list)
+  }
+  return owed
+    .sort((a, b) => Number(b.isMaster) - Number(a.isMaster))
+    .map((c) => ({ id: c.id, identity: c.identity! }))
+}
+
+/** The catalogue of this connection was fetched whole. */
+export function catalogueFetched(connectionId: string): void {
+  const list = loadConnectionsForHousehold()
+  const c = list.find((x) => x.id === connectionId)
+  if (!c?.catalogueOwed) return
+  delete c.catalogueOwed
+  writeConnectionsFile(list)
 }
 
 /**
@@ -859,6 +900,7 @@ export function removeHouseholdAccount(identity: string): string[] {
     if (list.length <= 1 || hit.m3u !== null) {
       hit.xtream = null
       delete hit.identity
+      delete hit.catalogueOwed
       if (hit.m3u !== null) hit.sourceType = 'm3u'
     } else {
       list.splice(list.indexOf(hit), 1)

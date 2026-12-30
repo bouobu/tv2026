@@ -17,6 +17,7 @@ import { DownloadsProvider, useDownloads } from './lib/downloads'
 import { useConnectionBusy } from './lib/connectionLock'
 import { useChangelogStatus } from './lib/changelog'
 import { ToastProvider, useToast } from './lib/toast'
+import { catalogueNews } from './lib/catalogueLoad'
 import { ConnectionsProvider, useConnections } from './lib/connections'
 import { FavoritesProvider, useFavorites } from './lib/favorites'
 import { RemindersProvider, useReminders } from './lib/reminders'
@@ -603,6 +604,17 @@ function AppShell(): ReactElement {
     []
   )
 
+  // The first catalogue of a provider received from the household: said in passing, on any
+  // screen (Réglages keeps what failed).
+  const knownConnections = useRef(connections)
+  const showToast = toast.show
+  useEffect(() => {
+    for (const n of catalogueNews(knownConnections.current, connections)) {
+      showToast(n.message, n.tone, n.tone === 'error' ? 12000 : undefined)
+    }
+    knownConnections.current = connections
+  }, [connections, showToast])
+
   // Refresh movies + series + live across configured connections sequentially.
   const runUpdateAll = useCallback(async () => {
     setConfirmUpdateAll(false)
@@ -643,6 +655,7 @@ function AppShell(): ReactElement {
       if (done.length > 0) {
         await reloadFavorites()
         setCatalogEpoch((e) => e + 1)
+        void reloadConnections()
       }
       if (failed.length === 0) {
         toast.show(`Catalogues à jour : ${done.join(', ')}.`, 'success')
@@ -657,7 +670,7 @@ function AppShell(): ReactElement {
     } finally {
       setUpdatingAll(false)
     }
-  }, [connections, toast, reloadFavorites])
+  }, [connections, toast, reloadFavorites, reloadConnections])
 
   if (!credsLoaded) {
     return (

@@ -169,9 +169,9 @@ class AppContainer(context: Context) {
         // A provider removed (here, or on another device of the household): its unfinished
         // downloads, genre lookups of titles gone, and the matches kept in memory go too.
         appScope.launch {
-            var known = catalog.providers.value.map { it.id }.toSet()
-            catalog.providers.collect { list ->
-                val now = list.map { it.id }.toSet()
+            // Not by the readable list: a password that can't be opened just now is no removal.
+            var known = catalog.registered.value
+            catalog.registered.collect { now ->
                 val gone = known - now
                 known = now
                 if (gone.isEmpty()) return@collect

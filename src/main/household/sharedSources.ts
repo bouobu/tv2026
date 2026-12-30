@@ -16,6 +16,8 @@ import { SyncTypes } from './records'
 export interface SharedSourcesHost {
   /** A connection or a shared setting was changed by the household: the screens are told. */
   changed(): void
+  /** The account of a connection was received, or received again. */
+  received(connectionId: string): void
   /** The catalogue of a connection the household removed goes with it. */
   clearCatalogue(connectionId: string): void
   /** True when the last look said nothing of this kind (`SyncEngine.withheld`). */
@@ -43,6 +45,7 @@ export function sharedSources(host: SharedSourcesHost): [ProviderSource, Setting
             // Here again, by the household: a removal noted earlier has done its work, now
             // and not at the next look (it could be lost again before that).
             removals.forgetRemoved(SyncTypes.PROVIDER, [identity])
+            host.received(saved.id)
             host.changed()
           }
           return saved !== null

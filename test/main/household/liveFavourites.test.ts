@@ -360,6 +360,17 @@ describe('household favourite channels', () => {
     expect(await engine.scan()).toBe(false)
   })
 
+  it('takes the six favourites received before the channels once they are tried again', async () => {
+    const { rows, engine } = device()
+    rows.catalogue.clear()
+    const ids = [5, 6, 7, 8, 9, 10]
+    await engine.merge(ids.map((id, pos) => rec(liveFavKey(ACC, id), `{"pos":${pos},"at":1000}`)))
+    expect(rows.rows).toHaveLength(0)
+    for (const id of ids) rows.catalogue.add(`default|${id}`)
+    await engine.retryPending()
+    expect(rows.rows.map((r) => r.itemId).sort((a, b) => a - b)).toEqual(ids)
+  })
+
   it('leaves waiting what belongs to a provider not set up here', async () => {
     const { rows, accounts, engine } = device()
     const text = '{"pos":0,"at":1000}'
