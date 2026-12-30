@@ -277,20 +277,74 @@ describe('the page of a title', () => {
       choices.played('movie', 'default', 10, 50)
       seen('movie', 5, 200, { positionSecs: 5900, watched: true })
       expect(watched('movie', films)).toBe('default/5')
+      // A place without the length of the film is a viewing too.
+      seen('movie', 10, 300, { durationSecs: null })
+      expect(watched('movie', films)).toBe('default/10')
     })
 
-    it('does not take a « Vu » set by hand for a viewing', async () => {
+    /** A copy played to `endedAt` seconds by the player itself, in the version published before. */
+    const playedBefore = async (
+      kind: 'movie' | 'series',
+      copy: number,
+      at: number,
+      ended: boolean
+    ): Promise<void> => {
+      const { createProgressSink } = await import('../../src/main/player/progressTracker')
+      // That version noted no choice.
+      const sink = createProgressSink(() => undefined, null)
+      const req = {
+        kind: 'stream',
+        title: 'x',
+        sourceId: 'default',
+        mediaKind: kind,
+        streamId: kind === 'movie' ? copy : 70 + copy,
+        ...(kind === 'series' ? { seriesId: copy } : {})
+      } as never
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
+      try {
+        sink.started(req)
+        sink.position(req, ended ? 6000 : 3000, 6000, { ended, final: true })
+      } finally {
+        clock.mockRestore()
+      }
+    }
+
+    it('opens the copy finished here before versions existed, not one begun long ago', async () => {
+      await playedBefore('movie', 10, 100, false)
+      await playedBefore('movie', 5, 200, true)
+      expect(progressRepo.getProgress('movie', 5, 'default')).toMatchObject({
+        positionSecs: 0,
+        watched: true
+      })
+      expect(watched('movie', films)).toBe('default/5')
+      await playedBefore('series', 1, 100, false)
+      await playedBefore('series', 2, 200, true)
+      expect(watched('series', series)).toBe('default/2')
+    })
+
+    it.each([
+      ['finished', true],
+      ['half watched', false]
+    ])('opens the copy %s here since an old choice of another device', async (_, ended) => {
+      choices.played('movie', 'default', 10, 50)
+      await playedBefore('movie', 5, 200, ended)
+      expect(watched('movie', films)).toBe('default/5')
+    })
+
+    it('does not take a « Vu » set by hand on something never played for a viewing', async () => {
       choices.played('movie', 'default', 10, 50)
       await markSeen('movie', 5)
       expect(watched('movie', films)).toBe('default/10')
       choices.played('series', 'default', 1, 50)
       await markSeen('series', 71, 2)
       expect(watched('series', series)).toBe('default/1')
-      // Nor on a copy watched before the choice, whose row it dates again.
-      getDb().prepare('DELETE FROM watch_progress').run()
+    })
+
+    it('takes it for one on something already played, which reads the same as its end', async () => {
       seen('movie', 5, 20)
+      choices.played('movie', 'default', 10, 50)
       await markSeen('movie', 5)
-      expect(watched('movie', films)).toBe('default/10')
+      expect(watched('movie', films)).toBe('default/5')
     })
 
     it('does not take it for one either when nothing else is known', async () => {

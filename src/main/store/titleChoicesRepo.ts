@@ -75,22 +75,16 @@ export function rowsOf(kind: TitleKind, copies: readonly CopyRef[]): TitleChoice
 /**
  * When each of these copies was last watched, by the history (0: never).
  *
- * `dated`: only the rows whose date is that of a viewing. The history also dates a « Vu » set
- * by hand, and always at position 0; a viewing leaves the place it reached. A film played to
- * its end by this app's player is at 0 too: its start noted the copy itself (see [played]).
- *
- * `played`: any row of something once played, for a title nothing else is known of. A « Vu »
- * set by hand on something never opened knows no duration.
+ * Only the rows of something once played. A viewing leaves the place it reached, or, once
+ * this app's player got to the end, 0 and the duration. A « Vu » set by hand on something
+ * never opened has neither; set on something already played, it can't be told from the end
+ * of a viewing, and counts as one.
  */
-function watchedAt(
-  kind: TitleKind,
-  copies: readonly CopyRef[],
-  which: 'dated' | 'played'
-): number[] {
+function watchedAt(kind: TitleKind, copies: readonly CopyRef[]): number[] {
   const get = getDb().prepare(
     `SELECT MAX(updated_at) AS at FROM watch_progress
      WHERE source_id = ? AND kind = ? AND ${kind === 'movie' ? 'item_id' : 'series_id'} = ?
-       AND ${which === 'dated' ? 'position_secs > 0' : 'duration_secs IS NOT NULL'}`
+       AND (position_secs > 0 OR duration_secs IS NOT NULL)`
   )
   return copies.map((c) => (get.get(c.sourceId, kind, c.id) as { at: number | null }).at ?? 0)
 }
@@ -111,12 +105,12 @@ function latest(copies: readonly CopyRef[], at: readonly number[]): CopyRef | nu
  */
 export function lastPlayedAmong(kind: TitleKind, copies: readonly CopyRef[]): CopyRef | null {
   const chosen = rowsOf(kind, copies)
-  const history = watchedAt(kind, copies, 'dated')
+  const history = watchedAt(kind, copies)
   const at = copies.map((c, i) => {
     const choice = chosen.find((r) => r.sourceId === c.sourceId && r.itemId === c.id)
     return Math.max(choice?.updatedAt ?? 0, history[i]!)
   })
-  return latest(copies, at) ?? latest(copies, watchedAt(kind, copies, 'played'))
+  return latest(copies, at)
 }
 
 let listener: (() => void) | null = null
@@ -153,7 +147,7 @@ export function played(kind: TitleKind, sourceId: string, itemId: number, now = 
     const copies = copiesOf(db, TABLE[kind], sourceId, itemId)
     const held = rowsOf(kind, copies)
     // Nor does a viewing dated by a clock that ran ahead hide this one.
-    const after = Math.max(now, 1 + Math.max(...watchedAt(kind, copies, 'dated')))
+    const after = Math.max(now, 1 + Math.max(...watchedAt(kind, copies)))
     db.prepare(
       `DELETE FROM title_choices
        WHERE kind = ? AND source_id = ? AND item_id = ? AND hh_identity <> ?`
