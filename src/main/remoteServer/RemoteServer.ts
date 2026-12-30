@@ -3280,7 +3280,11 @@ export class RemoteServer {
               durationSecs,
               watched
             })
-            saved = deps.getProgress(entry.kind === 'episode' ? 'series' : 'movie', entry.streamId)
+            saved = deps.getProgress(
+              entry.kind === 'episode' ? 'series' : 'movie',
+              entry.streamId,
+              entry.sourceId
+            )
           }
         } else if (type === 'movie') {
           const m = deps.getVodStream(id, sourceId)
