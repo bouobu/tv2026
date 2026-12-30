@@ -70,11 +70,14 @@ function favToSeries(f: FavoriteItem): SeriesStream {
 
 export function SeriesScreen({
   onSelectSeries,
+  onSelectFavorite,
   onResume,
   onGoToSettings,
   initialQuery = ''
 }: {
   onSelectSeries: (series: SeriesStream) => void
+  /** A favourite is one copy, starred as such: its own page opens, not the title's. */
+  onSelectFavorite: (series: SeriesStream) => void
   /** Resume an episode started earlier ("Reprendre"). */
   onResume: (item: WatchProgress) => void
   onGoToSettings: () => void
@@ -248,7 +251,7 @@ export function SeriesScreen({
               onOpen={(item) => onSelectSeries(recoToSeries(item))}
             />
           ) : isFavorites ? (
-            <FavoritesView kind="series" onActivate={(f) => onSelectSeries(favToSeries(f))} />
+            <FavoritesView kind="series" onActivate={(f) => onSelectFavorite(favToSeries(f))} />
           ) : isContinue ? (
             <ContinueView kind="series" onResume={onResume} />
           ) : feed.loading ? (

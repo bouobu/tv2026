@@ -5,6 +5,7 @@
  */
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { titleOf } from '@shared/displayName'
+import { filmOffline, filmProgress } from '@shared/index'
 import type { EpgEntry, LiveStream, SeriesStream, VodStream } from '@shared/index'
 import { api, unwrap } from '../../lib/ipc'
 import { useAsync, useDebounced } from '../../lib/hooks'
@@ -238,7 +239,7 @@ export function SearchScreen({
                 onSeeAll={() => onSeeAll('catalog', query)}
               >
                 {data.movies.items.map((m, i) => {
-                  const p = progress.get('movie', m.streamId, m.sourceId)
+                  const p = filmProgress(m, (id, source) => progress.get('movie', id, source))
                   const started = p != null && !p.watched && p.positionSecs > 0
                   return (
                     <ResultRow
@@ -250,7 +251,7 @@ export function SearchScreen({
                       tag={
                         started
                           ? { label: 'En cours', cls: 'text-accent-hover' }
-                          : downloadedStreamIds.has(m.streamId)
+                          : filmOffline(m, downloadedStreamIds)
                             ? { label: 'Hors-ligne', cls: 'text-emerald-300' }
                             : m.rating != null && m.rating > 0
                               ? {

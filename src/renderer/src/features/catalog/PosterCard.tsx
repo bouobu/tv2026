@@ -1,7 +1,7 @@
 import { memo, type ReactElement } from 'react'
 import { CardCaption } from '../../components/CardCaption'
 import { titleOf, versionsBadge } from '@shared/displayName'
-import { effectiveLanguages, resolutionLabel, type VodStream } from '@shared/index'
+import { effectiveLanguages, filmProgress, resolutionLabel, type VodStream } from '@shared/index'
 import { Poster, Badge, IconStar, IconCheck } from '../../components/ui'
 import { SourceBadge } from '../../components/SourceScopeBar'
 import { LanguageBadge } from '../../components/LanguageBadge'
@@ -33,7 +33,8 @@ function PosterCardImpl({
   const sizeBytes = known?.sizeBytes ?? stream.fileSizeBytes
   const durationSecs = known ? known.durationSecs : stream.fileDurationSecs
   const video = known?.video ?? stream.fileVideo
-  const watchProgress = useProgress().get('movie', stream.streamId, stream.sourceId)
+  const progress = useProgress()
+  const watchProgress = filmProgress(stream, (id, source) => progress.get('movie', id, source))
   const is4k = (video != null && resolutionLabel(video) === '4K') || UHD_IN_NAME.test(stream.name)
   // Tracks read on the movie page this session win over the list's language.
   const langs = known?.tracks

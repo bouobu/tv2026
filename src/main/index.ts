@@ -15,9 +15,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import {
   initDatabase,
   closeDatabase,
-  catalogRepo,
   downloadsRepo,
-  seriesRepo,
   settingsRepo,
   versionsRepo
 } from './store'
@@ -32,7 +30,6 @@ import { initConnectionLocks, listConnectionProfiles } from './secrets/connectio
 import { downloadManager } from './downloads/DownloadManager'
 import { playerController } from './player/PlayerController'
 import { createProgressSink } from './player/progressTracker'
-import * as titleChoicesRepo from './store/titleChoicesRepo'
 import { addRecording, backfillLibraryOnce } from './library/libraryFeed'
 import { refreshLibraryCatalog } from './ipc/handlers'
 import { attachLibraryProbe, kickLibraryProbe, stopLibraryProbe } from './library/libraryProbe'
@@ -307,10 +304,10 @@ if (!gotLock) {
     initConnectionLocks()
     // Copies of one film or series are grouped under one title: between two equally good
     // copies the main provider's is preferred, so the grouping asks for the sources' order.
-    // A catalogue imported before the grouping existed is grouped now, once.
+    // A catalogue imported before the grouping existed is grouped once the window is shown,
+    // which asks for it (CATALOG_GROUP): it takes seconds.
     versionsRepo.onSourceOrder(() => listConnectionProfiles().map((p) => p.id))
-    catalogRepo.regroupMovies(true)
-    seriesRepo.regroupSeries(true)
+    versionsRepo.onGroupingFailed((message) => appLog.warn('catalogue', message))
     downloadsRepo.reconcileOnStartup()
     // Bibliothèque: once per install, list the downloads already on disk.
     void backfillLibraryOnce()
@@ -343,7 +340,7 @@ if (!gotLock) {
       }
     }
     playerController.attach(playerEmit)
-    playerController.attachProgress(createProgressSink(rawEmit, titleChoicesRepo.played))
+    playerController.attachProgress(createProgressSink(rawEmit))
     playerController.attachRecordingSink(addRecording)
 
     const launchFlags = parseLaunchFlags(process.argv)

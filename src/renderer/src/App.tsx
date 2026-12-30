@@ -16,6 +16,9 @@ import { api, describeError, unwrap } from './lib/ipc'
 import { DownloadsProvider, useDownloads } from './lib/downloads'
 import { useConnectionBusy } from './lib/connectionLock'
 import { latestOnly } from './lib/latestOnly'
+import { titleOpening } from './lib/titleOpening'
+import { updateCatalogues } from './lib/updateCatalogues'
+import { groupCatalogueOnce, painted } from './lib/catalogueGrouping'
 import { useChangelogStatus } from './lib/changelog'
 import { ToastProvider, useToast } from './lib/toast'
 import { ConnectionsProvider, useConnections } from './lib/connections'
@@ -50,7 +53,7 @@ import { SeriesDetail } from './features/series/SeriesDetail'
 import { LiveScreen } from './features/live/LiveScreen'
 import { DownloadsScreen } from './features/downloads/DownloadsScreen'
 import { LibraryScreen } from './features/library/LibraryScreen'
-import { copyToOpen, displayName } from '@shared/displayName'
+import { displayName } from '@shared/displayName'
 import { SettingsScreen } from './features/settings/SettingsScreen'
 import { ScheduledScreen } from './features/reminders/ScheduledScreen'
 import { ConflictDialog } from './features/reminders/ConflictDialog'
@@ -63,6 +66,9 @@ const GRID_ROUTES: ReadonlySet<Route> = new Set<Route>(['catalog', 'series', 'li
 
 /** Minutes added to a catch-up, after the programme's announced end. */
 const ARCHIVE_PAD_MIN = 5
+
+const GROUPING_TEXT =
+  'Regroupement des versions de chaque titre, une seule fois : quelques secondes…'
 
 export function App(): ReactElement {
   return (
@@ -295,41 +301,30 @@ function AppShell(): ReactElement {
     [progress]
   )
 
-  // A card stands for a title: its page opens on the version last watched, the card's own
-  // copy otherwise. Asked before opening, so that the provider is asked about one copy only.
-  // The last card clicked wins, and a late answer opens nothing over another screen, page,
-  // search or video chosen meanwhile.
+  // See lib/titleOpening. Gone elsewhere meanwhile: a late answer opens nothing.
   const [opening] = useState(latestOnly)
   useEffect(
     () => opening.drop(),
     [opening, route, selected, selectedSeries, globalQuery, playRequest]
   )
-  const openMovie = useCallback(
-    (stream: VodStream) => {
-      const wanted = opening.ask()
-      const open = (s: VodStream): void => {
-        if (wanted()) setSelected(s)
-      }
-      if (stream.versionCount === 1) return open(stream)
-      api()
-        .catalog.versions(stream.streamId, stream.sourceId, scope)
-        .then((r) => open(copyToOpen(stream, r.ok ? r.data : null, (v) => v.streamId)))
-        .catch(() => open(stream))
-    },
+  const openMovie = useMemo(
+    () =>
+      titleOpening<VodStream>(
+        opening,
+        (s) => api().catalog.versions(s.streamId, s.sourceId, scope),
+        (s) => s.streamId,
+        setSelected
+      ),
     [opening, scope]
   )
-  const openSeries = useCallback(
-    (series: SeriesStream) => {
-      const wanted = opening.ask()
-      const open = (s: SeriesStream): void => {
-        if (wanted()) setSelectedSeries(s)
-      }
-      if (series.versionCount === 1) return open(series)
-      api()
-        .series.versions(series.seriesId, series.sourceId, scope)
-        .then((r) => open(copyToOpen(series, r.ok ? r.data : null, (v) => v.seriesId)))
-        .catch(() => open(series))
-    },
+  const openSeries = useMemo(
+    () =>
+      titleOpening<SeriesStream>(
+        opening,
+        (s) => api().series.versions(s.seriesId, s.sourceId, scope),
+        (s) => s.seriesId,
+        setSelectedSeries
+      ),
     [opening, scope]
   )
 
@@ -642,6 +637,14 @@ function AppShell(): ReactElement {
     []
   )
 
+  // A catalogue of before the versions: grouped now that the window can say so.
+  const [grouping, setGrouping] = useState(false)
+  useEffect(() => {
+    void groupCatalogueOnce(api().catalog, setGrouping, painted).then((grouped) => {
+      if (grouped) setCatalogEpoch((n) => n + 1)
+    })
+  }, [])
+
   // Refresh movies + series + live across configured connections sequentially.
   const runUpdateAll = useCallback(async () => {
     setConfirmUpdateAll(false)
@@ -650,35 +653,7 @@ function AppShell(): ReactElement {
       const configured = connections.filter((c) => c.configured)
       const targets =
         configured.length > 0 ? configured : [{ id: undefined as string | undefined, name: '' }]
-      const done: string[] = []
-      const failed: string[] = []
-      for (const target of targets) {
-        const prefix = targets.length > 1 && target.name ? `${target.name} — ` : ''
-        const parts: { label: string; run: () => Promise<string> }[] = [
-          {
-            label: `${prefix}films`,
-            run: async () =>
-              `${prefix}${unwrap(await api().catalog.refresh({ force: true, sourceId: target.id })).streams} films`
-          },
-          {
-            label: `${prefix}séries`,
-            run: async () =>
-              `${prefix}${unwrap(await api().series.refresh({ force: true, sourceId: target.id })).series} séries`
-          },
-          {
-            label: `${prefix}chaînes`,
-            run: async () =>
-              `${prefix}${unwrap(await api().live.refresh({ force: true, sourceId: target.id })).channels} chaînes`
-          }
-        ]
-        for (const part of parts) {
-          try {
-            done.push(await part.run())
-          } catch (e) {
-            failed.push(`${part.label} (${describeError(e)})`)
-          }
-        }
-      }
+      const { done, failed } = await updateCatalogues(api(), targets)
       if (done.length > 0) {
         await reloadFavorites()
         setCatalogEpoch((e) => e + 1)
@@ -701,7 +676,7 @@ function AppShell(): ReactElement {
   if (!credsLoaded) {
     return (
       <div className="flex h-full items-center justify-center bg-surface">
-        <LoadingState label="Initialisation…" />
+        <LoadingState label={grouping ? GROUPING_TEXT : 'Initialisation…'} />
       </div>
     )
   }
@@ -724,6 +699,11 @@ function AppShell(): ReactElement {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RemoteActivityBar />
+          {grouping && (
+            <p role="status" className="bg-surface-overlay px-8 py-2 text-sm text-gray-200">
+              {GROUPING_TEXT}
+            </p>
+          )}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {(route === 'home' || visited.has('home')) && (
               <ScreenSlot id="home" active={route === 'home'}>
@@ -757,6 +737,7 @@ function AppShell(): ReactElement {
                   key={`${catalogEpoch}:${seedFor('catalog')}`}
                   initialQuery={seedFor('catalog')}
                   onSelectMovie={openMovie}
+                  onSelectFavorite={setSelected}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />
@@ -768,6 +749,7 @@ function AppShell(): ReactElement {
                   key={`${catalogEpoch}:${seedFor('series')}`}
                   initialQuery={seedFor('series')}
                   onSelectSeries={openSeries}
+                  onSelectFavorite={setSelectedSeries}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />

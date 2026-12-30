@@ -198,6 +198,14 @@ const api: RendererApi = {
     refresh: (req) =>
       invoke(InvokeChannels.CATALOG_REFRESH, req) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_REFRESH>>
+      >,
+    groupingNeeded: () =>
+      invoke(InvokeChannels.CATALOG_GROUPING_NEEDED) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_GROUPING_NEEDED>>
+      >,
+    group: () =>
+      invoke(InvokeChannels.CATALOG_GROUP) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_GROUP>>
       >
   },
 

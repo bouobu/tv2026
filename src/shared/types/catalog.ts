@@ -62,6 +62,17 @@ export interface VodStream {
   versionLabel?: string
   /** In a grid: copies of this title among the sources the grid shows (1 = only this one). */
   versionCount?: number
+  /**
+   * In a grid, when the title has several copies: those copies, this one included. What was
+   * watched or downloaded on any of them is a mark of the title's card.
+   */
+  copies?: TitleCopy[]
+}
+
+/** One copy of a title: its source and its id there. */
+export interface TitleCopy {
+  sourceId: string
+  id: number
 }
 
 /**
@@ -164,6 +175,11 @@ export interface RefreshCatalogRequest {
   force: boolean
   /** Optional connection id to refresh (defaults to Master). */
   sourceId?: string
+  /**
+   * One part of a longer update: the copies of each title are not grouped at the end of this
+   * one. Whoever asks calls `catalog.group()` once everything is done, whatever failed.
+   */
+  groupLater?: boolean
 }
 
 export interface RefreshCatalogResult {

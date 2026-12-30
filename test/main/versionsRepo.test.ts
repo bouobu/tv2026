@@ -307,13 +307,15 @@ describe('the query that keeps one card per title', () => {
   })
 })
 
-/** A connection that only notes what it is asked; every count answers `total`. */
+/** A connection that only notes what it is asked; every write says `total` rows. */
 function connection(total = 7): { conn: Database.Database; asked: string[] } {
   const asked: string[] = []
   const conn = {
     prepare: (sql: string) => ({
-      run: (...params: unknown[]) => void asked.push(`${sql} <- ${JSON.stringify(params)}`),
-      get: () => ({ n: total })
+      run: (...params: unknown[]) => {
+        asked.push(`${sql} <- ${JSON.stringify(params)}`)
+        return { changes: total }
+      }
     }),
     exec: (sql: string) => void asked.push(sql)
   }
@@ -326,33 +328,45 @@ describe('the copies a grid shows, worked out once for a view', () => {
 
   it('ranks the copies once, then answers every page of that view from what it kept', () => {
     const { conn, asked } = connection()
-    const first = bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a'])
+    const first = bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a'], 's', 's.name')
     expect(first.total).toBe(7)
     expect(made(asked)).toHaveLength(1)
-    expect(made(asked)[0]).toContain('FROM (SELECT films) WHERE rn = 1 <- ["default","a"]')
-    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a'])).toEqual(first)
+    const filled = asked.find((s) => s.startsWith('INSERT INTO temp.'))!
+    expect(filled).toContain('FROM (SELECT films) b')
+    expect(filled).toMatch(/WHERE b\.rn = 1\s+ORDER BY s\.name <- \["default","a"\]$/)
+    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a'], 's', 's.name')).toEqual(first)
     expect(made(asked)).toHaveLength(1)
   })
 
   it('works a view out apart for another filter, another main source, the other table', () => {
     const { conn, asked } = connection()
     const names = [
-      bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a']).name,
-      bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'b']).name,
-      bestCopies(conn, 'vod_streams', 'SELECT films', ['conn-b', 'a']).name,
-      bestCopies(conn, 'series', 'SELECT films', ['default', 'a']).name
+      bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'a'], 's', 's.name').name,
+      bestCopies(conn, 'vod_streams', 'SELECT films', ['default', 'b'], 's', 's.name').name,
+      bestCopies(conn, 'vod_streams', 'SELECT films', ['conn-b', 'a'], 's', 's.name').name,
+      bestCopies(conn, 'series', 'SELECT films', ['default', 'a'], 'series', 's.name').name
     ]
     expect(new Set(names).size).toBe(4)
     expect(made(asked)).toHaveLength(4)
   })
 
+  it('works a view out apart for another order, or another text looked for', () => {
+    const { conn, asked } = connection()
+    const films = (order: string, text: string[] = []): string =>
+      bestCopies(conn, 'vod_streams', 'SELECT films', ['default'], 's', order, text).name
+    const names = [films('s.name'), films('s.year DESC'), films('s.year DESC', ['dune'])]
+    expect(new Set(names).size).toBe(3)
+    expect(films('s.year DESC', ['dune'])).toBe(names[2])
+    expect(asked.filter((s) => s.startsWith('INSERT')).at(-1)).toContain('<- ["default","dune"]')
+  })
+
   it('works it out again once that table was written, and not for a write of the other', () => {
     const { conn, asked } = connection()
-    const before = bestCopies(conn, 'vod_streams', 'SELECT films', ['default'])
+    const before = bestCopies(conn, 'vod_streams', 'SELECT films', ['default'], 's', 's.name')
     catalogueWritten('series')
-    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['default']).name).toBe(before.name)
+    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['default'], 's', 's.name').name).toBe(before.name)
     catalogueWritten('vod_streams')
-    const after = bestCopies(conn, 'vod_streams', 'SELECT films', ['default'])
+    const after = bestCopies(conn, 'vod_streams', 'SELECT films', ['default'], 's', 's.name')
     expect(after.name).not.toBe(before.name)
     expect(dropped(asked)).toEqual([`DROP TABLE IF EXISTS temp.${before.name}`])
     expect(made(asked)).toHaveLength(2)
@@ -360,23 +374,23 @@ describe('the copies a grid shows, worked out once for a view', () => {
 
   it('keeps the last few views only, the one just used among them', () => {
     const { conn, asked } = connection()
-    const first = bestCopies(conn, 'vod_streams', 'SELECT films', ['v0'])
-    for (const v of ['v1', 'v2', 'v3']) bestCopies(conn, 'vod_streams', 'SELECT films', [v])
+    const first = bestCopies(conn, 'vod_streams', 'SELECT films', ['v0'], 's', 's.name')
+    for (const v of ['v1', 'v2', 'v3']) bestCopies(conn, 'vod_streams', 'SELECT films', [v], 's', 's.name')
     // Used again: it is the latest now, and 'v1' the oldest.
-    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['v0']).name).toBe(first.name)
-    const second = bestCopies(conn, 'vod_streams', 'SELECT films', ['v4'])
+    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['v0'], 's', 's.name').name).toBe(first.name)
+    const second = bestCopies(conn, 'vod_streams', 'SELECT films', ['v4'], 's', 's.name')
     expect(dropped(asked)).toHaveLength(1)
     expect(dropped(asked)[0]).not.toContain(first.name)
     expect(dropped(asked)[0]).not.toContain(second.name)
-    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['v0']).name).toBe(first.name)
+    expect(bestCopies(conn, 'vod_streams', 'SELECT films', ['v0'], 's', 's.name').name).toBe(first.name)
     expect(made(asked)).toHaveLength(5)
   })
 
   it('keeps nothing from one connection to the next', () => {
     const one = connection()
     const two = connection(3)
-    bestCopies(one.conn, 'vod_streams', 'SELECT films', ['default'])
-    expect(bestCopies(two.conn, 'vod_streams', 'SELECT films', ['default']).total).toBe(3)
+    bestCopies(one.conn, 'vod_streams', 'SELECT films', ['default'], 's', 's.name')
+    expect(bestCopies(two.conn, 'vod_streams', 'SELECT films', ['default'], 's', 's.name').total).toBe(3)
     expect(made(two.asked)).toHaveLength(1)
   })
 })

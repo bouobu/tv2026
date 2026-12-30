@@ -173,6 +173,8 @@ export interface IpcContract {
     request: RefreshCatalogRequest
     response: RefreshCatalogResult
   }
+  [InvokeChannels.CATALOG_GROUPING_NEEDED]: { request: void; response: { needed: boolean } }
+  [InvokeChannels.CATALOG_GROUP]: { request: void; response: { ok: true } }
 
   // series
   [InvokeChannels.SERIES_LIST_CATEGORIES]: { request: { sourceScope?: SourceScope } | void; response: SeriesCategory[] }

@@ -71,7 +71,9 @@ import {
   downloadsRepo,
   remindersRepo,
   libraryRepo,
-  titleChoicesRepo
+  titleChoicesRepo,
+  versionsRepo,
+  getDb
 } from '../store'
 import { reminderScheduler } from '../reminders/ReminderScheduler'
 import { recordingController } from '../player/RecordingController'
@@ -819,10 +821,21 @@ export const handlers: IpcHandlers = {
     const force = Boolean((req as { force?: unknown }).force)
     const sourceId = resolveRequestSourceId(req)
     try {
-      return ok(await refreshCatalog(force, sourceId))
+      const refresh = (): ReturnType<typeof refreshCatalog> => refreshCatalog(force, sourceId)
+      return ok(
+        await (optionalBoolean(req, 'groupLater') ? versionsRepo.groupingLater(refresh) : refresh())
+      )
     } catch (e) {
       return fromXtreamError(e)
     }
+  },
+
+  [InvokeChannels.CATALOG_GROUPING_NEEDED]: () =>
+    ok({ needed: versionsRepo.ungrouped(getDb()).length > 0 }),
+
+  [InvokeChannels.CATALOG_GROUP]: () => {
+    versionsRepo.groupPending(getDb)
+    return ok({ ok: true as const })
   },
 
   // ---------------- series (cache reads + provider refresh/getInfo) ----------------
@@ -908,7 +921,10 @@ export const handlers: IpcHandlers = {
     const force = Boolean((req as { force?: unknown }).force)
     const sourceId = resolveRequestSourceId(req)
     try {
-      return ok(await refreshSeries(force, sourceId))
+      const refresh = (): ReturnType<typeof refreshSeries> => refreshSeries(force, sourceId)
+      return ok(
+        await (optionalBoolean(req, 'groupLater') ? versionsRepo.groupingLater(refresh) : refresh())
+      )
     } catch (e) {
       return fromXtreamError(e)
     }

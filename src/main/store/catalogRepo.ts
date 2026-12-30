@@ -23,10 +23,11 @@ import { nameRelevanceOrder, nameSearch } from './searchText'
 import { langClause } from './langFilter'
 import {
   bestCopiesSql,
+  copiesByTitle,
   copiesSql,
   currentSourceOrder,
-  needsGrouping,
-  regroupTable,
+  regroup,
+  regroupedSql,
   bestCopies,
   catalogueWritten,
   versionsOfSql,
@@ -132,35 +133,67 @@ const STREAM_SELECT = streamSelect()
 /**
  * One card per title: the listed films are the best copy of each title among the rows
  * `where` keeps (see versionsRepo.bestCopiesSql), each with the number of copies its title
- * has in the sources listed. Parameters: `whereParams`, then those of `tail`.
+ * has in the sources listed, in the order `order` gives.
  */
 function titlesPage(
   where: string,
   whereParams: readonly (string | number)[],
   ids: readonly string[],
-  tail: string,
-  tailParams: readonly (string | number)[]
-): { rows: StreamRow[]; total: number } {
+  order: string,
+  orderParams: readonly (string | number)[],
+  offset: number,
+  pageSize: number
+): { items: VodStream[]; total: number } {
   const db = getDb()
   const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
   const best = bestCopies(
     db,
     'vod_streams',
     bestCopiesSql('vod_streams', 'vod_streams s', 's.', where),
-    [main, ...whereParams]
+    [main, ...whereParams],
+    's',
+    order,
+    orderParams
   )
   const rows = db
     .prepare(
-      // The kept titles first (CROSS JOIN fixes that order), then the row of each.
+      // The places of the page first (CROSS JOIN fixes that order), then the row of each.
       `${streamSelect(
-        ` ${copiesSql('vod_streams', 's', ids.length)} AS copies,`,
+        '',
         `FROM temp.${best.name} b
          CROSS JOIN vod_streams s ON s.source_id = b.source_id AND s.stream_id = b.id`
       )}
-       ${tail}`
+       WHERE b.place > ? AND b.place <= ?
+       ORDER BY b.place`
     )
-    .all(...ids, ...tailParams) as StreamRow[]
-  return { rows, total: best.total }
+    .all(offset, offset + pageSize) as StreamRow[]
+  const titles = rows.map((r) => r.group_key ?? '')
+  const copies = copiesByTitle(db, 'vod_streams', titles, ids)
+  const items = rows.map((r) => {
+    const all = copies.get(r.group_key ?? '') ?? []
+    const card = { ...mapStream(r), versionCount: Math.max(1, all.length) }
+    return all.length > 1 ? { ...card, copies: all } : card
+  })
+  return { items, total: best.total }
+}
+
+/** Every copy, one by one, as the provider names them: what the phone and the TVs list. */
+function copiesPage(
+  where: string,
+  params: readonly (string | number)[],
+  order: string,
+  orderParams: readonly (string | number)[],
+  offset: number,
+  pageSize: number
+): { items: VodStream[]; total: number } {
+  const db = getDb()
+  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM vod_streams s ${where}`).get(...params) as {
+    n: number
+  }
+  const rows = db
+    .prepare(`${STREAM_SELECT} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .all(...params, ...orderParams, pageSize, offset) as StreamRow[]
+  return { items: rows.map(mapStream), total: n }
 }
 
 /**
@@ -244,7 +277,8 @@ export function upsertStreams(streams: VodStream[], sourceId = DEFAULT_SOURCE_ID
        category_id         = excluded.category_id,
        year                = excluded.year,
        added_at            = excluded.added_at,
-       updated_at          = excluded.updated_at`
+       updated_at          = excluded.updated_at,
+       ${regroupedSql('vod_streams')}`
   )
   const tx = db.transaction((items: VodStream[]) => {
     // Category names per source: FK check (unknown category → NULL) and the
@@ -286,22 +320,7 @@ export function upsertStreams(streams: VodStream[], sourceId = DEFAULT_SOURCE_ID
   })
   tx(streams)
   catalogueWritten('vod_streams')
-  regroupMovies()
-}
-
-/**
- * Group the copies of each film again (see versionsRepo.ts). Best effort: if it fails the
- * import stands, the new rows are listed one by one and the next start tries again.
- */
-export function regroupMovies(onlyIfNeeded = false): void {
-  try {
-    const db = getDb()
-    // At start: only a catalogue imported before the grouping existed.
-    if (onlyIfNeeded && !needsGrouping(db, 'vod_streams')) return
-    regroupTable(db, 'vod_streams', currentSourceOrder())
-  } catch {
-    // see above
-  }
+  regroup(getDb, 'vod_streams')
 }
 
 const SORT_COLUMNS: Record<NonNullable<ListStreamsRequest['sortBy']>, string> = {
@@ -309,6 +328,18 @@ const SORT_COLUMNS: Record<NonNullable<ListStreamsRequest['sortBy']>, string> = 
   addedAt: 's.added_at',
   rating: 's.rating',
   year: 's.year'
+}
+const NAME_ORDER = 's.name COLLATE NOCASE'
+
+/** `titles`: one card per title. `copies`: every copy, for screens without a version picker. */
+export type Listing = 'titles' | 'copies'
+
+function sortColumn(sortBy: ListStreamsRequest['sortBy'], listing: Listing): string {
+  const key = sortBy ?? 'name'
+  if (!Object.hasOwn(SORT_COLUMNS, key) || (key === 'name' && listing === 'copies')) {
+    return NAME_ORDER
+  }
+  return SORT_COLUMNS[key]
 }
 
 /**
@@ -319,15 +350,15 @@ const SAME_PLACE = 's.name COLLATE NOCASE, s.source_id, s.stream_id'
 
 export function listStreams(
   req: ListStreamsRequest,
-  sourceIds?: readonly string[]
+  sourceIds?: readonly string[],
+  listing: Listing = 'titles'
 ): Page<VodStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
   if (ids.length === 0) return { items: [], page, pageSize, total: 0 }
   const offset = (page - 1) * pageSize
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 's.name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy, listing)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const clauses = [sourceInClause('s.source_id', ids)]
@@ -343,15 +374,13 @@ export function listStreams(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const { rows, total } = titlesPage(
-    where,
-    params,
-    ids,
-    `ORDER BY ${sortCol} ${dir}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
-    [pageSize, offset]
-  )
+  const order = `${sortCol} ${dir}`
+  const { items, total } =
+    listing === 'copies'
+      ? copiesPage(where, params, order, [], offset, pageSize)
+      : titlesPage(where, params, ids, `${order}, ${SAME_PLACE}`, [], offset, pageSize)
 
-  return { items: rows.map(mapStream), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 /** One catalogue movie by id (with its file-check data), or null if not cached. */
@@ -388,7 +417,8 @@ export function listVersions(
 
 export function searchStreams(
   req: SearchRequest,
-  sourceIds?: readonly string[]
+  sourceIds?: readonly string[],
+  listing: Listing = 'titles'
 ): Page<VodStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
@@ -398,8 +428,7 @@ export function searchStreams(
   // Accent-insensitive, words in any order (see searchText.ts).
   const match = nameSearch('s.name', req.query)
   if (!match) return { items: [], page, pageSize, total: 0 }
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 's.name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy, listing)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const catClause = req.categoryId ? 'AND s.category_id = ?' : ''
@@ -412,17 +441,24 @@ export function searchStreams(
 
   const rel = nameRelevanceOrder('s.name', req.query)
   const orderClause = rel ? `${rel.expr}, ${sortCol} ${dir}` : `${sortCol} ${dir}`
+  const where = `WHERE ${srcClause} AND ${match.clause} ${catClause} ${langSql}`
+  const relParams = rel?.params ?? []
   // A title is found by any of its copies ("Arrival" finds « Premier Contact »'s English
   // copy); the card is the best copy among those found.
-  const { rows, total } = titlesPage(
-    `WHERE ${srcClause} AND ${match.clause} ${catClause} ${langSql}`,
-    baseParams,
-    ids,
-    `ORDER BY ${orderClause}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
-    [...(rel?.params ?? []), pageSize, offset]
-  )
+  const { items, total } =
+    listing === 'copies'
+      ? copiesPage(where, baseParams, orderClause, relParams, offset, pageSize)
+      : titlesPage(
+          where,
+          baseParams,
+          ids,
+          `${orderClause}, ${SAME_PLACE}`,
+          relParams,
+          offset,
+          pageSize
+        )
 
-  return { items: rows.map(mapStream), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 // --- info cache ---

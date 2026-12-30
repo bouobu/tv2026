@@ -69,16 +69,18 @@ export function wireRemoteServer(emit: EventEmitterFn): void {
     listCompletedMovieIds: downloadsRepo.listCompletedStreamIds,
 
     listVodCategories: (sourceIds) => catalogRepo.listCategories(sourceIds),
-    listVodStreams: (req, sourceIds) => catalogRepo.listStreams(req, sourceIds),
-    searchVodStreams: (req, sourceIds) => catalogRepo.searchStreams(req, sourceIds),
+    // The phone and the TVs have no version picker: every copy is listed, or the ones behind
+    // a title's card could not be reached.
+    listVodStreams: (req, sourceIds) => catalogRepo.listStreams(req, sourceIds, 'copies'),
+    searchVodStreams: (req, sourceIds) => catalogRepo.searchStreams(req, sourceIds, 'copies'),
     getVodStream: (id, sourceId) => catalogRepo.getStream(id, sourceId),
     getVodInfo: (id, sourceId) =>
       getVodInfo(id, sourceId).catch(() => catalogRepo.getCachedVodInfo(id, undefined, sourceId)),
     catalogCounts: (sourceIds) => catalogRepo.catalogCounts(sourceIds),
 
     listSeriesCategories: (sourceIds) => seriesRepo.listCategories(sourceIds),
-    listSeries: (req, sourceIds) => seriesRepo.listSeries(req, sourceIds),
-    searchSeries: (req, sourceIds) => seriesRepo.searchSeries(req, sourceIds),
+    listSeries: (req, sourceIds) => seriesRepo.listSeries(req, sourceIds, 'copies'),
+    searchSeries: (req, sourceIds) => seriesRepo.searchSeries(req, sourceIds, 'copies'),
     getSeries: (id, sourceId) => seriesRepo.getSeries(id, sourceId),
     getSeriesInfo: (id, sourceId) => getSeriesInfo(id, sourceId),
     getCachedSeriesInfo: (id, sourceId) =>

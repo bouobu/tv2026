@@ -53,6 +53,8 @@ export const InvokeChannels = {
   CATALOG_ANALYZE_FILE: 'catalog:analyzeFile', // real resolution + codec (mpv reads the first frame)
   CATALOG_SEARCH: 'catalog:search',
   CATALOG_REFRESH: 'catalog:refresh',
+  CATALOG_GROUPING_NEEDED: 'catalog:groupingNeeded', // copies of titles not grouped yet?
+  CATALOG_GROUP: 'catalog:group', // group them (films and series), a few seconds at worst
 
   // --- series ---
   SERIES_LIST_CATEGORIES: 'series:listCategories',

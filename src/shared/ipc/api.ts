@@ -175,6 +175,10 @@ export interface CatalogApi {
   analyzeFile(streamId: number, sourceId?: string): Promise<Result<FileCheckResult>>
   search(req: SearchRequest): Promise<Result<Page<VodStream>>>
   refresh(req: RefreshCatalogRequest): Promise<Result<RefreshCatalogResult>>
+  /** Whether films or series wait to be grouped under their title (a catalogue of before). */
+  groupingNeeded(): Promise<Result<{ needed: boolean }>>
+  /** Groups the films and series that wait for it; the app answers nothing meanwhile. */
+  group(): Promise<Result<{ ok: true }>>
 }
 
 export interface SeriesApi {

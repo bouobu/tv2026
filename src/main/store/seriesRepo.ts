@@ -16,12 +16,14 @@ import { LANG_TAGS_VERSION, languageTagsFor } from '@shared/languages'
 import { getDb } from './db'
 import { nameRelevanceOrder, nameSearch } from './searchText'
 import { langClause } from './langFilter'
+import type { Listing } from './catalogRepo'
 import {
   bestCopiesSql,
+  copiesByTitle,
   copiesSql,
   currentSourceOrder,
-  needsGrouping,
-  regroupTable,
+  regroup,
+  regroupedSql,
   bestCopies,
   catalogueWritten,
   versionsOfSql,
@@ -101,31 +103,64 @@ function mapSeries(r: SeriesRow): SeriesStream {
 /**
  * One card per title: the listed series are the best copy of each title among the rows
  * `where` keeps (see versionsRepo.bestCopiesSql), each with the number of copies its title
- * has in the sources listed. `where` and `tail` name the columns of `series` bare.
- * Parameters: `whereParams`, then those of `tail`.
+ * has in the sources listed, in the order `order` gives. `where` names the columns of
+ * `series` bare.
  */
 function titlesPage(
   where: string,
   whereParams: readonly (string | number)[],
   ids: readonly string[],
-  tail: string,
-  tailParams: readonly (string | number)[]
-): { rows: SeriesRow[]; total: number } {
+  order: string,
+  orderParams: readonly (string | number)[],
+  offset: number,
+  pageSize: number
+): { items: SeriesStream[]; total: number } {
   const db = getDb()
   const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
-  const best = bestCopies(db, 'series', bestCopiesSql('series', 'series', '', where), [
-    main,
-    ...whereParams
-  ])
+  const best = bestCopies(
+    db,
+    'series',
+    bestCopiesSql('series', 'series', '', where),
+    [main, ...whereParams],
+    'series',
+    order,
+    orderParams
+  )
   const rows = db
     .prepare(
-      `SELECT series.*, ${copiesSql('series', 'series', ids.length)} AS copies
+      `SELECT series.*
        FROM temp.${best.name} b
        CROSS JOIN series ON series.source_id = b.source_id AND series.series_id = b.id
-       ${tail}`
+       WHERE b.place > ? AND b.place <= ?
+       ORDER BY b.place`
     )
-    .all(...ids, ...tailParams) as SeriesRow[]
-  return { rows, total: best.total }
+    .all(offset, offset + pageSize) as SeriesRow[]
+  const titles = rows.map((r) => r.group_key ?? '')
+  const copies = copiesByTitle(db, 'series', titles, ids)
+  const items = rows.map((r) => ({
+    ...mapSeries(r),
+    versionCount: Math.max(1, copies.get(r.group_key ?? '')?.length ?? 1)
+  }))
+  return { items, total: best.total }
+}
+
+/** Every copy, one by one, as the provider names them: what the phone and the TVs list. */
+function copiesPage(
+  where: string,
+  params: readonly (string | number)[],
+  order: string,
+  orderParams: readonly (string | number)[],
+  offset: number,
+  pageSize: number
+): { items: SeriesStream[]; total: number } {
+  const db = getDb()
+  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM series ${where}`).get(...params) as {
+    n: number
+  }
+  const rows = db
+    .prepare(`SELECT * FROM series ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .all(...params, ...orderParams, pageSize, offset) as SeriesRow[]
+  return { items: rows.map(mapSeries), total: n }
 }
 
 // --- categories ---
@@ -199,7 +234,8 @@ export function upsertSeries(series: SeriesStream[], sourceId = DEFAULT_SOURCE_I
        last_modified = excluded.last_modified,
        plot          = excluded.plot,
        genre         = excluded.genre,
-       updated_at    = excluded.updated_at`
+       updated_at    = excluded.updated_at,
+       ${regroupedSql('series')}`
   )
   const tx = db.transaction((items: SeriesStream[]) => {
     // Category names per source: FK check (unknown category → NULL) and the
@@ -242,22 +278,7 @@ export function upsertSeries(series: SeriesStream[], sourceId = DEFAULT_SOURCE_I
   })
   tx(series)
   catalogueWritten('series')
-  regroupSeries()
-}
-
-/**
- * Group the copies of each series again (see versionsRepo.ts). Best effort: if it fails the
- * import stands, the new rows are listed one by one and the next start tries again.
- */
-export function regroupSeries(onlyIfNeeded = false): void {
-  try {
-    const db = getDb()
-    // At start: only a catalogue imported before the grouping existed.
-    if (onlyIfNeeded && !needsGrouping(db, 'series')) return
-    regroupTable(db, 'series', currentSourceOrder())
-  } catch {
-    // see above
-  }
+  regroup(getDb, 'series')
 }
 
 const SORT_COLUMNS: Record<NonNullable<ListSeriesRequest['sortBy']>, string> = {
@@ -265,6 +286,15 @@ const SORT_COLUMNS: Record<NonNullable<ListSeriesRequest['sortBy']>, string> = {
   lastModified: 'series.last_modified',
   rating: 'series.rating',
   year: 'series.year'
+}
+const NAME_ORDER = 'series.name COLLATE NOCASE'
+
+function sortColumn(sortBy: ListSeriesRequest['sortBy'], listing: Listing): string {
+  const key = sortBy ?? 'name'
+  if (!Object.hasOwn(SORT_COLUMNS, key) || (key === 'name' && listing === 'copies')) {
+    return NAME_ORDER
+  }
+  return SORT_COLUMNS[key]
 }
 
 /**
@@ -275,15 +305,15 @@ const SAME_PLACE = 'series.name COLLATE NOCASE, series.source_id, series.series_
 
 export function listSeries(
   req: ListSeriesRequest,
-  sourceIds?: readonly string[]
+  sourceIds?: readonly string[],
+  listing: Listing = 'titles'
 ): Page<SeriesStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
   if (ids.length === 0) return { items: [], page, pageSize, total: 0 }
   const offset = (page - 1) * pageSize
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 'name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy, listing)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const clauses = [sourceInClause('source_id', ids)]
@@ -299,20 +329,19 @@ export function listSeries(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const { rows, total } = titlesPage(
-    where,
-    params,
-    ids,
-    `ORDER BY ${sortCol} ${dir}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
-    [pageSize, offset]
-  )
+  const order = `${sortCol} ${dir}`
+  const { items, total } =
+    listing === 'copies'
+      ? copiesPage(where, params, order, [], offset, pageSize)
+      : titlesPage(where, params, ids, `${order}, ${SAME_PLACE}`, [], offset, pageSize)
 
-  return { items: rows.map(mapSeries), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 export function searchSeries(
   req: SearchSeriesRequest,
-  sourceIds?: readonly string[]
+  sourceIds?: readonly string[],
+  listing: Listing = 'titles'
 ): Page<SeriesStream> {
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
@@ -322,8 +351,7 @@ export function searchSeries(
   // Accent-insensitive, words in any order (see searchText.ts).
   const match = nameSearch('name', req.query)
   if (!match) return { items: [], page, pageSize, total: 0 }
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 'name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy, listing)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const lang = langClause(req.lang, 'lang_audio', 'lang_subfr')
@@ -336,16 +364,23 @@ export function searchSeries(
 
   const rel = nameRelevanceOrder('series.name', req.query)
   const orderClause = rel ? `${rel.expr}, ${sortCol} ${dir}` : `${sortCol} ${dir}`
+  const where = `WHERE ${srcClause} AND ${match.clause} ${catClause}`
+  const relParams = rel?.params ?? []
   // A title is found by any of its copies; the card is the best copy among those found.
-  const { rows, total } = titlesPage(
-    `WHERE ${srcClause} AND ${match.clause} ${catClause}`,
-    baseParams,
-    ids,
-    `ORDER BY ${orderClause}, ${SAME_PLACE} LIMIT ? OFFSET ?`,
-    [...(rel?.params ?? []), pageSize, offset]
-  )
+  const { items, total } =
+    listing === 'copies'
+      ? copiesPage(where, baseParams, orderClause, relParams, offset, pageSize)
+      : titlesPage(
+          where,
+          baseParams,
+          ids,
+          `${orderClause}, ${SAME_PLACE}`,
+          relParams,
+          offset,
+          pageSize
+        )
 
-  return { items: rows.map(mapSeries), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 export function getSeries(seriesId: number, sourceId = DEFAULT_SOURCE_ID): SeriesStream | null {

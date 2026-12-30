@@ -301,6 +301,11 @@ export function SeriesDetail({
                   v.seriesId === series.seriesId && v.sourceId === (series.sourceId ?? masterId)
                 }
                 onPick={onPickVersion}
+                markOf={(v) =>
+                  progressStore.startedSeries(v.seriesId, v.sourceId ?? masterId)
+                    ? 'commencée'
+                    : null
+                }
               />
               {info?.plot && (
                 <p className="max-w-2xl text-[15px] leading-relaxed text-gray-300">{info.plot}</p>

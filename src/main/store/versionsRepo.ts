@@ -5,13 +5,13 @@
  *
  * The grouping looks at the whole table, every source together: the same film at two
  * providers is one title. It runs after each import (catalogRepo.upsertStreams,
- * seriesRepo.upsertSeries) and once at start for a catalogue imported before the columns
- * existed. Only the rows whose columns change are written: a second pass over an unchanged
+ * seriesRepo.upsertSeries) and, for a catalogue imported before the columns existed, once
+ * the window is shown (see [groupPending]). Only the rows whose columns change are written: a second pass over an unchanged
  * catalogue writes nothing.
  */
 import type Database from 'better-sqlite3'
 import { group, type VersionInput } from '@shared/versions'
-import { DEFAULT_SOURCE_ID } from '@shared/index'
+import { DEFAULT_SOURCE_ID, type TitleCopy } from '@shared/index'
 
 export type VersionsTable = 'vod_streams' | 'series'
 
@@ -142,7 +142,84 @@ export function regroupTable(
   return writes.length
 }
 
-/** True when the table has a row the grouping never saw. */
+const NAMES: Record<VersionsTable, string> = { vod_streams: 'films', series: 'séries' }
+
+let failed: ((message: string) => void) | null = null
+
+/** Told in words when a grouping fails (the app's log, wired at start). null removes it. */
+export function onGroupingFailed(fn: ((message: string) => void) | null): void {
+  failed = fn
+}
+
+/** How many updates under way want their grouping left for the end, and what it then owes. */
+let held = 0
+const owed = new Set<VersionsTable>()
+
+/**
+ * Groups the table after an import. Best effort: if it fails, the import stands, the new rows
+ * are listed one by one, and the next import or start tries again. During
+ * [groupingLater], only noted.
+ */
+export function regroup(connection: () => Database.Database, table: VersionsTable): void {
+  if (held > 0) {
+    owed.add(table)
+    return
+  }
+  try {
+    regroupTable(connection(), table, currentSourceOrder())
+    owed.delete(table)
+  } catch (e) {
+    owed.add(table)
+    failed?.(
+      `Copies des ${NAMES[table]} non regroupées : ${e instanceof Error ? e.message : 'erreur inconnue'}`
+    )
+  }
+}
+
+/**
+ * Runs one part of a longer update without grouping at its end: every connection's films,
+ * then its series, would each have the whole catalogue looked at again. [groupPending] ends it.
+ */
+export async function groupingLater<T>(work: () => Promise<T>): Promise<T> {
+  held++
+  try {
+    return await work()
+  } finally {
+    held--
+  }
+}
+
+/**
+ * Groups, once each, the tables imported under [groupingLater] and not grouped since, and
+ * those with rows the grouping never saw.
+ */
+export function groupPending(connection: () => Database.Database): void {
+  for (const table of ungrouped(connection())) regroup(connection, table)
+}
+
+/** The tables an update left to group, and those with a row to group (see [regroupedSql]). */
+export function ungrouped(conn: Database.Database): VersionsTable[] {
+  return (['vod_streams', 'series'] as const).filter(
+    (table) => owed.has(table) || needsGrouping(conn, table)
+  )
+}
+
+/**
+ * For the import's « ON CONFLICT … DO UPDATE SET »: a row whose title may no longer be the one
+ * it was grouped under goes back to being a title of its own, until the grouping sees it.
+ * Otherwise a film the provider renamed stays hidden behind its former title's card, for good
+ * if the app stops before the grouping.
+ */
+export function regroupedSql(table: VersionsTable): string {
+  const changed = ['name', 'year', 'category_id', 'tmdb_id']
+    .map((c) => `${table}.${c} IS NOT excluded.${c}`)
+    .join(' OR ')
+  return ['group_key', 'display_name']
+    .map((c) => `${c} = CASE WHEN ${changed} THEN '' ELSE ${table}.${c} END`)
+    .join(', ')
+}
+
+/** True when the table has a row to group: never seen, or changed since. */
 export function needsGrouping(conn: Database.Database, table: VersionsTable): boolean {
   const row = conn
     .prepare(`SELECT EXISTS(SELECT 1 FROM ${table} WHERE group_key = '') AS n`)
@@ -209,26 +286,30 @@ let serial = 0
 
 /**
  * The copies a grid shows (`rn = 1` of [bestCopiesSql]), worked out once for a view and
- * kept in a temporary table until the catalogue is written: ranking every copy again for
- * each page asked while scrolling takes seconds on a catalogue of a few hundred thousand
- * titles, on the thread the whole app waits on. Returns the table's name (columns
- * `source_id`, `id`) and how many titles it holds.
+ * kept in a temporary table, in the order the grid lists them, until the catalogue is
+ * written: ranking and sorting every title again for each page asked while scrolling takes
+ * most of a second on a catalogue of a few hundred thousand titles, on the thread the whole
+ * app waits on. Returns the table's name (columns `place`, from 1, `source_id` and `id`)
+ * and how many titles it holds: a page is a range of places.
  *
- * `sql` and `params` are those of [bestCopiesSql]. The table belongs to the connection: it
- * goes with it.
+ * `sql` and `params` are those of [bestCopiesSql]; `order` sorts the rows of the table,
+ * joined under the name `alias`. The kept table belongs to the connection: it goes with it.
  */
 export function bestCopies(
   conn: Database.Database,
   table: VersionsTable,
   sql: string,
-  params: readonly (string | number)[]
+  params: readonly (string | number)[],
+  alias: string,
+  order: string,
+  orderParams: readonly (string | number)[] = []
 ): { name: string; total: number } {
   let list = kept.get(conn)
   if (!list) {
     list = []
     kept.set(conn, list)
   }
-  const key = `${table}\u0000${sql}\u0000${JSON.stringify(params)}`
+  const key = `${table}\u0000${sql}\u0000${order}\u0000${JSON.stringify([params, orderParams])}`
   const at = list.findIndex((k) => k.key === key)
   if (at >= 0) {
     const [found] = list.splice(at, 1)
@@ -239,11 +320,21 @@ export function bestCopies(
     conn.exec(`DROP TABLE IF EXISTS temp.${found!.name}`)
   }
   const name = `best_copies_${++serial}`
-  conn
-    .prepare(`CREATE TEMP TABLE ${name} AS SELECT source_id, id FROM (${sql}) WHERE rn = 1`)
-    .run(...params)
-  conn.exec(`CREATE UNIQUE INDEX temp.${name}_row ON ${name} (source_id, id)`)
-  const total = (conn.prepare(`SELECT COUNT(*) AS n FROM temp.${name}`).get() as { n: number }).n
+  conn.exec(
+    `CREATE TEMP TABLE ${name} (place INTEGER PRIMARY KEY, source_id TEXT NOT NULL, id INTEGER NOT NULL)`
+  )
+  // Rows inserted in order take the next place each. CROSS JOIN: the titles kept first,
+  // then the row of each.
+  const total = conn
+    .prepare(
+      `INSERT INTO temp.${name} (source_id, id)
+       SELECT b.source_id, b.id FROM (${sql}) b
+       CROSS JOIN ${table} ${alias}
+         ON ${alias}.source_id = b.source_id AND ${alias}.${SHAPE[table].id} = b.id
+       WHERE b.rn = 1
+       ORDER BY ${order}`
+    )
+    .run(...params, ...orderParams).changes
   list.unshift({ key, table, generation: generations[table], name, total })
   for (const old of list.splice(KEEP)) conn.exec(`DROP TABLE IF EXISTS temp.${old.name}`)
   return { name, total }
@@ -281,9 +372,35 @@ export function versionsOfSql(table: VersionsTable, alias: string, count: number
 }
 
 /** One copy of a title: its source and its id there. */
-export interface CopyRef {
-  sourceId: string
-  id: number
+export type CopyRef = TitleCopy
+
+/**
+ * The copies of these titles among `sources`, by title: what the marks of a page of cards
+ * are read from. A title not grouped has none here.
+ */
+export function copiesByTitle(
+  conn: Database.Database,
+  table: VersionsTable,
+  groupKeys: readonly string[],
+  sources: readonly string[]
+): Map<string, CopyRef[]> {
+  const out = new Map<string, CopyRef[]>()
+  const keys = [...new Set(groupKeys)].filter((k) => k !== '')
+  if (keys.length === 0) return out
+  const marks = (n: number): string => Array.from({ length: n }, () => '?').join(', ')
+  const rows = conn
+    .prepare(
+      `SELECT group_key AS k, source_id AS sourceId, ${SHAPE[table].id} AS id FROM ${table}
+       -- +: found by the title (its index), never by going through a whole source.
+       WHERE group_key IN (${marks(keys.length)}) AND +source_id IN (${marks(sources.length)})`
+    )
+    .all(...keys, ...sources) as { k: string; sourceId: string; id: number }[]
+  for (const { k, sourceId, id } of rows) {
+    const copies = out.get(k)
+    if (copies) copies.push({ sourceId, id })
+    else out.set(k, [{ sourceId, id }])
+  }
+  return out
 }
 
 /**
