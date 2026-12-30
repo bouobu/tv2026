@@ -7,15 +7,29 @@
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
-import { EventChannels, type EventContract } from '@shared/index'
+import { EventChannels, type CatalogueLoad, type EventContract } from '@shared/index'
 import { appLog } from '../log/logger'
+import { connectionLockPool } from '../lock/ConnectionLock'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
 import * as removals from '../secrets/householdRemovals'
-import { favoritesRepo, liveFavouritesRepo, progressRepo, syncRecordsRepo } from '../store'
+import {
+  catalogRepo,
+  favoritesRepo,
+  liveFavouritesRepo,
+  liveRepo,
+  progressRepo,
+  seriesRepo,
+  syncRecordsRepo
+} from '../store'
+import { refreshCatalog } from '../xtream/catalogService'
+import { toErrorCode, XtreamError } from '../xtream/errors'
+import { refreshLive } from '../xtream/liveService'
+import { refreshSeries } from '../xtream/seriesService'
 import { LiveFavSource } from './liveFavourites'
 import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
+import { FirstCatalogues, whenNothingPlays, type CataloguePart } from './firstCatalogue'
 import { HouseholdManager } from './manager'
 import { gathered, paced, type Gathered } from './pace'
 import { SyncTypes } from './records'
@@ -37,6 +51,54 @@ const keychain: Sealer = {
 }
 
 let manager: HouseholdManager | null = null
+let catalogues: FirstCatalogues | null = null
+
+/** What there is to say of the first catalogue of a connection received from the household. */
+export function firstCatalogueState(connectionId: string): CatalogueLoad | undefined {
+  return catalogues?.state(connectionId)
+}
+
+function missingParts(id: string): CataloguePart[] {
+  const parts: CataloguePart[] = []
+  if (catalogRepo.catalogCounts([id]).streams === 0) parts.push('films')
+  if (seriesRepo.seriesCounts([id]).series === 0) parts.push('series')
+  if (liveRepo.liveCounts([id]).channels === 0) parts.push('live')
+  return parts
+}
+
+function firstCatalogues(emit: Emit): FirstCatalogues {
+  return new FirstCatalogues({
+    // Out of a household nothing is fetched without being asked for.
+    owed: () =>
+      manager?.status().member
+        ? connectionsStore.connectionsOwedCatalogue((id) => missingParts(id).length === 3)
+        : [],
+    loaded: (id) => connectionsStore.catalogueFetched(id),
+    missing: missingParts,
+    load: (part, id) =>
+      part === 'films'
+        ? refreshCatalog(true, id)
+        : part === 'series'
+          ? refreshSeries(true, id)
+          : refreshLive(true, id),
+    problem: (e) => ({
+      code: e instanceof XtreamError ? toErrorCode(e.kind) : 'UNKNOWN',
+      message: e instanceof XtreamError ? e.message : ''
+    }),
+    holds: ({ id, identity }) => {
+      try {
+        return connectionsStore.householdIdentities().some(([c, i]) => c === id && i === identity)
+      } catch {
+        // Can't be read just now: not a removal.
+        return true
+      }
+    },
+    clear: (id) => clearAllCatalogCaches(id),
+    free: (id, waiting, signal) => whenNothingPlays(connectionLockPool, id, waiting, signal),
+    refreshed: () => emit(EventChannels.REMOTE_WEB_CATALOG_REFRESHED, {}),
+    changed: () => emit(EventChannels.CONNECTIONS_CHANGED, {})
+  })
+}
 
 /** Built on first use, after the app is ready and the database open. */
 export function household(): HouseholdManager {
@@ -104,6 +166,7 @@ export function startHousehold(emit: Emit): void {
     sources: [
       ...sharedSources({
         changed: () => emit(EventChannels.CONNECTIONS_CHANGED, {}),
+        received: (id) => catalogues?.received(id),
         clearCatalogue: (id) => clearAllCatalogCaches(id),
         withheld
       }),
@@ -136,6 +199,9 @@ export function startHousehold(emit: Emit): void {
     onMessage: (message) => emit(EventChannels.HOUSEHOLD_NOTICE, { message })
   })
   manager.start()
+  catalogues = firstCatalogues(emit)
+  // Received before the app was last closed, or by a version that did not fetch it.
+  catalogues.look()
 }
 
 /**
@@ -176,6 +242,8 @@ export function stopHousehold(): void {
   favouritesShown = null
   removals.onRemovalDated(null)
   playback.cancel()
+  catalogues?.close()
+  catalogues = null
   shown?.cancel()
   shown = null
   const m = manager

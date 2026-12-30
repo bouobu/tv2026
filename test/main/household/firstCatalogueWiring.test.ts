@@ -1,0 +1,232 @@
+/**
+ * The first catalogue as the app wires it: the real connections file, the real database and
+ * the real import; only the household and the provider's answers are stood in for.
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventChannels, type LiveStream, type SeriesStream, type VodStream } from '@shared/index'
+import type { SyncSource } from '@main/household/engine'
+import { encodeAccount, identityOf } from '@main/household/accounts'
+import { XtreamError } from '@main/xtream/errors'
+
+const dir = mkdtempSync(join(tmpdir(), 'tv2026-first-catalogue-'))
+const household = { member: true }
+let sources: SyncSource[] = []
+/** What is asked of the providers, by address, in order. */
+const asked: string[] = []
+let refuses: string | null = null
+let during: (what: string) => void = () => undefined
+
+vi.mock('electron', () => ({
+  app: { getPath: () => dir, getAppPath: () => dir, isPackaged: true },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(`ENC:${s}`, 'utf-8'),
+    decryptString: (b: Buffer) => b.toString('utf-8').slice(4)
+  }
+}))
+vi.mock('@main/household/discovery', () => ({ BonjourDiscovery: class {} }))
+vi.mock('@main/household/manager', () => ({
+  HouseholdManager: class {
+    readonly engine = { withheld: () => false }
+    constructor(options: { sources: SyncSource[] }) {
+      sources = options.sources
+    }
+    start(): void {}
+    refresh(): void {}
+    requestScan(): void {}
+    status(): { member: boolean } {
+      return household
+    }
+    async stop(): Promise<void> {}
+  }
+}))
+vi.mock('@main/xtream/index', async (original) => ({
+  ...(await original<typeof import('@main/xtream/index')>()),
+  getXtreamClient: (sourceId: string) => {
+    const host = connections.getXtreamCredentialsFor(sourceId)!.baseUrl
+    const answer = async <T>(what: string, rows: T[]): Promise<T[]> => {
+      asked.push(`${host} ${what}`)
+      during(`${host} ${what}`)
+      if (refuses === host) throw new XtreamError('NETWORK_ERROR', 'no answer')
+      return rows
+    }
+    return {
+      getVodCategories: async () => [],
+      getSeriesCategories: async () => [],
+      getLiveCategories: async () => [],
+      getVodStreams: () => answer('films', [film]),
+      getSeries: () => answer('series', [show]),
+      getLiveStreams: () => answer('channels', [channel]),
+      buildXmltvUrl: () => {
+        throw new Error('no guide')
+      },
+      close: async () => undefined
+    }
+  }
+}))
+
+const film: VodStream = {
+  streamId: 7,
+  name: 'Le Film',
+  streamIcon: null,
+  rating: null,
+  containerExtension: 'mkv',
+  categoryId: '1',
+  year: null,
+  addedAt: null
+}
+const show: SeriesStream = {
+  seriesId: 7,
+  name: 'La Série',
+  cover: null,
+  rating: null,
+  categoryId: '1',
+  year: null,
+  lastModified: null,
+  plot: null,
+  genre: null
+}
+const channel: LiveStream = {
+  streamId: 7,
+  name: 'La Chaîne',
+  icon: null,
+  number: null,
+  epgChannelId: null,
+  categoryId: '1',
+  hasArchive: false
+}
+
+const connections = await import('@main/secrets/connectionsStore')
+const { connectionLockPool } = await import('@main/lock/ConnectionLock')
+const { initDatabase, closeDatabase } = await import('@main/store/db')
+const { catalogRepo, liveRepo, seriesRepo } = await import('@main/store')
+const { clearAllCatalogCaches } = await import('@main/m3u/m3uService')
+const { startHousehold, stopHousehold, firstCatalogueState } =
+  await import('@main/household/service')
+
+const ONE = { name: 'Un', baseUrl: 'http://one.example', username: 'u', password: 'p' }
+const TWO = { name: 'Deux', baseUrl: 'http://two.example', username: 'u', password: 'p' }
+const id = (a: typeof ONE): string => identityOf(a.baseUrl, a.username)!
+const connection = (a: typeof ONE): string =>
+  connections.householdIdentities().find(([, i]) => i === id(a))![0]
+const rows = (c: string): number[] => [
+  catalogRepo.catalogCounts([c]).streams,
+  seriesRepo.seriesCounts([c]).series,
+  liveRepo.liveCounts([c]).channels
+]
+const receive = (a: typeof ONE): unknown => sources[0]!.apply(id(a), encodeAccount(a))
+const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(10_000)
+const all = (a: typeof ONE): string[] =>
+  ['films', 'series', 'channels'].map((w) => `${a.baseUrl} ${w}`)
+let emitted: string[] = []
+const start = (): void => {
+  emitted = []
+  startHousehold((c) => void emitted.push(c))
+}
+
+beforeAll(() => void initDatabase())
+beforeEach(() => {
+  vi.useFakeTimers()
+  rmSync(join(dir, 'connections.json'), { force: true })
+  clearAllCatalogCaches()
+  household.member = true
+  asked.length = 0
+  refuses = null
+  during = () => undefined
+})
+afterEach(() => {
+  stopHousehold()
+  vi.useRealTimers()
+})
+afterAll(() => {
+  connectionLockPool.resetAll()
+  closeDatabase()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('the first catalogue, as the app wires it', () => {
+  it('fetches two providers received together, and has the screens read them', async () => {
+    start()
+    await settle() // the app has been running for a while
+    receive(ONE)
+    receive(TWO)
+    await settle()
+    expect(asked).toEqual([...all(ONE), ...all(TWO)])
+    expect(rows(connection(ONE))).toEqual([1, 1, 1])
+    expect(rows(connection(TWO))).toEqual([1, 1, 1])
+    expect(emitted.filter((c) => c === EventChannels.REMOTE_WEB_CATALOG_REFRESHED)).toHaveLength(2)
+    // Nothing is fetched again at the next start.
+    stopHousehold()
+    start()
+    await settle()
+    expect(asked).toHaveLength(6)
+  })
+
+  it('catches up a PC linked by an earlier version, whose two catalogues are empty', async () => {
+    for (const a of [ONE, TWO]) {
+      connections.catalogueFetched(connections.saveHouseholdAccount(id(a), a)!.id)
+    }
+    start()
+    await settle()
+    expect(asked).toEqual([...all(ONE), ...all(TWO)])
+    expect(rows(connection(TWO))).toEqual([1, 1, 1])
+  })
+
+  it('asks nothing by itself out of a household', async () => {
+    connections.saveHouseholdAccount(id(ONE), ONE)
+    household.member = false
+    start()
+    await settle()
+    expect(asked).toEqual([])
+  })
+
+  it('waits for the end of a playback, saying so', async () => {
+    const token = await connectionLockPool.forSource('elsewhere').acquire('playback')
+    start()
+    receive(ONE)
+    await settle()
+    expect(asked).toEqual([])
+    expect(firstCatalogueState(connection(ONE))).toEqual({ state: 'waiting' })
+    connectionLockPool.forSource('elsewhere').release(token)
+    await settle()
+    expect(asked).toEqual(all(ONE))
+    expect(firstCatalogueState(connection(ONE))).toBeUndefined()
+  })
+
+  it('says a provider that does not answer, and tries it again at the next start', async () => {
+    refuses = ONE.baseUrl
+    start()
+    receive(ONE)
+    receive(TWO)
+    await settle()
+    expect(firstCatalogueState(connection(ONE))).toEqual({
+      state: 'failed',
+      error: { code: 'NETWORK_ERROR', message: 'no answer' }
+    })
+    expect(emitted).toContain(EventChannels.CONNECTIONS_CHANGED)
+    expect(rows(connection(TWO))).toEqual([1, 1, 1])
+    refuses = null
+    stopHousehold()
+    start()
+    await settle()
+    expect(rows(connection(ONE))).toEqual([1, 1, 1])
+    expect(firstCatalogueState(connection(ONE))).toBeUndefined()
+  })
+
+  it('leaves no title of a provider the household removes during its import', async () => {
+    start()
+    receive(ONE)
+    receive(TWO)
+    const second = connection(TWO)
+    during = (what) => {
+      if (what === `${TWO.baseUrl} films`) sources[0]!.apply(id(TWO), null)
+    }
+    await settle()
+    expect(asked).toEqual([...all(ONE), `${TWO.baseUrl} films`])
+    expect(rows(second)).toEqual([0, 0, 0])
+    expect(rows(connection(ONE))).toEqual([1, 1, 1])
+  })
+})

@@ -1,0 +1,235 @@
+/**
+ * « Appareils de la maison » — the first catalogue of a provider received from another
+ * device: fetched without being asked for, as the Android app does. Without it the provider
+ * is there and every list is empty.
+ *
+ * One provider after the other and one request at a time: films, then series, then
+ * channels. Each part waits while something plays or records, or while the provider has no
+ * connection free. Which connections are owed a catalogue is written down with them
+ * (`connectionsStore.connectionsOwedCatalogue`): the app closed in the middle goes on at
+ * its next start, with the parts still missing.
+ *
+ * A part that fails is said, and tried again at the next start, when the account is
+ * received again, or by « Actualiser ». Not in a loop: a provider refusing this PC must not
+ * be asked again and again.
+ */
+
+import type { CatalogueLoad } from '@shared/index'
+import type { ConnectionLockPool } from '../lock/ConnectionLock'
+
+export type CataloguePart = 'films' | 'series' | 'live'
+
+/** An account waiting for its first catalogue. */
+export interface OwedCatalogue {
+  /** The connection on this PC. */
+  id: string
+  identity: string
+}
+
+export interface FirstCatalogueHost {
+  /** The connections owed a catalogue, main provider first. May throw (file unreadable). */
+  owed(): OwedCatalogue[]
+  /** Nothing is owed to this connection any more. */
+  loaded(id: string): void
+  /** The parts this connection has nothing of. */
+  missing(id: string): CataloguePart[]
+  load(part: CataloguePart, id: string): Promise<unknown>
+  /** What the screens show of an error. */
+  problem(e: unknown): { code: string; message: string }
+  /** That connection still holds that account. */
+  holds(owed: OwedCatalogue): boolean
+  /** Removes what was fetched for an account that left meanwhile. */
+  clear(id: string): void
+  /** Resolves once a request disturbs nothing; `waiting` is called if that is not now. */
+  free(id: string, waiting: () => void, signal: AbortSignal): Promise<void>
+  /** New titles are there: the lists are read again. */
+  refreshed(): void
+  /** [FirstCatalogues.state] changed for a connection. */
+  changed(): void
+}
+
+/** How long after the last provider received: the rest of the exchange goes first. */
+const SETTLE_MS = 2_000
+
+export class FirstCatalogues {
+  private readonly states = new Map<string, CatalogueLoad>()
+  /** What could not be fetched, of the connections that failed. */
+  private readonly lacking = new Map<string, CataloguePart[]>()
+  /** Tried since the app started or the account was last received. */
+  private readonly tried = new Set<string>()
+  private readonly stop = new AbortController()
+  private timer: NodeJS.Timeout | null = null
+  private running = false
+  private again = false
+
+  constructor(
+    private readonly host: FirstCatalogueHost,
+    private readonly settleMs = SETTLE_MS
+  ) {}
+
+  /** The account of this connection was just received (or received again, corrected). */
+  received(id: string): void {
+    this.tried.delete(id)
+    this.look()
+  }
+
+  /** Looks shortly for what is owed (also once at the start of the app). */
+  look(): void {
+    if (this.stop.signal.aborted) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      this.timer = null
+      void this.run()
+    }, this.settleMs)
+    this.timer.unref?.()
+  }
+
+  /** What to show of this connection's first catalogue; undefined: nothing to say. */
+  state(id: string): CatalogueLoad | undefined {
+    const s = this.states.get(id)
+    if (s?.state !== 'failed') return s
+    // Fetched since by the person. A part the provider has nothing of is not lacking.
+    const missing = this.host.missing(id)
+    if (this.lacking.get(id)?.some((part) => missing.includes(part))) return s
+    this.states.delete(id)
+    this.lacking.delete(id)
+    return undefined
+  }
+
+  close(): void {
+    this.stop.abort()
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) {
+      this.again = true
+      return
+    }
+    this.running = true
+    try {
+      do {
+        this.again = false
+        let owed: OwedCatalogue[]
+        try {
+          owed = this.host.owed()
+        } catch {
+          // The connections can't be read now: looked at again at the next start.
+          return
+        }
+        for (const o of owed) {
+          if (this.stop.signal.aborted) return
+          if (this.tried.has(o.id)) continue
+          this.tried.add(o.id)
+          try {
+            await this.fetch(o)
+          } catch (e) {
+            // This one can't go on; the next ones still get theirs.
+            if (!this.stop.signal.aborted) this.failed(o.id, e, this.host.missing(o.id))
+          }
+        }
+      } while (this.again && !this.stop.signal.aborted)
+    } finally {
+      this.running = false
+    }
+  }
+
+  private async fetch(o: OwedCatalogue): Promise<void> {
+    const signal = this.stop.signal
+    let some = false
+    let failure: { e: unknown } | null = null
+    const parts = this.host.missing(o.id)
+    const lacking: CataloguePart[] = []
+    for (const part of parts) {
+      this.show(o.id, { state: 'loading' })
+      await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
+      if (signal.aborted) return
+      // Removed, or replaced by another account, during the wait: nothing is asked for it.
+      if (!this.host.holds(o)) return this.gone(o)
+      // Fetched by the person meanwhile.
+      if (!this.host.missing(o.id).includes(part)) continue
+      this.show(o.id, { state: 'loading' })
+      try {
+        await this.host.load(part, o.id)
+        some = true
+      } catch (e) {
+        failure ??= { e }
+        lacking.push(part)
+      }
+      if (signal.aborted) return
+      if (!this.host.holds(o)) {
+        // Its titles came after it was removed, and its catalogue cleared with it.
+        this.host.clear(o.id)
+        return this.gone(o)
+      }
+      // The same account refused three times in a row can get it blocked.
+      if (failure && this.host.problem(failure.e).code === 'AUTH_FAILED') {
+        lacking.push(...parts.slice(parts.indexOf(part) + 1))
+        break
+      }
+    }
+    if (some) this.host.refreshed()
+    if (failure) return this.failed(o.id, failure.e, lacking)
+    this.host.loaded(o.id)
+    this.show(o.id, null)
+  }
+
+  private gone(o: OwedCatalogue): void {
+    this.show(o.id, null)
+    // The connection may have been given another account since: that one is owed its own.
+    this.tried.delete(o.id)
+    this.again = true
+  }
+
+  private failed(id: string, e: unknown, lacking: CataloguePart[]): void {
+    this.lacking.set(id, lacking)
+    this.show(id, { state: 'failed', error: this.host.problem(e) })
+  }
+
+  private show(id: string, next: CatalogueLoad | null): void {
+    const was = this.states.get(id)
+    if (was?.state === next?.state && next?.state !== 'failed') return
+    if (next) this.states.set(id, next)
+    else this.states.delete(id)
+    this.host.changed()
+  }
+}
+
+/** How long nothing must have played: changing channel is a stop, then a start. */
+const QUIET_MS = 5_000
+
+/**
+ * Resolves once nothing plays or records on any connection, and connection `id` has a slot
+ * free (a download may hold them all). Another connection's playback counts: writing a
+ * large catalogue takes the app a moment, and what a phone or a TV watches goes through it.
+ */
+export async function whenNothingPlays(
+  pool: ConnectionLockPool,
+  id: string,
+  waiting: () => void,
+  signal: AbortSignal,
+  quietMs = QUIET_MS
+): Promise<void> {
+  const busy = (): boolean =>
+    pool.aggregateState().reason === 'playback' || pool.forSource(id).isBusy()
+  if (!busy()) return
+  waiting()
+  await new Promise<void>((resolve) => {
+    let quiet: NodeJS.Timeout | null = null
+    const end = (): void => {
+      if (quiet) clearTimeout(quiet)
+      off()
+      signal.removeEventListener('abort', end)
+      resolve()
+    }
+    const look = (): void => {
+      if (quiet) clearTimeout(quiet)
+      quiet = busy() ? null : setTimeout(end, quietMs)
+    }
+    const off = pool.onBusyChange(look)
+    signal.addEventListener('abort', end)
+    if (signal.aborted) end()
+    else look()
+  })
+}

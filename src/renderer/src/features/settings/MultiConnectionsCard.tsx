@@ -6,6 +6,7 @@ import type {
   SourceType
 } from '@shared/index'
 import { api, describeError, unwrap } from '../../lib/ipc'
+import { catalogueLine } from '../../lib/catalogueLoad'
 import { useConnections } from '../../lib/connections'
 import { REMOVED_EVERYWHERE, mustConfirmRemoval, useInHousehold } from '../../lib/household'
 import {
@@ -419,6 +420,16 @@ export function MultiConnectionsCard({
                         : 'Aucun identifiant Xtream enregistré'
                       : c.m3u.displayLocation ?? 'Aucune playlist M3U enregistrée'}
                   </p>
+                  {c.catalogueLoad && (
+                    <p
+                      className={
+                        'mt-1 text-xs ' +
+                        (c.catalogueLoad.state === 'failed' ? 'text-amber-300' : 'text-gray-400')
+                      }
+                    >
+                      {catalogueLine(c.catalogueLoad)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">

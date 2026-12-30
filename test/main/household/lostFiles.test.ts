@@ -141,6 +141,7 @@ function wired(): Omit<Home, 'second'> {
     [
       ...sharedSources({
         changed: () => undefined,
+        received: () => undefined,
         clearCatalogue: (id) => void catalogues.push(id),
         withheld
       }),
