@@ -126,7 +126,15 @@ export class SyncEngine {
     return this.locked(async () => {
       let changed = false
       for (const s of this.sources) {
-        const local = await s.snapshot()
+        let local: Map<string, LocalValue>
+        try {
+          local = await s.snapshot()
+        } catch {
+          // Not readable now (a file, the keychain, the database): nothing is concluded
+          // about this kind, least of all that things were removed. The others are still
+          // looked at; this one is taken at a later scan.
+          continue
+        }
         // An unreadable row counts as not held: the local value is recorded again, sealed anew.
         const held = new Map<
           string,

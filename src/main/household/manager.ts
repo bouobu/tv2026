@@ -68,6 +68,17 @@ export interface ManagerOptions {
   port?: number
   /** How long a device showing a code is waited for when joining (tests). */
   searchMs?: number
+  /**
+   * The providers set up here that can't be sent to the household, by name (shown to the
+   * person): `local` never were, `blocked` are held by the household and keep this PC from
+   * sending anything about the providers until corrected.
+   */
+  unshared?: () => { local: string[]; blocked: string[]; damaged?: boolean }
+  /**
+   * The household's records were just cleared here (on leaving, or before entering one):
+   * the next household is told this PC's state from scratch, and a first meeting only adds.
+   */
+  cleared?: () => void
   /** The home-range networks this computer is on now (tests; default: read from the OS). */
   networks?: () => LocalNetwork[]
 }
@@ -197,11 +208,15 @@ export class HouseholdManager {
   }
 
   status(): HouseholdStatus {
+    const unshared = this.unshared()
     return {
       available: this.state.available(),
       discovery: this.discovery.available !== false,
       member: this.state.household() !== null,
       away: this.away,
+      unshared: unshared.local,
+      blocked: unshared.blocked,
+      providersDamaged: unshared.damaged === true,
       deviceName: this.state.device.name,
       peers: this.state
         .peers()
@@ -230,6 +245,16 @@ export class HouseholdManager {
     // Also a new epoch and no cursors: the order of arrival starts again.
     this.state.leave()
     this.records.clear()
+    this.cleared()
+  }
+
+  /** The records are gone: what stood in the way of sending this PC's own state can go too. */
+  private cleared(): void {
+    try {
+      this.options.cleared?.()
+    } catch {
+      // It stays in the way: nothing is sent that might be wrong.
+    }
   }
 
   private enter(): void {
@@ -238,6 +263,21 @@ export class HouseholdManager {
     } catch {
       throw new SyncError('Impossible de préparer la synchronisation sur cet ordinateur.')
     }
+  }
+
+  private unshared(): { local: string[]; blocked: string[]; damaged?: boolean } {
+    const none = { local: [], blocked: [] }
+    if (!this.state.household()) return none
+    try {
+      return this.options.unshared?.() ?? none
+    } catch {
+      return none
+    }
+  }
+
+  /** Something the screen shows changed outside the manager (a provider edited here). */
+  refresh(): void {
+    this.notify()
   }
 
   private notify(): void {
@@ -525,6 +565,7 @@ export class HouseholdManager {
       }
       try {
         this.records.clear()
+        this.cleared()
       } catch {
         // Cleared again before any household is entered (see `fresh`).
       }

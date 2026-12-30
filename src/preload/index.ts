@@ -102,6 +102,7 @@ const api: RendererApi = {
       invoke(InvokeChannels.CONNECTIONS_SET_MASTER, { id }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CONNECTIONS_SET_MASTER>>
       >,
+    onChanged: (cb) => subscribe(EventChannels.CONNECTIONS_CHANGED, () => cb()),
     testById: (id) =>
       invoke(InvokeChannels.CONNECTIONS_TEST, { id }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CONNECTIONS_TEST>>

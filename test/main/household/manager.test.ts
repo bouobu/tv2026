@@ -346,6 +346,9 @@ describe('household manager', () => {
       discovery: true,
       member: false,
       away: false,
+      unshared: [],
+      blocked: [],
+      providersDamaged: false,
       deviceName: 'Bureau',
       peers: [],
       pairing: null,
@@ -1147,6 +1150,50 @@ describe('household manager', () => {
     await until(() => a.discovery.ad === null, 'no longer announced')
     expect(a.discovery.searching).toBe(false)
     expect(await refusedAt(port)).toBe(true)
+  })
+
+  it('tells the screen which providers of this PC are not shared, in a household only', async () => {
+    const net = new Network()
+    let names = { local: ['Bizarre'], blocked: ['Salon'] }
+    const alone = pc(net, 'Bureau', true, { unshared: () => names })
+    expect(alone.manager.status().unshared, 'no household: nothing is shared anyway').toEqual([])
+    expect(alone.manager.status().blocked).toEqual([])
+
+    const a = memberPc(net, 'Portable', { unshared: () => names })
+    expect(a.manager.status()).toMatchObject({ unshared: ['Bizarre'], blocked: ['Salon'] })
+    names = { local: [], blocked: [] }
+    a.manager.refresh()
+    expect(a.statuses.at(-1), 'corrected here').toMatchObject({ unshared: [], blocked: [] })
+
+    const broken = memberPc(net, 'Salon', {
+      unshared: () => {
+        throw new Error('unreadable')
+      }
+    })
+    expect(broken.manager.status()).toMatchObject({ unshared: [], blocked: [] })
+  })
+
+  it('says when this PC’s connections file was found damaged, and lets go of it once the records are cleared', async () => {
+    const net = new Network()
+    let cleared = 0
+    const a = memberPc(net, 'Portable', {
+      unshared: () => ({ local: [], blocked: [], damaged: true }),
+      cleared: () => void cleared++
+    })
+    expect(a.manager.status().providersDamaged).toBe(true)
+    expect(cleared, 'not while the household’s records are held').toBe(0)
+    await a.manager.leave()
+    expect(cleared).toBe(1)
+    expect(a.manager.status().providersDamaged, 'out of a household: nothing to say').toBe(false)
+
+    // Records that could not be cleared stay in the way, and so does the damaged file.
+    let kept = 0
+    const b = memberPc(net, 'Salon', { cleared: () => void kept++ })
+    b.records.clear = () => {
+      throw new Error('disk')
+    }
+    await b.manager.leave()
+    expect(kept).toBe(0)
   })
 
   it('sees at its five-minute check that it is home or away, and announces again only what changed', async () => {

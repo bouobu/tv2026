@@ -200,7 +200,9 @@ export const EventChannels = {
   /** « Appareils de la maison » : the household, its devices or the code shown changed. */
   HOUSEHOLD_STATUS: 'event:household:status',
   /** « Appareils de la maison » : a short message to show (device added, too many tries). */
-  HOUSEHOLD_NOTICE: 'event:household:notice'
+  HOUSEHOLD_NOTICE: 'event:household:notice',
+  /** The connections or the TMDB key were changed by another device of the household. */
+  CONNECTIONS_CHANGED: 'event:connections:changed'
 } as const
 
 export type InvokeChannel = (typeof InvokeChannels)[keyof typeof InvokeChannels]

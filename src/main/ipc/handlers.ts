@@ -32,7 +32,7 @@ import {
   REMOTE_SERVER_MIN_PORT
 } from '@shared/index'
 import { remoteServer } from '../remoteServer/RemoteServer'
-import { household } from '../household/service'
+import { household, householdChanged } from '../household/service'
 import { SyncError } from '../household/wire'
 import type {
   AppSettings,
@@ -358,6 +358,7 @@ export const handlers: IpcHandlers = {
     if (saved.isMaster && saved.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: saved.sourceType })
     }
+    householdChanged()
     return ok(saved)
   },
 
@@ -370,6 +371,7 @@ export const handlers: IpcHandlers = {
     if (master && master.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: master.sourceType })
     }
+    householdChanged()
     return ok(profiles)
   },
 
@@ -381,6 +383,7 @@ export const handlers: IpcHandlers = {
     if (master && master.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: master.sourceType })
     }
+    householdChanged()
     return ok(updated)
   },
 
@@ -410,11 +413,13 @@ export const handlers: IpcHandlers = {
       )
     }
     credentials.setCredentials(creds)
+    householdChanged()
     return ok(credentials.getCredentialsStatus())
   },
 
   [InvokeChannels.CREDENTIALS_CLEAR]: () => {
     credentials.clearCredentials()
+    householdChanged()
     return ok(credentials.getCredentialsStatus())
   },
 
@@ -710,11 +715,13 @@ export const handlers: IpcHandlers = {
       )
     }
     tmdbKey.setTmdbKey(key)
+    householdChanged()
     return ok(tmdbKey.getTmdbKeyStatus())
   },
 
   [InvokeChannels.TMDB_CLEAR_KEY]: () => {
     tmdbKey.clearTmdbKey()
+    householdChanged()
     return ok(tmdbKey.getTmdbKeyStatus())
   },
 

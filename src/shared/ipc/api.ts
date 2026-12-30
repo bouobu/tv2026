@@ -128,6 +128,8 @@ export interface ConnectionApi {
   save(input: SaveConnectionInput): Promise<Result<IptvConnectionProfile>>
   remove(id: string): Promise<Result<IptvConnectionProfile[]>>
   setMaster(id: string): Promise<Result<IptvConnectionProfile[]>>
+  /** Another device of the household changed the connections or the TMDB key. */
+  onChanged(cb: () => void): Unsubscribe
   testById(id: string): Promise<Result<ConnectionTestResult>>
   /** Stored-credentials / source status (never exposes passwords or raw M3U URLs). */
   getCredentialsStatus(): Promise<Result<CredentialsStatus>>

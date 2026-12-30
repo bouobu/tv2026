@@ -113,6 +113,31 @@ export function HouseholdCard(): ReactElement | null {
           sur « Synchroniser maintenant ».
         </div>
       )}
+      {status.providersDamaged && (
+        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+          Le fichier des connexions de cet ordinateur a été trouvé abîmé. Pour ne rien supprimer par
+          erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de
+          fournisseur. Vérifiez vos connexions, puis quittez la maison et associez de nouveau cet
+          ordinateur : il retrouvera les fournisseurs des autres appareils.
+        </div>
+      )}
+      {status.blocked.length > 0 && (
+        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+          L’adresse de {status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme
+          que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur).
+          Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun
+          changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils.
+        </div>
+      )}
+      {status.unshared.length > 0 && (
+        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          {status.unshared.length === 1
+            ? 'Ce fournisseur reste sur cet ordinateur seulement : '
+            : 'Ces fournisseurs restent sur cet ordinateur seulement : '}
+          {status.unshared.join(', ')}. Vos autres appareils ne savent pas lire une adresse écrite
+          ainsi ; ajoutez-le-leur à la main si besoin.
+        </div>
+      )}
 
       {status.member && (
         <div className="mt-4">

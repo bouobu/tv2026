@@ -69,6 +69,19 @@ export function getTmdbKey(): string | null {
   }
 }
 
+/**
+ * The key as the household is told it (« Appareils de la maison »), MAIN-PROCESS only:
+ * null only when none is stored. Throws when the file is there and can't be read or
+ * opened: "no key" would be told to every device as the key removed by the person.
+ */
+export function getTmdbKeyForHousehold(): string | null {
+  const p = keyPath()
+  if (!existsSync(p)) return null
+  const file = JSON.parse(readFileSync(p, 'utf-8')) as Partial<StoredTmdbFile> | null
+  if (typeof file?.keyEnc !== 'string') throw new Error('The TMDB key file cannot be read')
+  return safeStorage.decryptString(Buffer.from(file.keyEnc, 'base64')).trim() || null
+}
+
 /** Remove the stored TMDB key. */
 export function clearTmdbKey(): void {
   const p = keyPath()

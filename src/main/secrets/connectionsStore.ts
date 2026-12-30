@@ -12,7 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import type {
@@ -26,6 +26,7 @@ import type {
   XtreamCredentials
 } from '@shared/index'
 import { DEFAULT_SOURCE_ID } from '@shared/index'
+import { identityOf, sendable, type Account, type LocalAccount } from '../household/accounts'
 import { connectionLockPool } from '../lock/ConnectionLock'
 import { maskUrlForDisplay } from '../m3u/maskUrl'
 import { settingsRepo } from '../store'
@@ -60,6 +61,14 @@ interface StoredConnection {
   maxConnectionsOverride: number | null
   /** Whether this Child participates in Mix mode (Master is always included). */
   includeInMix: boolean
+  /**
+   * « Appareils de la maison »: what the household knows this Xtream account by. Set the
+   * first time it is listed for sync (or received), then kept when the account is edited,
+   * so a provider that moves to another address stays the same provider on every device.
+   */
+  identity?: string
+  /** On the Master: the person chose it (a first or inherited Master isn't a choice). */
+  mainChosen?: boolean
 }
 
 interface StoredConnectionsFile {
@@ -95,8 +104,12 @@ function legacyM3uPath(): string {
   return join(app.getPath('userData'), 'm3u.json')
 }
 
+/** Trimmed, no slash at the end, the scheme in lower case (as the Android app stores it). */
 function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '')
+  return url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase())
 }
 
 function clampConnections(n: number | null | undefined): number {
@@ -115,8 +128,61 @@ function safeReadJson<T>(filePath: string): T | null {
 
 function writeConnectionsFile(connections: StoredConnection[]): void {
   const payload: StoredConnectionsFile = { version: 1, connections }
-  writeFileSync(connectionsPath(), JSON.stringify(payload), { encoding: 'utf-8', mode: 0o600 })
+  // Written beside, then moved: a stop in the middle leaves the old file whole. A file cut
+  // short would read as "no connection", and the household would be told they were removed.
+  const path = connectionsPath()
+  // A file that is there and can't be read is never written over: it is kept aside, and
+  // as long as it is there nothing is told to the household about the providers (see
+  // `loadConnectionsForHousehold`). What is written now may hold fewer accounts than the
+  // household knows of this PC, and the missing ones would be taken for removed.
+  if (unreadableFile(path)) renameSync(path, damagedPath())
+  const beside = `${path}.tmp`
+  writeFileSync(beside, JSON.stringify(payload), { encoding: 'utf-8', mode: 0o600 })
+  renameSync(beside, path)
   syncAllLockCapacities(connections)
+}
+
+function damagedPath(): string {
+  return join(app.getPath('userData'), 'connections.damaged.json')
+}
+
+/** True when the file is there and doesn't hold a list of connections. */
+function unreadableFile(path: string): boolean {
+  if (!existsSync(path)) return false
+  const file = safeReadJson<StoredConnectionsFile>(path)
+  return !file || !Array.isArray(file.connections) || file.connections.length === 0
+}
+
+/**
+ * True when the connections file was found damaged, now or earlier: this PC then says
+ * nothing of its providers to the household, until it leaves it (`forgetDamagedConnections`).
+ */
+export function connectionsDamaged(): boolean {
+  try {
+    return existsSync(damagedPath()) || unreadableFile(connectionsPath())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * On leaving the household: what the next one is told starts from what is set up here
+ * now, and a first meeting only adds. The damaged file kept aside has done its work.
+ */
+export function forgetDamagedConnections(): void {
+  rmSync(damagedPath(), { force: true })
+}
+
+/**
+ * The connections, for what is told to the household: throws when the file is there and
+ * can't be read. `loadConnections` starts afresh from such a file, which is right for the
+ * screens and would here be read as every provider removed by the person.
+ */
+function loadConnectionsForHousehold(): StoredConnection[] {
+  if (unreadableFile(connectionsPath())) throw new Error('The connections file cannot be read')
+  // Found damaged earlier and written anew since, perhaps with fewer accounts.
+  if (existsSync(damagedPath())) throw new Error('The connections file was damaged')
+  return loadConnections()
 }
 
 function effectiveMax(c: StoredConnection): number {
@@ -302,7 +368,10 @@ function decryptM3u(m: StoredM3u | null): M3uConfig | null {
   }
 }
 
-function findConnection(connections: StoredConnection[], sourceId?: string | null): StoredConnection {
+function findConnection(
+  connections: StoredConnection[],
+  sourceId?: string | null
+): StoredConnection {
   if (sourceId && sourceId.trim()) {
     const hit = connections.find((c) => c.id === sourceId.trim())
     if (hit) return hit
@@ -401,7 +470,9 @@ export function saveConnectionProfile(input: SaveConnectionInput): IptvConnectio
     }
     if (input.maxConnectionsOverride !== undefined) {
       target.maxConnectionsOverride =
-        input.maxConnectionsOverride === null ? null : clampConnections(input.maxConnectionsOverride)
+        input.maxConnectionsOverride === null
+          ? null
+          : clampConnections(input.maxConnectionsOverride)
     }
   } else {
     const id = `conn-${randomBytes(4).toString('hex')}`
@@ -414,7 +485,9 @@ export function saveConnectionProfile(input: SaveConnectionInput): IptvConnectio
       m3u: null,
       maxConnections: 1,
       maxConnectionsOverride:
-        input.maxConnectionsOverride != null ? clampConnections(input.maxConnectionsOverride) : null,
+        input.maxConnectionsOverride != null
+          ? clampConnections(input.maxConnectionsOverride)
+          : null,
       includeInMix: input.includeInMix ?? true
     }
   }
@@ -457,10 +530,7 @@ export function setMasterConnection(id: string): IptvConnectionProfile[] {
   const list = loadConnections()
   const hit = list.find((c) => c.id === id)
   if (!hit) throw new Error('Connexion introuvable.')
-  for (const c of list) {
-    c.isMaster = c.id === id
-    if (c.isMaster) c.includeInMix = true
-  }
+  makeMaster(list, hit)
   writeConnectionsFile(list)
   try {
     settingsRepo.setSettings({ sourceType: hit.sourceType })
@@ -468,6 +538,19 @@ export function setMasterConnection(id: string): IptvConnectionProfile[] {
     // ignore if settings DB not initialized
   }
   return listConnectionProfiles()
+}
+
+/** `hit` becomes the Master, as the person's (or the household's) choice. */
+function makeMaster(list: StoredConnection[], hit: StoredConnection): void {
+  for (const c of list) {
+    c.isMaster = c === hit
+    if (c.isMaster) {
+      c.includeInMix = true
+      c.mainChosen = true
+    } else {
+      delete c.mainChosen
+    }
+  }
 }
 
 /** Delete a connection profile (refuses deleting the last remaining connection). */
@@ -514,6 +597,8 @@ export function syncMasterXtreamFromLegacy(creds: XtreamCredentials | null): voi
   const master = findConnection(list, null)
   if (!creds) {
     master.xtream = null
+    // The next account typed here is another provider, not this one edited.
+    delete master.identity
   } else {
     if (!safeStorage.isEncryptionAvailable()) {
       throw new Error('OS encryption (safeStorage) is not available on this system.')
@@ -567,4 +652,215 @@ export function getAllForbiddenTokens(): string[] {
     }
   }
   return tokens
+}
+
+// ------------------------------------------------------------------------------------------
+// « Appareils de la maison »: the Xtream accounts as the household's providers. Main process
+// only, like the getters above: these carry passwords and never cross IPC.
+
+/** An Xtream account set up here, with the identity the household knows it by. */
+export interface HouseholdAccount extends LocalAccount {
+  /** The connection id on this PC. */
+  id: string
+}
+
+function identityFor(c: StoredConnection): string | null {
+  if (c.identity) return c.identity
+  return c.xtream ? identityOf(c.xtream.baseUrl, c.xtream.username) : null
+}
+
+function byIdentity(list: StoredConnection[], identity: string): StoredConnection | undefined {
+  return list.find((c) => c.xtream !== null && identityFor(c) === identity)
+}
+
+/**
+ * The stored Xtream accounts (never the `.env` development ones, never M3U sources), each
+ * with its identity. The identity is written down the first time the account is found fit
+ * to send, and kept from then on (`held`). Throws when the file or a password can't be
+ * read: a provider left out of this list is read by the sync as one the person removed.
+ */
+export function listHouseholdAccounts(): HouseholdAccount[] {
+  const list = loadConnectionsForHousehold()
+  const out: HouseholdAccount[] = []
+  let named = false
+  for (const c of list) {
+    if (!c.xtream) continue
+    const identity = identityFor(c)
+    if (!identity) continue
+    let password: string
+    try {
+      password = safeStorage.decryptString(Buffer.from(c.xtream.passwordEnc, 'base64'))
+    } catch {
+      throw new Error('A provider password cannot be read')
+    }
+    const account: HouseholdAccount = {
+      id: c.id,
+      identity,
+      name: c.name,
+      baseUrl: c.xtream.baseUrl,
+      username: c.xtream.username,
+      password,
+      held: c.identity !== undefined
+    }
+    if (!account.held && sendable(account)) {
+      c.identity = identity
+      named = true
+    }
+    out.push(account)
+  }
+  if (named) writeConnectionsFile(list)
+  return out
+}
+
+/**
+ * Saves a provider received from the household: over the account that has this identity,
+ * else in a connection that is still empty, else as a new Child. null when it can't be kept
+ * (no OS encryption).
+ */
+export function saveHouseholdAccount(
+  identity: string,
+  account: Account
+): { id: string; created: boolean } | null {
+  if (!safeStorage.isEncryptionAvailable()) return null
+  const list = loadConnectionsForHousehold()
+  const xtream: StoredXtream = {
+    baseUrl: normalizeBaseUrl(account.baseUrl),
+    username: account.username.trim(),
+    passwordEnc: safeStorage.encryptString(account.password).toString('base64')
+  }
+  // The name as the household has it, whole: a shortened one would be sent back as a change.
+  const name = account.name.trim() || 'Connexion'
+  const known = byIdentity(list, identity)
+  let target = known ?? list.find((c) => c.xtream === null && c.m3u === null)
+  if (target) {
+    target.name = name
+    target.xtream = xtream
+    target.identity = identity
+    if (!known) target.sourceType = 'xtream'
+  } else {
+    target = {
+      id: `conn-${randomBytes(4).toString('hex')}`,
+      name,
+      isMaster: false,
+      sourceType: 'xtream',
+      xtream,
+      m3u: null,
+      maxConnections: 1,
+      maxConnectionsOverride: null,
+      includeInMix: true,
+      identity
+    }
+    list.push(target)
+  }
+  writeConnectionsFile(list)
+  if (!known && target.isMaster) {
+    try {
+      settingsRepo.setSettings({ sourceType: 'xtream' })
+    } catch {
+      // ignore if settings DB not initialized
+    }
+  }
+  return { id: target.id, created: !known }
+}
+
+/**
+ * Removes the provider the household removed. Its connection goes, unless it is the last
+ * one or also holds an M3U source: then only the Xtream account is taken out of it.
+ * Returns the connection ids (their catalogue is the caller's to clear); none: not set up here.
+ */
+export function removeHouseholdAccount(identity: string): string[] {
+  const list = loadConnectionsForHousehold()
+  const removed: string[] = []
+  // The same account set up twice here has one identity: both go, or the one left would be
+  // sent back at the next look as a provider just added, and return on every device.
+  for (let hit = byIdentity(list, identity); hit; hit = byIdentity(list, identity)) {
+    removed.push(hit.id)
+    if (list.length <= 1 || hit.m3u !== null) {
+      hit.xtream = null
+      delete hit.identity
+      if (hit.m3u !== null) hit.sourceType = 'm3u'
+    } else {
+      list.splice(list.indexOf(hit), 1)
+      if (hit.isMaster) {
+        // As when the person deletes the Master: the first one left takes over, unchosen.
+        list[0]!.isMaster = true
+        list[0]!.includeInMix = true
+      }
+    }
+  }
+  if (removed.length > 0) writeConnectionsFile(list)
+  return removed
+}
+
+/** True when this account is one the household is sent (the password plays no part). */
+function shared(c: StoredConnection): boolean {
+  return (
+    c.xtream !== null &&
+    identityFor(c) !== null &&
+    sendable({
+      name: c.name,
+      baseUrl: c.xtream.baseUrl,
+      username: c.xtream.username,
+      // Not opened for this; an empty one can't be stored.
+      password: '-'
+    })
+  )
+}
+
+/**
+ * The names of the Xtream accounts set up here that the household is not sent, because
+ * their address is one the other devices would refuse (see `sendable`). Shown to the
+ * person, so that nothing is left out in silence.
+ *  - `local`: never sent; the account stays on this PC only.
+ *  - `blocked`: the household has it, and it was since changed here into a form that can't
+ *    be sent. Nothing is said about it (a change must never travel as a removal), and
+ *    nothing else about the providers leaves this PC until it is corrected.
+ */
+export function unsharedAccounts(): { local: string[]; blocked: string[] } {
+  const out = { local: [] as string[], blocked: [] as string[] }
+  for (const c of loadConnections()) {
+    if (c.xtream === null || shared(c)) continue
+    ;(c.identity ? out.blocked : out.local).push(c.name)
+  }
+  return out
+}
+
+/**
+ * The identity of the Master when the person chose it and it is an Xtream account the
+ * household is sent: a main provider no other device has would be a choice of nothing.
+ * Throws when the file can't be read, or when that account is one the household has and
+ * can't be sent as it now is: "no choice" would be told to every device.
+ */
+export function chosenMainIdentity(): string | null {
+  const master = loadConnectionsForHousehold().find((c) => c.isMaster)
+  if (!master?.mainChosen || !master.xtream) return null
+  if (shared(master)) return identityFor(master)
+  if (master.identity) throw new Error('The main provider can no longer be sent')
+  return null
+}
+
+/**
+ * The household's main provider becomes the Master here (null: none chosen any more — the
+ * Master stays, as a default). False when that provider isn't set up on this PC.
+ */
+export function setChosenMain(identity: string | null): boolean {
+  const list = loadConnectionsForHousehold()
+  if (identity === null) {
+    if (list.some((c) => c.mainChosen)) {
+      for (const c of list) delete c.mainChosen
+      writeConnectionsFile(list)
+    }
+    return true
+  }
+  const hit = byIdentity(list, identity)
+  if (!hit) return false
+  if (hit.isMaster && hit.mainChosen) return true
+  makeMaster(list, hit)
+  writeConnectionsFile(list)
+  try {
+    settingsRepo.setSettings({ sourceType: hit.sourceType })
+  } catch {
+    // ignore if settings DB not initialized
+  }
+  return true
 }

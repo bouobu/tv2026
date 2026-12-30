@@ -314,6 +314,7 @@ export interface EventContract {
   [EventChannels.REMOTE_WEB_CATALOG_REFRESHED]: Record<string, never>
   [EventChannels.HOUSEHOLD_STATUS]: HouseholdStatus
   [EventChannels.HOUSEHOLD_NOTICE]: HouseholdNotice
+  [EventChannels.CONNECTIONS_CHANGED]: Record<string, never>
 }
 
 /**
