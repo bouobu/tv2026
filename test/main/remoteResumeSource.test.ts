@@ -642,7 +642,8 @@ describe('fichier de la Bibliothèque : la progression suit sa source', () => {
     const play = vi.spyOn(playerController, 'play').mockResolvedValue(IDLE_PLAYER)
     const libraryId = addFile('b.mkv', 901, 'b')
     await handlers[InvokeChannels.PLAYER_PLAY]({ kind: 'local', libraryId })
-    expect(play.mock.calls[0]![0]).toMatchObject({ sourceId: 'b', filePath: join(dir, 'b.mkv') })
+    const filePath = join(dir, 'b.mkv')
+    expect(play.mock.calls[0]![0]).toMatchObject({ sourceId: 'b', filePath, libraryId })
     play.mockRestore()
   })
 

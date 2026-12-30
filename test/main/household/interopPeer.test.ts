@@ -273,6 +273,8 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
       durationSecs: 2400
     })
     seen(8, { watched: true })
+    seen(10, { watched: true })
+    seen(32, { kind: 'series', seriesId: 4, name: 'Série du PC S01E04', watched: true })
     // Started on both sides before they meet: the last one watched stands.
     seen(11, { positionSecs: 3000, updatedAt: minutes(10) })
     seen(12, { positionSecs: 100 })
@@ -321,6 +323,34 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     expect(episode(41)).toMatchObject({ positionSecs: 420, name: 'Série é€ S02E05' })
     expect(episode(42)).toBeNull()
     expect(film(8)).toMatchObject({ watched: true })
+    expect(await watching.scan()).toBe(false)
+    expect(episode(31)!.hhProgress).toContain('"fin":true')
+
+    // A resume point removed here, and one « Vu » started again: still « Vu » for the household.
+    rows.remove('c1', 'movie', 11)
+    rows.put({ ...film(12)!, positionSecs: 2700, updatedAt: minutes(60) })
+    rows.put({ ...episode(31)!, positionSecs: 60, watched: false, updatedAt: minutes(70) })
+    expect(await watching.scan()).toBe(true)
+    say('pc-watching-again.json', {})
+
+    await waitFor('android-watching-again.json')
+    expect(film(8), 'started again on the TV, still « Vu »').toMatchObject({ watched: true })
+    expect(film(8)!.hhProgress).toContain('500000')
+    expect(film(9), 'un-marked on the TV').toBeNull()
+    expect(film(10), 'its resume point removed on the TV, still « Vu »').toMatchObject({
+      watched: true,
+      hhProgress: null
+    })
+    expect(film(10)!.hhWatched).not.toBeNull()
+    expect(episode(43), 'the next episode, offered by the TV').toMatchObject({
+      positionSecs: 0,
+      durationSecs: null,
+      watched: false,
+      name: 'Série é€ S02E07'
+    })
+    expect(film(12)).toMatchObject({ positionSecs: 2700 })
+    expect(film(11)).toBeNull()
+    expect(episode(31)).toMatchObject({ positionSecs: 60, watched: false })
     expect(await watching.scan()).toBe(false)
     fourth.stop()
     say('pc-done.json', { ok: true })
