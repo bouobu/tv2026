@@ -219,9 +219,10 @@ export function noteMissingFavouriteAccounts(lookup: (sourceId: string) => strin
 
 /**
  * A title was watched here: it leaves the favourites, with its other copies on every
- * connection. Two are kept: one starred after `began`, and one starred on an account its
+ * connection. Three are kept: one starred after `began`; one starred on an account its
  * connection no longer has (`lookup`: the account it has now) — the same number is another
- * title there. Returns how many left.
+ * title there; and one of a connection without a known account (an M3U list), which the
+ * household does not share. Returns how many left.
  */
 export function takeWatchedOff(
   kind: MyListKind,
@@ -238,7 +239,8 @@ export function takeWatchedOff(
   return db.transaction(() => {
     let left = 0
     for (const c of copiesOf(db, kind === 'movie' ? 'vod_streams' : 'series', sourceId, itemId)) {
-      left += leave.run(c.sourceId, kind, c.id, began, lookup(c.sourceId)).changes
+      const account = lookup(c.sourceId)
+      if (account !== null) left += leave.run(c.sourceId, kind, c.id, began, account).changes
     }
     return left
   })()

@@ -387,10 +387,10 @@ describe('/api/progress : « Ma liste »', () => {
           : null) as RemoteServerDeps['getSeries'],
       getLibraryItem: ((id: number) => ({
         id,
-        kind: 'movie',
-        streamId: 7,
-        seriesId: null,
-        sourceId: id === 1 ? 'c' : undefined,
+        kind: id === 3 ? 'episode' : 'movie',
+        streamId: id === 3 ? 70 : 7,
+        seriesId: id === 3 ? 4 : null,
+        sourceId: id === 2 ? undefined : 'c',
         title: 'x',
         image: null,
         containerExtension: 'mkv'
@@ -405,9 +405,9 @@ describe('/api/progress : « Ma liste »', () => {
     const say = async (body: object, positionSecs: number): Promise<number> =>
       (await api.post('/api/progress', { ...body, positionSecs, durationSecs: 6000 })).status
     const movie = { type: 'movie', id: 7, sourceId: 'b' }
+    const before = Date.now()
     expect(await say(movie, 29)).toBe(200)
     expect(watched).toEqual([])
-    const before = Date.now()
     expect(await say(movie, 30), 'the list never fails the report').toBe(200)
     expect(await say(movie, 40)).toBe(200)
     expect(watched.map((w) => w.slice(0, 3))).toEqual([
@@ -416,14 +416,23 @@ describe('/api/progress : « Ma liste »', () => {
     ])
     expect(watched[0]![3]).toBeGreaterThanOrEqual(before)
     expect(watched[1]![3], 'one playback, one start').toBe(watched[0]![3])
-    await say({ type: 'episode', id: 70, seriesId: 3, sourceId: 'b' }, 60)
-    await say({ type: 'library', id: 1 }, 60)
+    // Each at its resume point first, where nothing was watched yet.
+    const watch = async (body: object): Promise<void> => {
+      const known = watched.length
+      await say(body, 600)
+      expect(watched).toHaveLength(known)
+      await say(body, 615)
+    }
+    await watch({ type: 'episode', id: 70, seriesId: 3, sourceId: 'b' })
+    await watch({ type: 'library', id: 1 })
+    await watch({ type: 'library', id: 3 })
     // A file whose provider is not known, a film the catalogue no longer has.
-    await say({ type: 'library', id: 2 }, 60)
-    await say({ type: 'movie', id: 8, sourceId: 'b' }, 60)
+    await watch({ type: 'library', id: 2 })
+    await watch({ type: 'movie', id: 8, sourceId: 'b' })
     expect(watched.slice(2).map((w) => w.slice(0, 3))).toEqual([
       ['series', 'b', 3],
-      ['movie', 'c', 7]
+      ['movie', 'c', 7],
+      ['series', 'c', 4]
     ])
   })
 })

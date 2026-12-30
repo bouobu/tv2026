@@ -339,16 +339,23 @@ describe('« Ma liste » after a TV was used while the PC was off', () => {
       kind, id, positionSecs, durationSecs: 6000, title: 'x', updatedAt: now - 1000, ...more
     })
     pc.film(5, 900, { updatedAt: now })
+    pc.film(6, 900, { updatedAt: now - 9000 })
+    pc.film(8, 900, { updatedAt: now - 9000 })
+    // The PC knows its series, the TV does not say it.
+    pc.film(80, 900, { kind: 'series', seriesId: 4, updatedAt: now - 9000 })
     store.sync({
       now,
-      progress: [row('movie', 1, 600), row('movie', 2, 10), row('series', 70, 600, { seriesId: 3 }), row('movie', 5, 600)],
+      progress: [row('movie', 1, 600), row('movie', 2, 10), row('series', 70, 600, { seriesId: 3 }), row('movie', 5, 600),
+        row('movie', 6, 903), row('movie', 8, 910), row('series', 80, 1200)],
       favorites: [{ kind: 'movie', id: 1, favorite: true, title: 'x', at: now - 5000 }]
     })
-    // Not the one hardly begun, nor the one the PC knows better.
+    // Not the one hardly begun, nor the one the PC knows better, nor the one not moved.
     expect(said).toEqual([
       ['movie', 'default', 1, now - 1000, 1],
-      ['series', 'default', 3, now - 1000, 1]
+      ['series', 'default', 3, now - 1000, 1],
+      ['movie', 'default', 8, now - 1000, 1],
+      ['series', 'default', 4, now - 1000, 1]
     ])
-    expect(pc.progress).toHaveLength(4)
+    expect(pc.progress).toHaveLength(7)
   })
 })

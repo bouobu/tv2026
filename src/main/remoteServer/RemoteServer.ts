@@ -129,7 +129,7 @@ import { pickLanUrls } from './network'
 import { renderQrSvg } from './qrSvg'
 import { cleanRating, sanitizeRemoteImage } from './sanitize'
 import { syncTvHistory, toTvProgress } from './tvSync'
-import { STARTED_SECS, StartedTitles, type TitleWatched } from '../household/startedTitles'
+import { StartedTitles, type TitleWatched } from '../household/startedTitles'
 
 const MAX_BODY_BYTES = 32 * 1024
 const SSE_HEARTBEAT_MS = 25_000
@@ -655,8 +655,9 @@ export class RemoteServer {
   private readonly activeProxyStreams = new Set<symbol>()
   private activeProxyEntries = new Set<ActiveProxyEntry>()
 
-  /** On-demand ffmpeg HLS session manager (built-in iPhone Safari / Tizen fallback player). */
+  /** What phones and TVs watch through this PC, for « Ma liste ». */
   private readonly startedTitles = new StartedTitles()
+  /** On-demand ffmpeg HLS session manager (built-in iPhone Safari / Tizen fallback player). */
   private hlsManager: HlsTranscodeManager
   /** Disk-backed read-ahead buffer for remote VOD streaming (Samsung TV). */
   private vodBuffer: VodBufferManager
@@ -3268,12 +3269,15 @@ export class RemoteServer {
       let saved: WatchProgress | null = null
       const listed = (
         kind: 'movie' | 'series',
-        itemId: number | null | undefined,
+        playedId: number,
+        titleId: number | null | undefined,
         source: string | undefined
       ): void => {
-        if (!deps.titleWatched || positionSecs < STARTED_SECS || itemId == null || !source) return
+        if (!deps.titleWatched || titleId == null || !source) return
+        const began = this.startedTitles.report(kind, source, playedId, positionSecs)
+        if (began === null) return
         try {
-          deps.titleWatched(kind, source, itemId, this.startedTitles.began(kind, source, itemId))
+          deps.titleWatched(kind, source, titleId, began)
         } catch {
           // The list never gets in the way of what is being watched.
         }
@@ -3298,6 +3302,7 @@ export class RemoteServer {
             })
             listed(
               entry.kind === 'episode' ? 'series' : 'movie',
+              entry.streamId,
               entry.kind === 'episode' ? entry.seriesId : entry.streamId,
               entry.sourceId
             )
@@ -3322,7 +3327,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
-            listed('movie', m.streamId, m.sourceId ?? sourceId)
+            listed('movie', m.streamId, m.streamId, m.sourceId ?? sourceId)
             saved = deps.getProgress('movie', m.streamId, m.sourceId ?? sourceId)
           }
         } else {
@@ -3347,7 +3352,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
-            listed('series', seriesId, series.sourceId ?? sourceId)
+            listed('series', id, seriesId, series.sourceId ?? sourceId)
             saved = deps.getProgress('series', id, series.sourceId ?? sourceId)
           }
         }

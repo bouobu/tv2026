@@ -19,21 +19,42 @@ export type TitleWatched = (
   began: number
 ) => void
 
+/**
+ * A position this close to the one before says nothing was watched: a film opened at its
+ * resume point and closed. (Android saves, and lets the title go, every ten seconds.)
+ */
+export const MOVED_SECS = 10
+
 /** Without a report for this long, the next one is another playback. */
 const SAME_PLAYBACK_MS = 10 * 60_000
 
-/** When the playbacks a phone or a TV reports began: they only say where they are. */
+/**
+ * The playbacks of the phones and the TVs, which only say where they are, from the first
+ * second worth saving on. Each has the time and the place of its first report.
+ */
 export class StartedTitles {
-  private readonly plays = new Map<string, { began: number; last: number }>()
+  private readonly plays = new Map<string, { began: number; from: number; last: number }>()
 
-  /** A report for this title; returns when its playback was first heard of. */
-  began(kind: 'movie' | 'series', sourceId: string, itemId: number, now = Date.now()): number {
+  /**
+   * A film or an episode (`itemId`) is at `positionSecs`. Returns when its playback began
+   * once it was watched, else null: hardly started, or still where it was opened.
+   */
+  report(
+    kind: 'movie' | 'series',
+    sourceId: string,
+    itemId: number,
+    positionSecs: number,
+    now = Date.now()
+  ): number | null {
     for (const [key, p] of this.plays) {
       if (now - p.last > SAME_PLAYBACK_MS) this.plays.delete(key)
     }
     const key = `${kind}/${sourceId}/${itemId}`
-    const began = this.plays.get(key)?.began ?? now
-    this.plays.set(key, { began, last: now })
-    return began
+    const play = this.plays.get(key) ?? { began: now, from: positionSecs, last: now }
+    play.last = now
+    this.plays.set(key, play)
+    if (positionSecs < STARTED_SECS) return null
+    const moved = play.from < STARTED_SECS || Math.abs(positionSecs - play.from) >= MOVED_SECS
+    return moved ? play.began : null
   }
 }

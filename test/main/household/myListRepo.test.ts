@@ -362,6 +362,14 @@ describe('favourite films and series, as the household sync sees them', () => {
       expect(left()).toEqual(['movie default 7'])
     })
 
+    it('keeps one of a connection without an account, takes one that never said its own', () => {
+      favorites.onFavouriteAccount(() => null)
+      star('movie', 7, 100)
+      expect(takeWatchedOff('movie', 'default', 7, 1000, () => null)).toBe(0)
+      expect(left()).toEqual(['movie default 7'])
+      expect(watched('movie', 'default', 7)).toBe(1)
+    })
+
     it('tells the household, as the box does', async () => {
       const accounts = { identities: (): [string, string][] => [['default', ACC]] }
       const records = new MemoryRecordStore()
@@ -372,7 +380,10 @@ describe('favourite films and series, as the household sync sees them', () => {
       watched('movie', 'default', 7)
       expect(await engine.scan()).toBe(true)
       expect(
-        records.all(SyncTypes.MY_LIST).map((r) => [r.key, r.value === null]).sort()
+        records
+          .all(SyncTypes.MY_LIST)
+          .map((r) => [r.key, r.value === null])
+          .sort()
       ).toEqual([
         [`V|${ACC}|7`, true],
         [`V|${ACC}|8`, false]

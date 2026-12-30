@@ -14,7 +14,7 @@ import {
   type FavoriteKind,
   type WatchProgress
 } from '@shared/index'
-import { STARTED_SECS, type TitleWatched } from '../household/startedTitles'
+import { MOVED_SECS, STARTED_SECS, type TitleWatched } from '../household/startedTitles'
 
 /** Rows sent to the TV: enough for "Reprendre" and the « vu » marks, small enough for its storage. */
 const MAX_PROGRESS_ROWS = 400
@@ -144,7 +144,9 @@ export function syncTvHistory(
     })
     // Watched on the TV while the PC was off: what was starred since stays.
     const title = kind === 'movie' ? id : (existing?.seriesId ?? positiveInt(p.seriesId))
-    if (title != null && position >= STARTED_SECS) watched.push([kind, title, at])
+    // Opened there and closed where this PC knows it to be: nothing new was watched.
+    const moved = !existing || Math.abs(position - existing.positionSecs) >= MOVED_SECS
+    if (title != null && position >= STARTED_SECS && moved) watched.push([kind, title, at])
     progressCount++
   }
 
