@@ -257,6 +257,10 @@ describe('the household as the app starts it', () => {
       myList.changed()
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(1)
+      // And when only « Ma liste » changed.
+      myList.changed()
+      vi.advanceTimersByTime(1000)
+      expect(emitted.filter((c) => c === EventChannels.FAVORITES_CHANGED)).toHaveLength(2)
 
       stopHousehold()
       expect(starred).toBeNull()

@@ -19,7 +19,11 @@ const catalogRepo = await import('../../../src/main/store/catalogRepo')
 const favorites = await import('../../../src/main/store/favoritesRepo')
 const progressRepo = await import('../../../src/main/store/progressRepo')
 const { createProgressSink } = await import('../../../src/main/player/progressTracker')
-const { householdMyList: store, householdLiveFavourites } =
+const {
+  householdMyList: store,
+  householdLiveFavourites,
+  moveFavouriteAccount
+} =
   await import('../../../src/main/store/householdFavouritesRepo')
 
 const ACC = 'a1b2c3d4e5f6a1b2c3d4e5f6'
@@ -189,6 +193,75 @@ describe('favourite films and series, as the household sync sees them', () => {
         .map((r) => `${r.kind} ${r.itemId} ${r.sourceId} ${r.addedAt}`)
         .sort()
     ).toEqual(['movie 1 c-new 100', 'movie 2 c-new 900', 'movie 2 c-old 200', 'series 1 c-new 300'])
+  })
+
+  it('an account edited in place takes its own favourites along, not those of a former provider', () => {
+    star('movie', 1, 100)
+    star('series', 1, 100)
+    star('movie', 1, 100, 'conn-b')
+    favorites.onFavouriteAccount(() => OTHER)
+    star('movie', 2, 100)
+    const NEW = '0123456789abcdef01234567'
+    moveFavouriteAccount('default', ACC, NEW)
+    expect(
+      store
+        .all()
+        .map((r) => [r.sourceId, r.kind, r.itemId, r.identity])
+        .sort()
+    ).toEqual([
+      ['conn-b', 'movie', 1, ACC],
+      ['default', 'movie', 1, NEW],
+      ['default', 'movie', 2, OTHER],
+      ['default', 'series', 1, NEW]
+    ])
+  })
+
+  it('keeps every favourite, and tells none as removed, when the catalogue is emptied or refreshed without it', async () => {
+    const film = (streamId: number): Parameters<typeof catalogRepo.upsertStreams>[0][number] => ({
+      streamId,
+      name: `FR - Film ${streamId}`,
+      streamIcon: null,
+      rating: null,
+      containerExtension: 'mkv',
+      categoryId: '',
+      year: 2020,
+      addedAt: 1
+    })
+    const accounts = { identities: (): [string, string][] => [['default', ACC]] }
+    const records = new MemoryRecordStore()
+    const engine = new SyncEngine(records, [new MyListSource(store, accounts)], () => 'pc')
+    const kept = (): unknown[] => [
+      listed('movie').length,
+      records
+        .all(SyncTypes.MY_LIST)
+        .map((r) => [r.key, r.value !== null])
+        .sort()
+    ]
+    // Received while the catalogue is still empty, and one starred here meanwhile.
+    await engine.merge([rec(`V|${ACC}|1`, '{"title":"Film 1","at":5}', 6)])
+    star('movie', 2, 100)
+    await engine.scan()
+    const all = [
+      2,
+      [
+        [`V|${ACC}|1`, true],
+        [`V|${ACC}|2`, true]
+      ]
+    ]
+    expect(kept()).toEqual(all)
+    for (const step of [
+      () => catalogRepo.upsertStreams([film(1), film(2)], 'default'),
+      () => {
+        // A refresh without them: what the import no longer lists is gone from the table.
+        catalogRepo.clearAll('default')
+        catalogRepo.upsertStreams([film(3)], 'default')
+      },
+      () => catalogRepo.clearAll()
+    ]) {
+      step()
+      await engine.scan()
+      expect(kept()).toEqual(all)
+    }
   })
 
   it('goes through the engine beside the channels, each kind left to its own source', async () => {

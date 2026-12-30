@@ -213,6 +213,17 @@ describe('« Ma liste » of the household', () => {
     expect(await engine.scan()).toBe(false)
   })
 
+  it('tells the title and the picture in a text every device can write', async () => {
+    const { rows, records, engine } = device()
+    // Half a character, as a provider's cut name can hold.
+    rows.star('movie', 5, 1000, { cleanTitle: 'Dune\ud83d', image: 'https://img.example/\udc00' })
+    await engine.scan()
+    expect(decodeMyList(held(records, `V|${ACC}|5`)!)).toMatchObject({
+      title: 'Dune\ufffd',
+      image: 'https://img.example/\ufffd'
+    })
+  })
+
   it('keeps what it receives, gives the text back as it came, and sends nothing back', async () => {
     const { rows, records, engine, told } = device()
     const text = '{"at":1700000000000,"title":"Dune","image":null,"later":1}'
