@@ -87,6 +87,7 @@ class SyncManager(
                     }
                 },
                 remove = { catalog.removeSyncedProvider(it) },
+                held = { heldProvider(it) },
             ),
             SettingSource(read = ::readSettings, write = ::writeSetting),
             ProgressSource(dao, database.progressDao(), ids),
@@ -115,6 +116,8 @@ class SyncManager(
         deviceId = { prefs.device.id },
         box = prefs.valueBox(),
     )
+
+    private suspend fun heldProvider(identity: String): String? = engine.heldValue(SyncTypes.PROVIDER, identity)
 
     val node = SyncNode(
         prefs, engine,

@@ -110,6 +110,8 @@ class ProviderSource(
     private val list: () -> List<Account>,
     private val save: suspend (identity: String, Account) -> Unit,
     private val remove: suspend (identity: String) -> Unit,
+    /** What the household has for this provider (its record's text), null when nothing. */
+    private val held: suspend (identity: String) -> String? = { null },
 ) : SyncSource {
     override val type = SyncTypes.PROVIDER
 
@@ -121,10 +123,21 @@ class ProviderSource(
      * before the form wrote the scheme in lower case is sent with it so). An account whose
      * address another device would refuse stays on this one: sent, it would be dropped there
      * — or, by a version that answered "applied" without keeping it, removed everywhere.
+     *
+     * One the household already has, changed here to such an address, is still here: it is
+     * shown as the household has it, so the change stays on this device and nothing is sent.
+     * Left out, it would be read as removed, and every device would drop it with its resume
+     * points, "Ma liste", favourite channels and reminders.
      */
-    override suspend fun snapshot(): Map<String, SyncSource.Local> =
-        list().map { it.copy(baseUrl = lowerScheme(it.baseUrl)) }.filter { validUrl(it.baseUrl) }
-            .associate { it.identity to SyncSource.Local(SyncJson.encodeToString(Account.serializer(), it.copy(identity = ""))) }
+    override suspend fun snapshot(): Map<String, SyncSource.Local> {
+        val out = LinkedHashMap<String, SyncSource.Local>()
+        for (a in list().map { it.copy(baseUrl = lowerScheme(it.baseUrl)) }) {
+            val text = if (validUrl(a.baseUrl)) SyncJson.encodeToString(Account.serializer(), a.copy(identity = ""))
+            else held(a.identity) ?: continue
+            out[a.identity] = SyncSource.Local(text)
+        }
+        return out
+    }
 
     override suspend fun apply(key: String, value: String?): Boolean {
         if (value == null) { remove(key); return true }

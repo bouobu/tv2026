@@ -450,6 +450,46 @@ class SyncTest {
         assertEquals("ftp://x", ProviderSource.lowerScheme("ftp://x"))
     }
 
+    @Test fun providerTheHouseholdHas_changedToAnAddressOthersRefuse_isNeverSentAsARemoval() = runBlocking {
+        val account = { url: String -> ProviderSource.Account("Maison", url, "u", "p") }
+        val saved = mutableMapOf("shared" to account("http://panel.example:8080"), "other" to account("http://two.example"))
+        val dao = FakeSyncDao()
+        var clock = 1000L
+        lateinit var engine: SyncEngine
+        val source = ProviderSource(
+            list = { saved.map { it.value.copy(identity = it.key) } },
+            save = { identity, a -> saved[identity] = a },
+            remove = { saved.remove(it) },
+            held = { engine.heldValue(SyncTypes.PROVIDER, it) },
+        )
+        engine = SyncEngine(dao, listOf(source), { "box" }, { clock++ })
+        assertTrue(engine.scan())
+        val before = engine.since(0).first.single { it.key == "shared" }
+
+        // Changed here to a host no other device reads: it still works on this one.
+        saved["shared"] = account("http://my_panel.example:8080")
+        assertFalse("neither a change nor a removal", engine.scan())
+        assertEquals(before, engine.since(0).first.single { it.key == "shared" })
+        // Never shared and unreadable: still left out, as before.
+        saved["new"] = account("http://my_other.example")
+        assertFalse(engine.scan())
+        assertTrue(engine.since(0).first.none { it.key == "new" })
+
+        // Corrected: the change travels. A newer value from the household still applies.
+        saved["shared"] = account("http://panel.example:9090")
+        assertTrue(engine.scan())
+        assertTrue(engine.since(0).first.single { it.key == "shared" }.value!!.contains(":9090"))
+        saved["shared"] = account("http://my_panel.example")
+        engine.merge(listOf(SyncRecord(SyncTypes.PROVIDER, "shared", """{"name":"Maison","baseUrl":"http://panel.example","username":"u","password":"q"}""", clock + 50, "tv")))
+        assertEquals("q", saved.getValue("shared").password)
+
+        // Really removed here: that one does travel.
+        saved.remove("other")
+        assertTrue(engine.scan())
+        assertNull(engine.since(0).first.single { it.key == "other" }.value)
+        assertTrue(engine.since(0).first.filter { it.key != "other" }.none { it.value == null })
+    }
+
     @Test fun providerWithARefusedAddress_isNotKept_andNeverSentBackAsARemoval() = runBlocking {
         val saved = mutableMapOf<String, ProviderSource.Account>()
         val source = ProviderSource(

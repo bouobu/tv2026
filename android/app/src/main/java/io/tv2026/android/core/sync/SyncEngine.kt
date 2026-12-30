@@ -69,6 +69,12 @@ class SyncEngine(
 
     private suspend fun put(r: SyncRecord, pending: Boolean = false) = dao.put(stored(r), pending)
 
+    /**
+     * The value the household has under this key; null when none, removed or unreadable.
+     * For a source's own snapshot (called during a scan: takes no lock).
+     */
+    suspend fun heldValue(type: String, key: String): String? = dao.get(type, key)?.plain()?.value
+
     /** Records for what changed here since the last scan. True if there were any. */
     suspend fun scan(): Boolean = lock.withLock {
         var changed = false
