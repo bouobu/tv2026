@@ -16,7 +16,12 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
 
-type Notes = Record<string, string[]>
+/**
+ * For each kind, each key removed and when (ms). The date matters: this file can be older
+ * than what the household holds (the user folder restored from a backup made between a
+ * removal and the item's return). A note counts only against a record older than it.
+ */
+type Notes = Record<string, Record<string, number>>
 
 function notesPath(): string {
   return join(app.getPath('userData'), 'household-removed.json')
@@ -30,11 +35,36 @@ function read(): Notes {
     if (typeof file !== 'object' || file === null || Array.isArray(file)) return {}
     const out: Notes = {}
     for (const [type, keys] of Object.entries(file)) {
-      if (Array.isArray(keys)) out[type] = keys.filter((k): k is string => typeof k === 'string')
+      // Anything else (a list without dates, a damaged entry) is no note.
+      if (typeof keys !== 'object' || keys === null || Array.isArray(keys)) continue
+      const dated: Record<string, number> = {}
+      for (const [key, at] of Object.entries(keys)) {
+        if (typeof at === 'number' && Number.isFinite(at)) dated[key] = at
+      }
+      out[type] = dated
     }
     return out
   } catch {
     return {}
+  }
+}
+
+let held: ((type: string, key: string) => number | null) | null = null
+
+/**
+ * How this module learns the date of the record the household holds for a key (null: none
+ * held). Given by the household service while it runs.
+ */
+export function onRemovalDated(fn: ((type: string, key: string) => number | null) | null): void {
+  held = fn
+}
+
+function heldAt(type: string, key: string): number {
+  try {
+    const at = held?.(type, key) ?? null
+    return at !== null && Number.isSafeInteger(at) ? at : 0
+  } catch {
+    return 0
   }
 }
 
@@ -46,20 +76,25 @@ function write(notes: Notes): void {
 }
 
 /** The person removed `key` (a provider identity, a setting name) here. */
-export function noteRemoved(type: string, key: string): void {
+export function noteRemoved(type: string, key: string, now: number = Date.now()): void {
   try {
     const notes = read()
-    const keys = notes[type] ?? []
-    if (keys.includes(key)) return
-    notes[type] = [...keys, key]
+    // Removed again: the date is that of the last gesture. And a gesture made now comes
+    // after the record held now, whatever the clock of the device that dated that record.
+    notes[type] = { ...notes[type], [key]: Math.max(now, heldAt(type, key) + 1) }
     write(notes)
   } catch {
     // Not noted: the removal then stays on this PC until it can be (never the reverse).
   }
 }
 
-export function wasRemoved(type: string, key: string): boolean {
-  return read()[type]?.includes(key) === true
+/**
+ * True when a gesture removed `key` here after `since`, the date of the record the
+ * household holds for it. A note that is not later says nothing about that record.
+ */
+export function wasRemoved(type: string, key: string, since: number): boolean {
+  const at = read()[type]?.[key]
+  return at !== undefined && at > since
 }
 
 /** It is here (again): an old note must not let a later disappearance pass for a removal. */
@@ -67,10 +102,15 @@ export function forgetRemoved(type: string, present: Iterable<string>): void {
   try {
     const notes = read()
     const keys = notes[type]
-    if (!keys || keys.length === 0) return
-    const here = new Set(present)
-    const left = keys.filter((k) => !here.has(k))
-    if (left.length === keys.length) return
+    if (!keys) return
+    const left = { ...keys }
+    let dropped = false
+    for (const k of present) {
+      if (!(k in left)) continue
+      delete left[k]
+      dropped = true
+    }
+    if (!dropped) return
     notes[type] = left
     write(notes)
   } catch {

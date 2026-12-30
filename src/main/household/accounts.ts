@@ -162,8 +162,8 @@ export interface ProviderStore {
  * account or the TMDB key). Only that leaves as removed: see `SyncSource.removed`.
  */
 export interface RemovalNotes {
-  /** True when a gesture removed `key` here. */
-  removed(key: string): boolean
+  /** True when a gesture removed `key` here after `since` (the date of the record held). */
+  removed(key: string, since: number): boolean
   /** These are here (again): a note about one of them has done its work. */
   present(keys: Iterable<string>): void
 }
@@ -184,8 +184,8 @@ export class ProviderSource implements SyncSource {
   ) {}
 
   /** A provider no longer found here is removed for the household only if a gesture said so. */
-  removed(key: string): boolean {
-    return this.notes.removed(key)
+  removed(key: string, since: number): boolean {
+    return this.notes.removed(key, since)
   }
 
   snapshot(): Map<string, LocalValue> {
@@ -257,8 +257,8 @@ export class SettingSource implements SyncSource {
   ) {}
 
   /** A setting no longer found here is removed for the household only if a gesture said so. */
-  removed(key: string): boolean {
-    return this.notes.removed(key)
+  removed(key: string, since: number): boolean {
+    return this.notes.removed(key, since)
   }
 
   snapshot(): Map<string, LocalValue> {

@@ -11,6 +11,7 @@ import { EventChannels, type EventContract } from '@shared/index'
 import { appLog } from '../log/logger'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
+import * as removals from '../secrets/householdRemovals'
 import { progressRepo, syncRecordsRepo } from '../store'
 import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
@@ -60,9 +61,13 @@ export function startHousehold(emit: Emit): void {
   // household or not: a PC that joins later must not tell under its provider of that day
   // what it watched on another one before.
   progressRepo.onProgressAccount((sourceId) => connectionsStore.accountIdentity(sourceId))
+  const records = new SplitRecordStore(state.secretRecords, syncRecordsRepo.store)
+  // A removal the person makes is dated after the record it removes, even when that record
+  // was dated by a device whose clock runs ahead.
+  removals.onRemovalDated((type, key) => records.get(type, key)?.updatedAt ?? null)
   manager = new HouseholdManager({
     state,
-    records: new SplitRecordStore(state.secretRecords, syncRecordsRepo.store),
+    records,
     // Kept in step so far: the providers, the TMDB key, the main provider, the resume
     // points and the « Vu » marks of films and episodes.
     sources: [
@@ -124,6 +129,7 @@ export function householdProgressChanged(): void {
 export function stopHousehold(): void {
   progressRepo.onProgressWritten(null)
   progressRepo.onProgressAccount(null)
+  removals.onRemovalDated(null)
   playback.cancel()
   shown?.cancel()
   shown = null

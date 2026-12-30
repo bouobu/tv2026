@@ -256,11 +256,16 @@ function readable<T>(text: string | null, decode: (t: string) => T): T | null {
 class Shared {
   private readonly ofConnection = new Map<string, string>()
   private readonly ofIdentity = new Map<string, string>()
+  private readonly twins = new Map<string, string>()
 
   constructor(accounts: MediaAccounts) {
     for (const [connection, identity] of accounts.identities()) {
+      if (!IDENTITY.test(identity)) continue
       // The same account set up twice here: the first connection stands for it.
-      if (!IDENTITY.test(identity) || this.ofIdentity.has(identity)) continue
+      if (this.ofIdentity.has(identity)) {
+        this.twins.set(connection, identity)
+        continue
+      }
       this.ofIdentity.set(identity, connection)
       this.ofConnection.set(connection, identity)
     }
@@ -280,6 +285,54 @@ class Shared {
   connection(identity: string): string | null {
     return this.ofIdentity.get(identity) ?? null
   }
+
+  /** The account a connection has now, as the household knows it (a second one of it too). */
+  account(connection: string): string | null {
+    return this.ofConnection.get(connection) ?? this.twins.get(connection) ?? null
+  }
+}
+
+/**
+ * Every row, each under the connection that has its account now. A connection typed again
+ * (after its file was lost, or deleted then set up anew) gets another id: the rows that say
+ * they were watched on its account are moved under it, or the household would read them as
+ * removed and the person would no longer find them. Where the place is already taken there
+ * (the same film, received or watched since), that row stands and takes from the older one
+ * only what it lacks of the household's: its « Vu » mark, and its resume point when the row
+ * standing is « Vu » and has none.
+ */
+function rowsAtHome(store: MediaStore, shared: Shared): MediaRow[] {
+  const at = (r: Pick<MediaRow, 'sourceId' | 'kind' | 'itemId'>): string =>
+    `${r.sourceId}/${r.kind}/${r.itemId}`
+  const rows = new Map(store.all().map((r) => [at(r), r]))
+  for (const [was, row] of [...rows]) {
+    const home = row.hhIdentity === null ? null : shared.connection(row.hhIdentity)
+    if (home === null || home === row.sourceId) continue
+    // Its own connection still has that account (the same one set up twice): it stays.
+    if (shared.account(row.sourceId) === row.hhIdentity) continue
+    const moved = { ...row, sourceId: home }
+    const standing_ = rows.get(at(moved))
+    let kept = moved
+    if (standing_ !== undefined) {
+      // Another provider's film left at that place is not this one: nothing is mixed.
+      if (standing_.hhIdentity !== null && standing_.hhIdentity !== row.hhIdentity) continue
+      kept = { ...standing_, hhWatched: standing_.hhWatched ?? row.hhWatched }
+      if (standing_.watched && standing_.hhProgress === null && row.hhProgress !== null) {
+        kept = {
+          ...kept,
+          positionSecs: row.positionSecs,
+          durationSecs: row.durationSecs,
+          hhProgress: row.hhProgress,
+          hhProgressFp: row.hhProgressFp
+        }
+      }
+    }
+    store.remove(row.sourceId, row.kind, row.itemId)
+    store.put(kept)
+    rows.delete(was)
+    rows.set(at(kept), kept)
+  }
+  return [...rows.values()]
 }
 
 /**
@@ -335,7 +388,7 @@ export class ResumeSource implements SyncSource {
   private read(): Map<string, LocalValue> {
     const shared = new Shared(this.accounts)
     const out = new Map<string, LocalValue>()
-    for (const stored of this.store.all()) {
+    for (const stored of rowsAtHome(this.store, shared)) {
       const identity = shared.identity(stored)
       if (identity === null) continue
       const row = under(this.store, stored, identity)
@@ -442,7 +495,7 @@ export class WatchedSource implements SyncSource {
   private read(): Map<string, LocalValue> {
     const shared = new Shared(this.accounts)
     const out = new Map<string, LocalValue>()
-    for (const stored of this.store.all()) {
+    for (const stored of rowsAtHome(this.store, shared)) {
       const identity = shared.identity(stored)
       if (identity === null) continue
       const row = under(this.store, stored, identity)

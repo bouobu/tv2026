@@ -25,7 +25,7 @@ export interface SharedSourcesHost {
 /** Only what a gesture of the app noted as removed leaves as removed. */
 function noted(type: string): RemovalNotes {
   return {
-    removed: (key) => removals.wasRemoved(type, key),
+    removed: (key, since) => removals.wasRemoved(type, key, since),
     present: (keys) => removals.forgetRemoved(type, keys)
   }
 }
@@ -87,8 +87,8 @@ export function sharedSources(host: SharedSourcesHost): [ProviderSource, Setting
         // The main provider is read from the connections: its choice is gone for good when
         // they are all accounted for (the providers were just looked at), and not when
         // some of them are missing unexplained.
-        removed: (key) =>
-          key === 'main' ? !host.withheld(SyncTypes.PROVIDER) : settingNotes.removed(key)
+        removed: (key, since) =>
+          key === 'main' ? !host.withheld(SyncTypes.PROVIDER) : settingNotes.removed(key, since)
       }
     )
   ]

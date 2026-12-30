@@ -53,8 +53,12 @@ export interface SyncSource {
    * longer found (a file deleted by hand, restored in part, emptied) is then no removal:
    * nothing at all is concluded about this kind until it is back or removed for good.
    * Without this, whatever is missing from `snapshot` is a removal.
+   *
+   * `since` is the date of the record held for `key`: a gesture older than it removed what
+   * was there before, not what the household has now (the notes can be older than the
+   * records, after a restore).
    */
-  removed?(key: string): boolean
+  removed?(key: string, since: number): boolean
 }
 
 /** How sensitive values are kept: sealed with a key only this device has. */
@@ -164,7 +168,8 @@ export class SyncEngine {
         const lost =
           removed !== undefined &&
           [...held].some(
-            ([key, h]) => h.value !== null && !h.pending && !local.has(key) && !removed(key)
+            ([key, h]) =>
+              h.value !== null && !h.pending && !local.has(key) && !removed(key, h.updatedAt)
           )
         if (lost) this.lost.add(s.type)
         else this.lost.delete(s.type)

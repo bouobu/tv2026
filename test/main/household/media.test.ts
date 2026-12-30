@@ -126,6 +126,27 @@ class Rows implements MediaStore {
     this.rows.delete(this.id(sourceId, kind, itemId))
   }
 
+  /** A film being watched, not saved. */
+  film(sourceId: string, itemId: number): MediaRow {
+    return {
+      sourceId,
+      kind: 'movie',
+      itemId,
+      positionSecs: 300,
+      durationSecs: null,
+      watched: false,
+      updatedAt: 5000,
+      name: 'Le Film',
+      image: null,
+      ext: null,
+      seriesId: null,
+      hhProgress: null,
+      hhProgressFp: null,
+      hhWatched: null,
+      hhIdentity: null
+    }
+  }
+
   /** What the player and the screens do (`progressRepo.saveProgress`): the household's texts stay. */
   save(
     p: Partial<MediaRow> & Pick<MediaRow, 'kind' | 'itemId' | 'positionSecs' | 'watched'>,
@@ -517,6 +538,123 @@ describe('household resume points and « Vu » marks', () => {
     await engine.scan()
     expect(held(records, SyncTypes.PROGRESS, mediaKey('movie', NEW, 7))).toBe(text)
     expect(records.get(SyncTypes.WATCHED, mediaKey('movie', NEW, 8))?.value ?? null).toBeNull()
+  })
+
+  it('keeps the history of an account typed again under another connection: moved, not removed', async () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    const { rows, accounts, records, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['c-old', OTHER]
+    ]
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 300, watched: false }, 'c-old')
+    rows.save({ kind: 'movie', itemId: 8, positionSecs: 0, watched: true }, 'c-old')
+    rows.save({ kind: 'movie', itemId: 9, positionSecs: 0, watched: true }, 'c-old')
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 120, watched: false })
+    await engine.scan()
+    const before = [...records.all(SyncTypes.PROGRESS), ...records.all(SyncTypes.WATCHED)].map(
+      (r) => [r.type, r.key, r.value]
+    )
+    // The connections file was lost; the accounts are typed again. The second one gets a
+    // new id; and the household sends, before this PC looks, a resume point for its film 9.
+    accounts.list = [
+      ['default', ACC],
+      ['c-new', OTHER]
+    ]
+    const resume = encodeProgress({ ...PROGRESS[0]!, pos: 60_000, at: 9000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, mediaKey('movie', OTHER, 9), resume, 9_000_000)])
+    await engine.scan()
+    const after = [...records.all(SyncTypes.PROGRESS), ...records.all(SyncTypes.WATCHED)]
+    const removed = after.filter((r) => r.value === null)
+    expect(removed, 'nothing told as removed').toEqual([])
+    for (const [type, key, value] of before) {
+      const now = after.find((r) => r.type === type && r.key === key)
+      expect(now?.value, `${type} ${key}`).toBe(value)
+    }
+    // The person finds the history under the connection that has the account now.
+    expect(rows.all().filter((r) => r.sourceId === 'c-old')).toEqual([])
+    expect(rows.get('c-new', 'movie', 7)).toMatchObject({ positionSecs: 300, hhIdentity: OTHER })
+    expect(rows.get('c-new', 'movie', 8)).toMatchObject({ watched: true })
+    // Film 9: the row received stands, and keeps the « Vu » mark the older one had.
+    expect(rows.get('c-new', 'movie', 9)).toMatchObject({ positionSecs: 60 })
+    expect(rows.get('c-new', 'movie', 9)?.hhWatched).not.toBeNull()
+    // The other account's film of the same number is untouched.
+    expect(rows.get('default', 'movie', 7)).toMatchObject({ positionSecs: 120, hhIdentity: ACC })
+    expect(await engine.scan()).toBe(false)
+  })
+
+  it('does not mix an account’s film with another provider’s film left at the place it would take', async () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    const THIRD = '0123456789abcdef01234567'
+    const { rows, accounts, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['c-old', OTHER]
+    ]
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 0, watched: true }, 'c-old')
+    await engine.scan()
+    const old = rows.get('c-old', 'movie', 7)!
+    expect(old.hhWatched).not.toBeNull()
+    // The account is typed again in a connection where another provider left its own film 7.
+    const left = { ...rows.film('c-new', 7), positionSecs: 50, hhIdentity: THIRD }
+    rows.put(left)
+    accounts.list = [
+      ['default', ACC],
+      ['c-new', OTHER]
+    ]
+    await engine.scan()
+    expect(rows.get('c-new', 'movie', 7), 'the other provider’s film is not marked').toEqual(left)
+    expect(rows.get('c-old', 'movie', 7), 'and the account’s own row is not thrown away').toEqual(
+      old
+    )
+  })
+
+  it('gives back its resume point to a film that stands as « Vu » without one where its row moves', async () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    const { rows, accounts, records, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['c-old', OTHER]
+    ]
+    rows.save(
+      { kind: 'movie', itemId: 9, positionSecs: 300, durationSecs: 5400, watched: false },
+      'c-old'
+    )
+    await engine.scan()
+    const KEY = mediaKey('movie', OTHER, 9)
+    const text = held(records, SyncTypes.PROGRESS, KEY)
+    expect(text).toContain('"pos":300000')
+    // Typed again elsewhere; a « Vu » mark for that film arrived there, and no resume point.
+    accounts.list = [
+      ['default', ACC],
+      ['c-new', OTHER]
+    ]
+    await engine.merge([
+      rec(SyncTypes.WATCHED, KEY, encodeWatched({ at: 9000, parent: null }), 9_000_000)
+    ])
+    expect(rows.get('c-new', 'movie', 9)).toMatchObject({ watched: true, hhProgress: null })
+    await engine.scan()
+    expect(rows.get('c-old', 'movie', 9)).toBeNull()
+    expect(rows.get('c-new', 'movie', 9)).toMatchObject({
+      watched: true,
+      positionSecs: 300,
+      durationSecs: 5400,
+      hhProgress: text
+    })
+    expect(held(records, SyncTypes.PROGRESS, KEY), 'still told as it was').toBe(text)
+    expect(await engine.scan()).toBe(false)
+  })
+
+  it('leaves where they are the films of an account set up twice here', async () => {
+    const { rows, accounts, engine } = device()
+    accounts.list = [
+      ['default', ACC],
+      ['twin', ACC]
+    ]
+    rows.put({ ...rows.film('twin', 7), hhIdentity: ACC })
+    await engine.scan()
+    expect(rows.get('twin', 'movie', 7)).not.toBeNull()
+    expect(rows.get('default', 'movie', 7)).toBeNull()
   })
 
   it('adds up two histories the first time they meet: nothing removed, the later position kept', async () => {

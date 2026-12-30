@@ -37,7 +37,10 @@ const tmdb = await import('../../../src/main/secrets/tmdbKey')
 const { identityOf } = await import('../../../src/main/household/accounts')
 const { SyncEngine } = await import('../../../src/main/household/engine')
 const { MemoryRecordStore, SyncTypes } = await import('../../../src/main/household/records')
-const { wasRemoved } = await import('../../../src/main/secrets/householdRemovals')
+const { onRemovalDated, wasRemoved: notedAfter } =
+  await import('../../../src/main/secrets/householdRemovals')
+/** A note exists, whatever its date. */
+const wasRemoved = (type: string, key: string): boolean => notedAfter(type, key, -1)
 const { ResumeSource, WatchedSource, mediaKey } = await import('../../../src/main/household/media')
 const { sharedAccounts, sharedSources, sharedSourcesCleared } =
   await import('../../../src/main/household/sharedSources')
@@ -77,6 +80,8 @@ interface Home {
   /** The same for what was watched on them. */
   watched(): string[]
   rows: Rows
+  /** The connections whose catalogue was cleared. */
+  catalogues: string[]
   second: string
 }
 
@@ -125,13 +130,20 @@ const state = (r: { type: string; key: string; value: string | null }): string =
 function wired(): Omit<Home, 'second'> {
   const records = new MemoryRecordStore()
   const rows = new Rows()
+  const catalogues: string[] = []
   let clock = 1000
   const withheld = (type: string): boolean => engine.withheld(type)
   const accounts = sharedAccounts({ withheld })
+  // As `service.ts` does: a removal is dated after the record it removes.
+  onRemovalDated((type, key) => records.get(type, key)?.updatedAt ?? null)
   const engine: InstanceType<typeof SyncEngine> = new SyncEngine(
     records,
     [
-      ...sharedSources({ changed: () => undefined, clearCatalogue: () => undefined, withheld }),
+      ...sharedSources({
+        changed: () => undefined,
+        clearCatalogue: (id) => void catalogues.push(id),
+        withheld
+      }),
       new ResumeSource(rows, accounts),
       new WatchedSource(rows, accounts)
     ],
@@ -142,7 +154,7 @@ function wired(): Omit<Home, 'second'> {
     [...records.all(SyncTypes.PROVIDER), ...records.all(SyncTypes.SETTING)].map(state).sort()
   const watched = (): string[] =>
     [...records.all(SyncTypes.PROGRESS), ...records.all(SyncTypes.WATCHED)].map(state).sort()
-  return { engine, records, told, watched, rows }
+  return { engine, records, told, watched, rows, catalogues }
 }
 
 /**
@@ -256,6 +268,72 @@ describe('files of this PC gone with no gesture of the app', () => {
     await saysNothing(h, 'key file deleted')
     expect(h.engine.withheld(SyncTypes.SETTING)).toBe(true)
     expect(h.engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+  })
+
+  it('keeps the history of every connection when the accounts are typed again after the file was lost', async () => {
+    const h = await home()
+    rmSync(file)
+    await saysNothing(h, 'file deleted')
+    // The card's own advice: the accounts are typed again. The second gets a new id.
+    add('Salon', HOME, 'default')
+    const again = add('Secours', OTHER)
+    expect(again).not.toBe(h.second)
+    await h.engine.scan()
+    expect(h.engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    expect(h.watched(), 'nothing watched leaves as removed').toEqual(WATCHED)
+    // And the person finds it under the connection that has the account now.
+    expect(h.rows.get(again, 'movie', 8)).toMatchObject({ watched: true })
+    expect(h.rows.get(h.second, 'movie', 8)).toBeNull()
+    expect(await h.engine.scan(), 'settled').toBe(false)
+  })
+
+  it('removes nothing on the word of a notes file older than what the household holds', async () => {
+    const h = await home()
+    // Removed, then set up again: the household holds them anew, at a later date.
+    store.deleteConnectionProfile(h.second)
+    tmdb.clearTmdbKey()
+    await h.engine.scan()
+    const second = add('Secours', OTHER)
+    store.setMasterConnection(second)
+    tmdb.setTmdbKey('k3y')
+    h.rows.film(second, 8, true)
+    await h.engine.scan()
+    expect(h.told()).toEqual(ALL)
+    expect(h.watched()).toEqual(WATCHED)
+    // The user folder is restored in part: notes from before those dates are back (of
+    // every item, the worst case), the connections and the key are gone.
+    const before = (type: string, key: string): number => h.records.get(type, key)!.updatedAt - 1
+    writeFileSync(
+      notes,
+      JSON.stringify({
+        provider: {
+          [idHome]: before(SyncTypes.PROVIDER, idHome),
+          [idOther]: before(SyncTypes.PROVIDER, idOther)
+        },
+        setting: { tmdbKey: before(SyncTypes.SETTING, 'tmdbKey') }
+      })
+    )
+    rmSync(file)
+    rmSync(keyFile)
+    await saysNothing(h, 'old notes, files gone')
+    expect(h.engine.withheld(SyncTypes.PROVIDER)).toBe(true)
+    expect(h.engine.withheld(SyncTypes.SETTING)).toBe(true)
+  })
+
+  it('reads notes without a date, or damaged, as no note', async () => {
+    const h = await home()
+    for (const text of [
+      JSON.stringify({ provider: [idHome, idOther], setting: ['tmdbKey'] }),
+      JSON.stringify({ provider: { [idOther]: 'yesterday' }, setting: null }),
+      '{"provider": {',
+      '[]'
+    ]) {
+      writeFileSync(notes, text)
+      expect(wasRemoved(SyncTypes.PROVIDER, idOther), text).toBe(false)
+      expect(wasRemoved(SyncTypes.SETTING, 'tmdbKey'), text).toBe(false)
+    }
+    rmSync(file)
+    await saysNothing(h, 'damaged notes')
   })
 
   it('tells everything again once what was missing is back', async () => {
@@ -394,6 +472,56 @@ describe('what the person removes in the app', () => {
     expect(h.records.get(SyncTypes.SETTING, 'tmdbKey')?.value).toBe('k3y-3')
   })
 
+  it('removes what a device with a clock ahead last dated: the gesture made now comes after', async () => {
+    const h = await home()
+    // The box, whose clock runs years ahead, renamed the second provider.
+    await h.engine.merge([
+      {
+        type: SyncTypes.PROVIDER,
+        key: idOther,
+        value: JSON.stringify({ name: 'Renommé', ...OTHER }),
+        updatedAt: 9_000_000_000_000,
+        origin: 'box'
+      }
+    ])
+    store.deleteConnectionProfile(h.second)
+    expect(await h.engine.scan()).toBe(true)
+    expect(h.records.get(SyncTypes.PROVIDER, idOther)?.value).toBeNull()
+    expect(h.engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+  })
+
+  it('notes nothing when the household itself removes a provider, and keeps the notes of the others', async () => {
+    const h = await home()
+    tmdb.clearTmdbKey()
+    await h.engine.merge([
+      {
+        type: SyncTypes.PROVIDER,
+        key: idOther,
+        value: null,
+        updatedAt: 9_000_000_000_000,
+        origin: 'box'
+      }
+    ])
+    expect(store.listHouseholdAccounts().map((a) => a.identity)).toEqual([idHome])
+    expect(wasRemoved(SyncTypes.PROVIDER, idOther), 'not this PC’s gesture').toBe(false)
+    expect(h.catalogues, 'its catalogue goes with it').toEqual([h.second])
+    expect(wasRemoved(SyncTypes.SETTING, 'tmdbKey'), 'the other note stays').toBe(true)
+    // Two notes of a kind; one item comes back: only its note goes.
+    store.syncMasterXtreamFromLegacy(null)
+    expect(wasRemoved(SyncTypes.PROVIDER, idHome)).toBe(true)
+    writeFileSync(
+      notes,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(notes, 'utf-8')),
+        provider: { [idHome]: 5, [idOld]: 5 }
+      })
+    )
+    add('Salon', HOME, 'default')
+    await h.engine.scan()
+    expect(wasRemoved(SyncTypes.PROVIDER, idHome), 'back: forgotten').toBe(false)
+    expect(wasRemoved(SyncTypes.PROVIDER, idOld), 'still noted').toBe(true)
+  })
+
   it('keeps no note of a removal from one household to the next', async () => {
     const h = await home()
     store.deleteConnectionProfile(h.second)
@@ -429,6 +557,15 @@ describe('a PC that enters a household', () => {
     expect(store.chosenMainIdentity()).toBe(idHome)
     expect(await w.engine.scan()).toBe(false)
     expect(w.records.get(SyncTypes.SETTING, 'main')).toMatchObject({ value: idHome, origin: 'box' })
+  })
+
+  it('no longer counts its connections file as damaged: that was about the household it left', () => {
+    add('Salon', HOME, 'default')
+    writeFileSync(file, readFileSync(file, 'utf-8').slice(0, 40))
+    add('Salon', HOME)
+    expect(store.connectionsDamaged()).toBe(true)
+    sharedSourcesCleared()
+    expect(store.connectionsDamaged()).toBe(false)
   })
 
   it('leaves the connections file alone when there is no choice to forget, or no file', () => {

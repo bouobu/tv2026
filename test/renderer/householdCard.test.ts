@@ -77,6 +77,13 @@ describe('Réglages › Appareils de la maison', () => {
     expect(withheld[0]?.text).toMatch(/quittez la maison, puis associez de nouveau/)
     // Leaving would not make a password readable: that case has its own way out.
     expect(withheld[0]?.text).toMatch(/retapez-le dans Connexions/)
+    // Whatever the cause, what is watched waits with the providers: each notice says so.
+    for (const s of [{ providersDamaged: true }, { blocked: ['Salon'] }, { withheld: true }]) {
+      const text = notices(status(s))[0]?.text
+      expect(text, JSON.stringify(s)).toMatch(/les reprises de lecture et les « Vu » attendent/)
+      expect(text, JSON.stringify(s)).toMatch(/rien n’est perdu/)
+    }
+    expect(notices(status({ unshared: ['Secours'] }))[0]?.text).not.toMatch(/attendent aussi/)
     expect(notices(status({ withheld: true, providersDamaged: true }))).toHaveLength(1)
     expect(notices(status({ withheld: true, blocked: ['Salon'] }))).toHaveLength(1)
     expect(notices(status({ available: false, discovery: false })).map((n) => n.tone)).toEqual([

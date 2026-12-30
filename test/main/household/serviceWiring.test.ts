@@ -14,9 +14,22 @@ import { SyncTypes } from '@main/household/records'
 const dir = mkdtempSync(join(tmpdir(), 'tv2026-household-service-'))
 
 interface Options {
-  sources: { type: string }[]
+  sources: { type: string; snapshot(): unknown }[]
+  cleared: () => void
 }
 const made: { options: Options; requestScan: ReturnType<typeof vi.fn> }[] = []
+/** The kinds the engine's last look said nothing of. */
+const silent = new Set<string>()
+/** What reading the films gave while the manager was being built. */
+let early: 'read' | 'nothing concluded' | null = null
+const reads = (source: { snapshot(): unknown }): 'read' | 'nothing concluded' => {
+  try {
+    source.snapshot()
+    return 'read'
+  } catch {
+    return 'nothing concluded'
+  }
+}
 let written: (() => void) | null = null
 let account: ((sourceId: string) => string | null) | null = null
 
@@ -31,9 +44,10 @@ vi.mock('electron', () => ({
 vi.mock('@main/household/manager', () => ({
   HouseholdManager: class {
     readonly requestScan = vi.fn()
-    readonly engine = { withheld: () => false }
+    readonly engine = { withheld: (type: string) => silent.has(type) }
     constructor(readonly options: Options) {
       made.push({ options, requestScan: this.requestScan })
+      early = reads(options.sources[2]!)
     }
     start(): void {}
     refresh(): void {}
@@ -60,8 +74,17 @@ vi.mock('@main/store', async (original) => ({
   syncRecordsRepo: { store: {} }
 }))
 
+let dated: unknown = null
+vi.mock('@main/secrets/householdRemovals', async (original) => ({
+  ...(await original<typeof import('@main/secrets/householdRemovals')>()),
+  onRemovalDated: (fn: unknown) => {
+    dated = fn
+  }
+}))
+
 const { startHousehold, stopHousehold, householdProgressChanged } =
   await import('@main/household/service')
+const { sharedSourcesCleared } = await import('@main/household/sharedSources')
 
 afterAll(() => {
   stopHousehold()
@@ -83,6 +106,21 @@ describe('the household as the app starts it', () => {
         SyncTypes.PROGRESS,
         SyncTypes.WATCHED
       ])
+
+      // Before the first look nothing is known of the providers: nothing is concluded
+      // about what was watched on them. Nor later, whenever the providers are kept back.
+      expect(early).toBe('nothing concluded')
+      for (const media of [options.sources[2]!, options.sources[3]!]) {
+        expect(reads(media)).toBe('read')
+        silent.add(SyncTypes.PROVIDER)
+        expect(reads(media), media.type).toBe('nothing concluded')
+        silent.clear()
+      }
+      // On leaving or entering a household: the notes, the chosen main provider and the
+      // damaged mark all go, not one of them.
+      expect(options.cleared).toBe(sharedSourcesCleared)
+      // A removal is dated after the record it removes.
+      expect(dated).not.toBeNull()
 
       // The player saved a position: the household looks at it.
       expect(written).not.toBeNull()
@@ -108,6 +146,7 @@ describe('the household as the app starts it', () => {
       stopHousehold()
       expect(written).toBeNull()
       expect(account).toBeNull()
+      expect(dated).toBeNull()
     } finally {
       vi.useRealTimers()
     }

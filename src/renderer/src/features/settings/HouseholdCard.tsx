@@ -26,6 +26,13 @@ export interface Notice {
 }
 
 /** Ce que la carte doit dire à la personne quand ce PC ne partage pas tout, ou plus rien. */
+/**
+ * While nothing is said of the providers, nothing is concluded about what was watched on
+ * them either (a row without its account would read as removed): said with each cause.
+ */
+const WATCHED_WAITS =
+  'les reprises de lecture et les « Vu » attendent aussi, dans les deux sens ; rien n’est perdu, ils repartent quelques minutes après la réparation.'
+
 export function notices(status: HouseholdStatus): Notice[] {
   const out: Notice[] = []
   if (!status.available)
@@ -49,18 +56,18 @@ export function notices(status: HouseholdStatus): Notice[] {
   if (status.providersDamaged)
     out.push({
       tone: 'danger',
-      text: 'Le fichier des connexions de cet ordinateur a été trouvé abîmé. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Vérifiez vos connexions, puis quittez la maison et associez de nouveau cet ordinateur : il retrouvera les fournisseurs des autres appareils.'
+      text: `Le fichier des connexions de cet ordinateur a été trouvé abîmé. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Vérifiez vos connexions, puis quittez la maison et associez de nouveau cet ordinateur : il retrouvera les fournisseurs des autres appareils. En attendant, ${WATCHED_WAITS}`
     })
   if (status.blocked.length > 0)
     out.push({
       tone: 'danger',
-      text: `L’adresse de ${status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur). Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils.`
+      text: `L’adresse de ${status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur). Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils. En attendant, ${WATCHED_WAITS}`
     })
   // Les deux cas ci-dessus ont leur propre explication ; celui-ci couvre le reste.
   if (status.withheld && !status.providersDamaged && status.blocked.length === 0)
     out.push({
       tone: 'danger',
-      text: 'Des fournisseurs ou des réglages que la maison connaît ne se retrouvent plus sur cet ordinateur, ou ne peuvent pas y être lus (fichier effacé ou restauré, mot de passe illisible), sans avoir été retirés depuis l’application. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Si c’est un mot de passe qui ne se lit plus, retapez-le dans Connexions. Sinon, pour repartir de ce qu’ont vos autres appareils : quittez la maison, puis associez de nouveau cet ordinateur.'
+      text: `Des fournisseurs ou des réglages que la maison connaît ne se retrouvent plus sur cet ordinateur, ou ne peuvent pas y être lus (fichier effacé ou restauré, mot de passe illisible), sans avoir été retirés depuis l’application. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Si c’est un mot de passe qui ne se lit plus, retapez-le dans Connexions. Sinon, pour repartir de ce qu’ont vos autres appareils : quittez la maison, puis associez de nouveau cet ordinateur. Quand ce sont des fournisseurs qui manquent, ${WATCHED_WAITS}`
     })
   if (status.unshared.length > 0)
     out.push({

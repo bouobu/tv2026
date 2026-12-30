@@ -474,6 +474,50 @@ describe('household providers and settings', () => {
     expect(records.get(SyncTypes.PROVIDER, other)?.value).not.toBeNull()
   })
 
+  it('says, of a kind it could not read, that nothing was said of it', async () => {
+    const { providers, engine } = device()
+    providers.accounts.set(ID, home)
+    await engine.scan()
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    providers.unreadable = true
+    expect(await engine.scan()).toBe(false)
+    expect(engine.withheld(SyncTypes.PROVIDER), 'the card and the films go by it').toBe(true)
+    expect(engine.withheld(SyncTypes.SETTING)).toBe(false)
+    providers.unreadable = false
+    await engine.scan()
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+  })
+
+  it('is not kept silent by a record that waits, nor by a removal it already holds', async () => {
+    const { providers, records, engine, gone } = device()
+    providers.accounts.set(ID, home)
+    await engine.scan()
+    // Received, in a form this PC can't keep: it waits, and was never here to be missed.
+    const waiting = 'c'.repeat(24)
+    await engine.merge([
+      rec(
+        SyncTypes.PROVIDER,
+        waiting,
+        encodeAccount({ ...home, name: 'Ailleurs', baseUrl: 'http://my_panel.example' })
+      )
+    ])
+    expect(records.get(SyncTypes.PROVIDER, waiting)?.pending).toBe(true)
+    // Removed here by the person, told; then the note is gone (its file was deleted).
+    providers.accounts.set(ID2, { ...home, name: 'Autre', username: 'bob' })
+    await engine.scan()
+    providers.accounts.delete(ID2)
+    gone.add(ID2)
+    await engine.scan()
+    expect(records.get(SyncTypes.PROVIDER, ID2)?.value).toBeNull()
+    gone.clear()
+    // Neither is something missing: the PC still tells what changes.
+    const renamed = { ...home, name: 'Salon bis' }
+    providers.accounts.set(ID, renamed)
+    expect(await engine.scan()).toBe(true)
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBe(encodeAccount(renamed))
+  })
+
   it('forgets that a provider was removed once it is here again', async () => {
     const { providers, records, engine, gone } = device()
     providers.accounts.set(ID, home)

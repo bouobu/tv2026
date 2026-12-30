@@ -1316,6 +1316,26 @@ describe('household manager', () => {
     expect(a.manager.status().withheld).toBe(false)
   })
 
+  it('says nothing of providers kept to itself once out of a household: there is nobody to tell', async () => {
+    const net = new Network()
+    const providers = new MapSource(SyncTypes.PROVIDER)
+    const source: SyncSource = {
+      type: providers.type,
+      snapshot: () => providers.snapshot(),
+      apply: (k, v) => providers.apply(k, v),
+      removed: () => false
+    }
+    providers.data.set('acc', 'compte')
+    const a = memberPc(net, 'Portable', { sources: [source] })
+    await until(() => a.records.get(SyncTypes.PROVIDER, 'acc') !== null, 'told to the household')
+    providers.data.delete('acc')
+    a.manager.requestScan()
+    await until(() => a.manager.status().withheld, 'kept to itself')
+    await a.manager.leave()
+    expect(a.manager.engine.withheld(SyncTypes.PROVIDER), 'the last look still stands').toBe(true)
+    expect(a.manager.status().withheld).toBe(false)
+  })
+
   it('sees at its five-minute check that it is home or away, and announces again only what changed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const net = new Network()
