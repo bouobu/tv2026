@@ -98,7 +98,7 @@ describe('the first catalogue of a provider received', () => {
     await settle()
     expect(home.asked).toEqual(['a films', 'a series', 'a live', 'b films', 'b series', 'b live'])
     expect(home.most).toBe(1)
-    expect(home.screens, 'the lists are read again after each').toBe(2)
+    expect(home.screens, 'the lists are read again after each part').toBe(6)
     expect(home.owedIds.size).toBe(0)
     expect(home.states).toEqual(['a loading', 'b none', 'a none', 'b loading', 'b none'])
     // Nothing more, whatever is looked at again.
@@ -200,6 +200,24 @@ describe('the first catalogue of a provider received', () => {
     expect(it.state('a')).toBeUndefined()
   })
 
+  it('fetches again what a removal cleared when the account comes back meanwhile', async () => {
+    const home = new Home()
+    const it = home.start()
+    home.receive('a')
+    home.during = (key) => {
+      if (key !== 'a live' || home.asked.length > 3) return
+      home.has.delete('a')
+      home.receive('a')
+      it.received('a')
+    }
+    it.look()
+    await settle()
+    expect(home.asked).toEqual(['a films', 'a series', 'a live', 'a films', 'a series'])
+    expect(home.parts('a').size).toBe(3)
+    expect(home.owedIds.size).toBe(0)
+    expect(it.state('a')).toBeUndefined()
+  })
+
   it('leaves nothing of a provider removed while it was being fetched', async () => {
     const home = new Home()
     const it = home.start()
@@ -287,9 +305,11 @@ describe('not over what plays', () => {
     return { done: () => done, waited: () => waited, stop }
   }
 
-  it('starts at once when nothing plays', async () => {
+  it('starts after a short quiet when nothing plays, without saying it waits', async () => {
     const r = run(new ConnectionLockPool())
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(r.done(), 'a channel may just have been left for another').toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
     expect([r.done(), r.waited()]).toEqual([true, false])
   })
 
@@ -320,8 +340,8 @@ describe('not over what plays', () => {
     expect([held.done(), other.done()]).toEqual([false, true])
     pool.setCapacity('a', 2)
     const room = run(pool)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(room.done()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect([room.done(), room.waited()]).toEqual([true, false])
     pool.forSource('a').release(token)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(held.done()).toBe(true)

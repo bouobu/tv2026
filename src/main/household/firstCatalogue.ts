@@ -137,7 +137,6 @@ export class FirstCatalogues {
 
   private async fetch(o: OwedCatalogue): Promise<void> {
     const signal = this.stop.signal
-    let some = false
     let failure: { e: unknown } | null = null
     const parts = this.host.missing(o.id)
     const lacking: CataloguePart[] = []
@@ -150,9 +149,10 @@ export class FirstCatalogues {
       // Fetched by the person meanwhile.
       if (!this.host.missing(o.id).includes(part)) continue
       this.show(o.id, { state: 'loading' })
+      let loaded = false
       try {
         await this.host.load(part, o.id)
-        some = true
+        loaded = true
       } catch (e) {
         failure ??= { e }
         lacking.push(part)
@@ -163,14 +163,20 @@ export class FirstCatalogues {
         this.host.clear(o.id)
         return this.gone(o)
       }
+      if (loaded) this.host.refreshed()
       // The same account refused three times in a row can get it blocked.
       if (failure && this.host.problem(failure.e).code === 'AUTH_FAILED') {
         lacking.push(...parts.slice(parts.indexOf(part) + 1))
         break
       }
     }
-    if (some) this.host.refreshed()
     if (failure) return this.failed(o.id, failure.e, lacking)
+    // Received again meanwhile, perhaps after a removal that cleared what was fetched before
+    // it: still owed, and looked at again for what is missing.
+    if (!this.tried.has(o.id)) {
+      this.again = true
+      return
+    }
     this.host.loaded(o.id)
     this.show(o.id, null)
   }
@@ -200,8 +206,8 @@ export class FirstCatalogues {
 const QUIET_MS = 5_000
 
 /**
- * Resolves once nothing plays or records on any connection, and connection `id` has a slot
- * free (a download may hold them all). Another connection's playback counts: writing a
+ * Resolves once nothing has played or recorded on any connection for `quietMs`, and
+ * connection `id` has a slot free (a download may hold them all). Another connection's playback counts: writing a
  * large catalogue takes the app a moment, and what a phone or a TV watches goes through it.
  */
 export async function whenNothingPlays(
@@ -213,8 +219,7 @@ export async function whenNothingPlays(
 ): Promise<void> {
   const busy = (): boolean =>
     pool.aggregateState().reason === 'playback' || pool.forSource(id).isBusy()
-  if (!busy()) return
-  waiting()
+  if (busy()) waiting()
   await new Promise<void>((resolve) => {
     let quiet: NodeJS.Timeout | null = null
     const end = (): void => {

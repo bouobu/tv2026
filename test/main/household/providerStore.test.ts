@@ -537,6 +537,17 @@ describe('the catalogue owed to a provider received', () => {
     expect(store.connectionsOwedCatalogue(none)).toEqual([{ id, identity: idHome }])
   })
 
+  it('is not owed to a connection switched to an M3U list', () => {
+    const { id } = store.saveHouseholdAccount(idHome, received)!
+    store.saveConnectionProfile({
+      id,
+      name: 'Liste',
+      sourceType: 'm3u',
+      m3u: { inputKind: 'file', location: '/lists/tv.m3u' }
+    })
+    expect(store.connectionsOwedCatalogue(() => true)).toEqual([])
+  })
+
   it('is no longer owed once the household removed the provider', () => {
     store.saveHouseholdAccount(idHome, received)
     store.removeHouseholdAccount(idHome)

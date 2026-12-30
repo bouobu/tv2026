@@ -2,7 +2,7 @@
  * The first catalogue as the app wires it: the real connections file, the real database and
  * the real import; only the household and the provider's answers are stood in for.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -118,7 +118,7 @@ const rows = (c: string): number[] => [
   liveRepo.liveCounts([c]).channels
 ]
 const receive = (a: typeof ONE): unknown => sources[0]!.apply(id(a), encodeAccount(a))
-const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(10_000)
+const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(60_000)
 const all = (a: typeof ONE): string[] =>
   ['films', 'series', 'channels'].map((w) => `${a.baseUrl} ${w}`)
 let emitted: string[] = []
@@ -157,7 +157,7 @@ describe('the first catalogue, as the app wires it', () => {
     expect(asked).toEqual([...all(ONE), ...all(TWO)])
     expect(rows(connection(ONE))).toEqual([1, 1, 1])
     expect(rows(connection(TWO))).toEqual([1, 1, 1])
-    expect(emitted.filter((c) => c === EventChannels.REMOTE_WEB_CATALOG_REFRESHED)).toHaveLength(2)
+    expect(emitted.filter((c) => c === EventChannels.REMOTE_WEB_CATALOG_REFRESHED)).toHaveLength(6)
     // Nothing is fetched again at the next start.
     stopHousehold()
     start()
@@ -194,6 +194,56 @@ describe('the first catalogue, as the app wires it', () => {
     await settle()
     expect(asked).toEqual(all(ONE))
     expect(firstCatalogueState(connection(ONE))).toBeUndefined()
+  })
+
+  it('lets five seconds pass after a playback, and stops with the app', async () => {
+    const lock = connectionLockPool.forSource('elsewhere')
+    start()
+    receive(ONE)
+    const token = await lock.acquire('playback')
+    await settle()
+    lock.release(token)
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(asked).toEqual([])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(asked).toEqual([`${ONE.baseUrl} films`])
+    stopHousehold()
+    await settle()
+    expect(asked).toHaveLength(1)
+  })
+
+  it('takes a connections file it cannot read for no removal', async () => {
+    const file = join(dir, 'connections.json')
+    let kept = ''
+    start()
+    receive(ONE)
+    const c = connection(ONE)
+    during = () => {
+      if (kept) return
+      kept = readFileSync(file, 'utf8')
+      writeFileSync(file, 'x')
+    }
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(asked).toEqual([`${ONE.baseUrl} films`])
+    expect(rows(c), 'what came is kept').toEqual([1, 0, 0])
+    writeFileSync(file, kept)
+    await settle()
+    expect(rows(c)).toEqual([1, 1, 1])
+  })
+
+  it('fetches everything of a provider removed and received again during its import', async () => {
+    start()
+    receive(ONE)
+    let once = true
+    during = (what) => {
+      if (!once || !what.endsWith('channels')) return
+      once = false
+      sources[0]!.apply(id(ONE), null)
+      receive(ONE)
+    }
+    await settle()
+    expect(rows(connection(ONE))).toEqual([1, 1, 1])
+    expect(readFileSync(join(dir, 'connections.json'), 'utf8')).not.toContain('catalogueOwed')
   })
 
   it('says a provider that does not answer, and tries it again at the next start', async () => {

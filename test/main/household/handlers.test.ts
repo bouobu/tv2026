@@ -9,7 +9,7 @@ import { InvokeChannels, type HouseholdStatus } from '@shared/index'
 
 type Listener = (event: unknown, request: unknown) => Promise<unknown>
 
-const { listeners, manager, STATUS } = vi.hoisted(() => {
+const { listeners, loads, manager, STATUS } = vi.hoisted(() => {
   const STATUS = {
     available: true,
     discovery: true,
@@ -21,6 +21,7 @@ const { listeners, manager, STATUS } = vi.hoisted(() => {
   }
   return {
     STATUS,
+    loads: new Map<string, unknown>(),
     listeners: new Map<string, (event: unknown, request: unknown) => Promise<unknown>>(),
     manager: {
       status: vi.fn(() => STATUS),
@@ -45,7 +46,14 @@ vi.mock('electron', () => ({
   shell: {},
   safeStorage: { isEncryptionAvailable: () => false }
 }))
-vi.mock('@main/household/service', () => ({ household: () => manager }))
+vi.mock('@main/household/service', () => ({
+  household: () => manager,
+  firstCatalogueState: (id: string) => loads.get(id)
+}))
+vi.mock('@main/secrets/connectionsStore', async (original) => ({
+  ...(await original<typeof import('@main/secrets/connectionsStore')>()),
+  listConnectionProfiles: () => [{ id: 'a' }, { id: 'b' }]
+}))
 
 import { registerIpcHandlers } from '@main/ipc/register'
 
@@ -63,6 +71,14 @@ describe('household settings requests', () => {
     registerIpcHandlers()
     manager.status.mockImplementation(() => STATUS)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  it('gives the screens what there is to say of a first catalogue', async () => {
+    loads.set('b', { state: 'waiting' })
+    expect(await invoke(InvokeChannels.CONNECTIONS_LIST)).toEqual({
+      ok: true,
+      data: [{ id: 'a' }, { id: 'b', catalogueLoad: { state: 'waiting' } }]
+    })
   })
 
   it('answers each action with the new status', async () => {

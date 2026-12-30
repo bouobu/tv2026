@@ -1,4 +1,6 @@
 /** What the screens say of the first catalogue of a provider received from the household. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { CatalogueLoad, IptvConnectionProfile } from '@shared/index'
 import {
@@ -51,6 +53,21 @@ describe('the first catalogue of a provider, on the screens', () => {
     expect(catalogueLine(failed)).toContain('« Actualiser »')
     expect(catalogueLine(failed)).not.toContain('Could not')
     expect(catalogueLine(loading)).not.toBe(catalogueLine(waiting))
+  })
+
+  it('is said by the screens themselves', () => {
+    // They can't be opened by these tests: only that each one asks for its words.
+    const source = (f: string): string =>
+      readFileSync(join(process.cwd(), 'src/renderer/src', f), 'utf8')
+    expect(source('App.tsx')).toMatch(
+      /of catalogueNews\(knownConnections\.current, connections\)\) \{\s+showToast\(n\.message, n\.tone/
+    )
+    for (const f of ['catalog/CatalogScreen', 'series/SeriesScreen', 'live/LiveScreen']) {
+      expect(source(`features/${f}.tsx`), f).toMatch(/title=\{loading\?\.title/)
+    }
+    expect(source('features/settings/MultiConnectionsCard.tsx')).toContain(
+      '{catalogueLine(c.catalogueLoad)}'
+    )
   })
 
   it('tells once a catalogue that came, and once one that did not', () => {
