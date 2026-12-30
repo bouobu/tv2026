@@ -274,6 +274,9 @@ function groupNow(connection: () => Database.Database): void {
 /** An update that leaves its grouping for the end is under way: it may have nothing written yet. */
 export const updateUnderWay = (): boolean => held > 0
 
+/** The grouping was asked for during such an update: its end does it, whatever comes meanwhile. */
+export const groupingAsked = (): boolean => asked !== null
+
 /** The tables an update left to group, and those with a row to group (see [regroupedSql]). */
 export function ungrouped(conn: Database.Database): VersionsTable[] {
   return (['vod_streams', 'series'] as const).filter(

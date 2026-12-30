@@ -242,11 +242,14 @@ describe('the first catalogue, as the app wires it', () => {
   it('does not wait for the end of « Tout mettre à jour » to go on', async () => {
     let end = (): void => undefined
     const update = versionsRepo.groupingLater(() => new Promise<void>((r) => (end = r)))
+    const ask = vi.spyOn(versionsRepo, 'groupPending')
     start()
     receive(ONE)
     await settle()
     expect(rows(connection(ONE))).toEqual([1, 1, 1])
     expect(versionsRepo.ungrouped(getDb())).not.toEqual([])
+    expect(ask, 'asked once').toHaveBeenCalledTimes(1)
+    ask.mockRestore()
     end()
     await settle()
     await update

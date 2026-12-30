@@ -89,7 +89,8 @@ function firstCatalogues(emit: Emit): FirstCatalogues {
           : refreshLive(true, id),
     ungrouped: () => {
       try {
-        return versionsRepo.ungrouped(getDb()).length > 0
+        // Asked for already, « Tout mettre à jour » under way: nothing more to say or to do.
+        return !versionsRepo.groupingAsked() && versionsRepo.ungrouped(getDb()).length > 0
       } catch {
         return false
       }
