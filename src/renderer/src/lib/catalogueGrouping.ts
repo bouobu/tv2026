@@ -5,23 +5,29 @@
  */
 import type { CatalogApi } from '@shared/index'
 
+export const GROUPING_TEXT = 'Regroupement des versions de chaque titre : quelques secondes…'
+/** The window was reloaded during « Tout mettre à jour »: the download may take minutes. */
+export const UPDATING_TEXT =
+  'Mise à jour du catalogue en cours, puis regroupement des versions de chaque titre…'
+
 export async function groupCatalogueOnce(
   catalog: Pick<CatalogApi, 'groupingNeeded' | 'group'>,
-  say: (grouping: boolean) => void,
+  /** What to show, or null: nothing any more. */
+  say: (text: string | null) => void,
   /** Resolves once what was said is on the screen. */
   shown: () => Promise<void>
 ): Promise<boolean> {
   try {
     const r = await catalog.groupingNeeded()
     if (!r.ok || !r.data.needed) return false
-    say(true)
+    say(r.data.updating ? UPDATING_TEXT : GROUPING_TEXT)
     await shown()
     return (await catalog.group()).ok
   } catch {
     // The copies stay listed one by one; the next start tries again.
     return false
   } finally {
-    say(false)
+    say(null)
   }
 }
 

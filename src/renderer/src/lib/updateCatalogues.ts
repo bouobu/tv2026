@@ -4,6 +4,7 @@
  * once, at the end, whatever failed: after each part it would be the whole catalogue again.
  */
 import type { CatalogApi, LiveApi, Result, SeriesApi } from '@shared/index'
+import { GROUPING_TEXT } from './catalogueGrouping'
 import { describeError, unwrap } from './ipc'
 
 export interface UpdateApi {
@@ -14,7 +15,11 @@ export interface UpdateApi {
 
 export async function updateCatalogues(
   api: UpdateApi,
-  targets: readonly { id: string | undefined; name: string }[]
+  targets: readonly { id: string | undefined; name: string }[],
+  /** The app answers nothing for the few seconds the grouping takes: said on the screen. */
+  say: (text: string | null) => void,
+  /** Resolves once what was said is on the screen. */
+  shown: () => Promise<void>
 ): Promise<{ done: string[]; failed: string[] }> {
   const done: string[] = []
   const failed: string[] = []
@@ -53,10 +58,14 @@ export async function updateCatalogues(
       prefix
     )
   }
+  say(GROUPING_TEXT)
   try {
+    await shown()
     await api.catalog.group()
   } catch {
     // Listed one by one until the next update or start.
+  } finally {
+    say(null)
   }
   return { done, failed }
 }

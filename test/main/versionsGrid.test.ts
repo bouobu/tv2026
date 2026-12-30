@@ -3,7 +3,7 @@
  * are grouped at import, and a list or a search shows the best copy among the rows it
  * lists. Needs the real database.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -289,6 +289,201 @@ describe('one card per title', () => {
       expect(count()).toBe(4)
     })
 
+    it('answers what waits between the import and its grouping', async () => {
+      const seen: string[] = []
+      const done = versionsRepo
+        .importThenGroup(getDb, () =>
+          catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        )
+        .then(() => seen.push('grouped'))
+      // The import is written, and the app is free: a request gets its answer.
+      setTimeout(() => seen.push(`request ${count()}`), 10)
+      expect(versionsRepo.ungrouped(getDb())).toEqual(['vod_streams'])
+      await done
+      expect(seen).toEqual(['request 5', 'grouped'])
+      expect(count()).toBe(4)
+      expect(versionsRepo.ungrouped(getDb())).toEqual([])
+    })
+
+    it('has the films and the series of a provider imported that way, and the playlists', async () => {
+      const xtream = await import('../../src/main/xtream/index')
+      const { refreshCatalog } = await import('../../src/main/xtream/catalogService')
+      const { refreshSeries } = await import('../../src/main/xtream/seriesService')
+      const client = vi.spyOn(xtream, 'getXtreamClient').mockReturnValue({
+        getVodCategories: async () => [],
+        getVodStreams: async () => [film(14, 'Dune (2021) HD')],
+        getSeriesCategories: async () => [],
+        getSeries: async () => [show(1, 'Dark (2017)'), show(2, 'FR - Dark (2017)')],
+        close: async () => undefined
+      } as never)
+      try {
+        for (const [refresh, table] of [
+          [refreshCatalog, 'vod_streams'],
+          [refreshSeries, 'series']
+        ] as const) {
+          let between: string[] = []
+          const watch = setInterval(() => {
+            if (between.length === 0) between = versionsRepo.ungrouped(getDb())
+          }, 5)
+          await refresh(true, 'default')
+          clearInterval(watch)
+          expect(between).toEqual([table])
+          expect(versionsRepo.ungrouped(getDb())).toEqual([])
+        }
+      } finally {
+        client.mockRestore()
+      }
+      const m3u = readFileSync(join(process.cwd(), 'src/main/m3u/m3uService.ts'), 'utf8')
+      expect(m3u).toContain('await versionsRepo.importThenGroup(getDb, write)')
+    })
+
+    /** Requests one after the other, each keeping the app busy for a while. */
+    const requests = (n: number, eachMs: number, answered: () => void): void => {
+      if (n === 0) return
+      setImmediate(() => {
+        for (const until = performance.now() + eachMs; performance.now() < until;);
+        answered()
+        requests(n - 1, eachMs, answered)
+      })
+    }
+
+    it('waits for requests that take time, but not for ever', async () => {
+      let answered = 0
+      requests(6, 80, () => answered++)
+      const write = (): void => catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      await versionsRepo.importThenGroup(getDb, write)
+      expect(answered).toBe(6)
+      let over = false
+      let left = 125
+      // Ten seconds of them: without the limit of three, they would all be waited for.
+      const endless = (): void => requests(1, 80, () => over || --left === 0 || endless())
+      endless()
+      await versionsRepo.importThenGroup(getDb, write)
+      over = true
+      expect(left).toBeGreaterThan(0)
+    })
+
+    it('groups at the end of a part when a window reloaded meanwhile asked for it', async () => {
+      const seen: string[] = []
+      let told: Promise<unknown> = Promise.resolve()
+      await versionsRepo.groupingLater(async () => {
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        told = Promise.resolve(handlers[InvokeChannels.CATALOG_GROUP](undefined as never)).then(
+          () => seen.push(`told ${count()}`)
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(seen, 'the window still says it groups').toEqual([])
+        expect(count(), 'not in the middle of the part').toBe(5)
+        // Asked while the import held the app: answered before the grouping.
+        setTimeout(() => seen.push(`request ${count()}`), 10)
+      })
+      await told
+      expect(seen).toEqual(['request 5', 'told 4'])
+      // Asked once: the next part leaves its grouping for the end again.
+      await versionsRepo.groupingLater(async () => {
+        catalogRepo.upsertStreams([film(15, 'Dune (2021) SD')], 'default')
+      })
+      expect(count()).toBe(5)
+      await versionsRepo.groupPending(getDb)
+      expect(count()).toBe(4)
+    })
+
+    it('groups for a window reloaded before the part has written anything', async () => {
+      const ask = handlers[InvokeChannels.CATALOG_GROUPING_NEEDED]
+      const windows: Promise<unknown>[] = []
+      await versionsRepo.groupingLater(async () => {
+        expect(ask(undefined as never)).toEqual({
+          ok: true,
+          data: { needed: true, updating: true }
+        })
+        // Reloaded twice: both are told.
+        windows.push(versionsRepo.groupPending(getDb), versionsRepo.groupPending(getDb))
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      })
+      await Promise.all(windows)
+      expect(count()).toBe(4)
+    })
+
+    it('tells the window only once grouped, though other imports and parts come between', async () => {
+      const alone = versionsRepo.importThenGroup(getDb, () =>
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      )
+      let told: number | null = null
+      let window: Promise<void> = Promise.resolve()
+      const first = versionsRepo.groupingLater(async () => {
+        window = versionsRepo.groupPending(getDb).then(() => void (told = count()))
+        // Its pause ends during this part: the window's request must not be lost.
+        await alone
+      })
+      await alone
+      await new Promise((resolve) => setImmediate(resolve))
+      // Another part begins during the pause at the end of the first one.
+      const second = versionsRepo.groupingLater(async () => {
+        await first
+        expect(told).toBeNull()
+        expect(count()).toBe(5)
+      })
+      await second
+      await window
+      expect(told).toBe(4)
+    })
+
+    it('leaves the grouping of a part for the end of the whole update', async () => {
+      await versionsRepo.groupingLater(() =>
+        versionsRepo.importThenGroup(getDb, () =>
+          catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        )
+      )
+      expect(count()).toBe(5)
+      expect(versionsRepo.ungrouped(getDb())).toEqual(['vod_streams'])
+    })
+
+    it('goes on grouping after an import that could not be written', async () => {
+      await expect(
+        versionsRepo.importThenGroup(getDb, () => {
+          throw new Error('disk full')
+        })
+      ).rejects.toThrow('disk full')
+      catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      expect(count()).toBe(4)
+    })
+
+    it('keeps the result of an update whose grouping cannot be done, and says so', async () => {
+      const said: string[] = []
+      versionsRepo.onGroupingFailed((message) => said.push(message))
+      const broken = (): never => {
+        throw new Error('base fermée')
+      }
+      try {
+        let told: Promise<void> = Promise.resolve()
+        const update = versionsRepo.groupingLater(async () => {
+          told = versionsRepo.groupPending(broken)
+          return 'imported'
+        })
+        expect(await update).toBe('imported')
+        await told
+        const failing = versionsRepo.groupingLater(async () => {
+          void versionsRepo.groupPending(broken)
+          throw new Error('provider gone')
+        })
+        await expect(failing).rejects.toThrow('provider gone')
+      } finally {
+        versionsRepo.onGroupingFailed(null)
+      }
+      expect(said).toEqual(Array(2).fill('Copies non regroupées : base fermée'))
+    })
+
+    it('groups an import whose pause saw a longer update begin', async () => {
+      const alone = versionsRepo.importThenGroup(getDb, () =>
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      )
+      await versionsRepo.groupingLater(async () => {
+        await alone
+        expect(count()).toBe(5)
+      })
+      expect(count()).toBe(4)
+    })
+
     it('groups an update that only changed films already grouped', async () => {
       await versionsRepo.groupingLater(async () => {
         catalogRepo.upsertStreams([film(12, 'Dune (2021) SD')], 'default')
@@ -391,13 +586,22 @@ describe('one card per title', () => {
     it('answers the window: is there something to group, then group it', async () => {
       const ask = async (channel: 'CATALOG_GROUPING_NEEDED' | 'CATALOG_GROUP'): Promise<unknown> =>
         (await handlers[InvokeChannels[channel]](undefined as never)) as unknown
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: false } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: false, updating: false }
+      })
       ungroup()
       expect(count()).toBe(6)
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: true } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: true, updating: false }
+      })
       expect(await ask('CATALOG_GROUP')).toEqual({ ok: true, data: { ok: true } })
       expect(count()).toBe(4)
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: false } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: false, updating: false }
+      })
     })
   })
 

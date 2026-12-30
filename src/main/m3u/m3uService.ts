@@ -15,6 +15,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import type { ConnectionTestResult, SourceType } from '@shared/index'
 import { catalogRepo, epgRepo, getDb, liveRepo, m3uRepo, seriesRepo, settingsRepo } from '../store'
+import * as versionsRepo from '../store/versionsRepo'
 import { getM3uConfig } from '../secrets/m3uConfig'
 import { getMasterConnectionId, getSourceTypeFor } from '../secrets/connectionsStore'
 import { streamUrlTransform } from '../secrets/urlCipher'
@@ -229,7 +230,7 @@ async function doImport(sourceId: string): Promise<ParsedM3uPlaylist> {
 
   // Replace all 3 catalogue sections + encrypted stream URLs for this source in ONE atomic
   // SQLite transaction (nested repo transactions become savepoints).
-  getDb().transaction(() => {
+  const write = getDb().transaction(() => {
     catalogRepo.clearAll(sourceId)
     catalogRepo.upsertCategories(parsed.movieCategories, sourceId)
     catalogRepo.upsertStreams(parsed.movies, sourceId)
@@ -251,7 +252,8 @@ async function doImport(sourceId: string): Promise<ParsedM3uPlaylist> {
       streamUrlTransform,
       sourceId
     )
-  })()
+  })
+  await versionsRepo.importThenGroup(getDb, write)
 
   lastImportAtBySource.set(sourceId, Date.now())
   appLog.info(

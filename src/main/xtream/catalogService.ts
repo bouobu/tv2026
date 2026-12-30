@@ -11,7 +11,8 @@
  */
 
 import type { FileCheckResult, RefreshCatalogResult, VodInfo } from '@shared/index'
-import { catalogRepo, settingsRepo } from '../store'
+import { catalogRepo, getDb, settingsRepo } from '../store'
+import * as versionsRepo from '../store/versionsRepo'
 import { probeFileSize } from '../quality/fileProbe'
 import { probeMedia } from '../quality/mediaProbe'
 import { resolveMpvBinary } from '../player/mpvBinary'
@@ -70,7 +71,7 @@ export async function refreshCatalog(
 
         const streams = await client.getVodStreams()
         // Bulk upsert happens in a single DB transaction inside the repo.
-        catalogRepo.upsertStreams(streams, sid)
+        await versionsRepo.importThenGroup(getDb, () => catalogRepo.upsertStreams(streams, sid))
 
         const counts = catalogRepo.catalogCounts([sid])
         return {

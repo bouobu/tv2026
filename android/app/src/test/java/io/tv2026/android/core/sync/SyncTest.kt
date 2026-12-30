@@ -9,7 +9,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -209,8 +212,10 @@ class SyncTest {
             // A second serve() keeps the same server.
             assertEquals(port, nodeA.serve(scope, 0))
             nodeA.startPairing("111111", 60_000)
-            // Two waves of 4 at once (the server takes 4 connections at a time).
+            // Two waves of 4 at once (the server takes 4 connections at a time, and frees a
+            // place just after its answer: the next wave would be dropped without a try).
             val wrong = (0 until 2).flatMap { wave ->
+                nodeA.awaitFreePlaces()
                 (0 until 4).map { i ->
                     scope.async { runCatching { nodeB.pair("127.0.0.1", port, "2222%d%d".format(wave, i)) }.exceptionOrNull() }
                 }.awaitAll()
@@ -218,12 +223,19 @@ class SyncTest {
             assertTrue(wrong.all { it is SyncException })
             assertEquals(1, closed.get())
             // Even the right code is refused now.
+            nodeA.awaitFreePlaces()
             val e = runCatching { nodeB.pair("127.0.0.1", port, "111111") }.exceptionOrNull()
             assertTrue(e is PairException && !e.guessed)
             assertNull(b.store.h)
         } finally {
             nodeA.stop(); scope.cancel()
         }
+    }
+
+    /** Waits until the server has all its places free. */
+    private suspend fun SyncNode.awaitFreePlaces() {
+        val slots = SyncNode::class.java.getDeclaredField("slots").apply { isAccessible = true }.get(this) as Semaphore
+        withTimeout(10_000) { while (slots.availablePermits < 4) delay(5) }
     }
 
     /**
