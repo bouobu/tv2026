@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FavoriteItem, WatchProgress } from '@shared/index'
 import { syncTvHistory, type TvSyncStore } from '@main/remoteServer/tvSync'
 
@@ -325,6 +325,10 @@ describe('TV history sync (PC mode <-> standalone mode)', () => {
 })
 
 describe('« Ma liste » after a TV was used while the PC was off', () => {
+  // The clock stands still: the TV's hour is compared with the PC's.
+  beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(Date.now()))
+  afterEach(() => void vi.restoreAllMocks())
+
   it('says what was watched, when, once the stars of the TV are in', () => {
     const pc = new Pc()
     const said: unknown[][] = []
