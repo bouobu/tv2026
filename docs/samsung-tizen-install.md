@@ -11,7 +11,7 @@ Ce guide explique comment installer le client dédié **Zapp** directement sur v
 | Mode | Quand il s’active | Ce qui fonctionne |
 |---|---|---|
 | **🖥 Mode PC (recommandé)** | Automatique dès que le PC est allumé (Zapp réduit dans la barre des tâches, écran PC éteint possible) | **Tout** : Bibliothèque locale (films téléchargés sur le PC), catalogue IPTV, synchro Reprendre/Favoris avec PC & iPhone, conversion audio **DTS / TrueHD → Dolby 5.1 / AAC** sur le PC (~2 % CPU), verrou 1 connexion. |
-| **⚡ Mode Autonome (PC éteint)** | Automatique si le PC est éteint (ou seul sans jamais configurer de PC), après saisie unique de vos accès Xtream dans `⚙ Connexion` | **Films, Séries et Direct IPTV** en direct depuis votre fournisseur, recherche, Favoris & Reprendre **partagés avec le PC** : la TV en garde une copie, et renvoie au PC, dès son retour, ce que vous avez regardé sans lui (source principale Xtream uniquement). *(Limites PC éteint : pas d’accès aux fichiers du disque dur PC, pistes audio uniquement DTS/TrueHD non décodées par Samsung 2020.)* |
+| **⚡ Mode Autonome (PC éteint)** | Automatique si le PC est éteint (ou seul sans jamais configurer de PC), après saisie unique de vos accès Xtream dans `Réglages → TV` | **Films, Séries et Direct IPTV** en direct depuis votre fournisseur, recherche, Favoris & Reprendre **partagés avec le PC** : la TV en garde une copie, et renvoie au PC, dès son retour, ce que vous avez regardé sans lui (source principale Xtream uniquement). *(Limites PC éteint : pas d’accès aux fichiers du disque dur PC, pistes audio uniquement DTS/TrueHD non décodées par Samsung 2020.)* |
 
 Vous pouvez basculer ou **Reconnecter au PC** en 1 clic depuis le menu latéral de la TV dès que vous rallumez le PC.
 
@@ -36,7 +36,7 @@ Dans **Zapp → Réglages → Application → Télécommande sur téléphone** :
 Si ce n’est pas déjà fait, ouvrez **PowerShell en administrateur** sur Windows et exécutez :
 
 ```powershell
-New-NetFirewallRule -DisplayName "TV2026 Serveur Local" -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "Zapp Serveur Local" -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -Action Allow
 ```
 
 *(Assurez-vous que votre connexion Wi-Fi/Ethernet Windows est bien définie en profil **Privé** et non Public.)*
@@ -119,7 +119,7 @@ npm run tizen:package
    - Cliquez **Connecter au PC**.
    - **Bonus automatique** : dès la connexion au PC réussie, vos accès Xtream sont synchronisés automatiquement (chiffrés en AES-256-GCM) pour que le **Mode Autonome (PC éteint)** fonctionne tout seul sans rien ressaisir !
 3. **Onglet « TV » (PC éteint — sans PC)** :
-   - Si vous utilisez la TV sans jamais la connecter à un PC, ouvrez **⚙ Connexion → Mode Autonome** et saisissez manuellement votre serveur Xtream, identifiant et mot de passe.
+   - Si vous utilisez la TV sans jamais la connecter à un PC, choisissez cet onglet au premier lancement (ou plus tard **Réglages → TV → Configurer la connexion TV**) et saisissez manuellement votre serveur Xtream, identifiant et mot de passe.
 4. **Au quotidien** : à chaque lancement, la TV vérifie en 2 secondes si le PC est allumé. Si oui → mode PC complet ; sinon → bascule automatique en mode autonome IPTV !
 
 ---

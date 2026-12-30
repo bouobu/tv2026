@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { DESKTOP_TRAY_ICON_PNG } from '../../src/main/remoteServer/iconPng'
 
 /** L'app s'appelle « Zapp » partout où l'utilisateur la lit ; « TV2026 » reste un identifiant. */
 const ROOT = join(__dirname, '../..')
@@ -53,6 +55,17 @@ describe('nom affiché', () => {
     expect(source('src/main/index.ts')).toContain(
       "setAppUserModelId('io.github.charles331.tv2026')"
     )
+    expect(source('tizen-app/config.xml')).toContain(
+      '<tizen:application id="TV2026App0.TV2026" package="TV2026App0"'
+    )
+    expect(JSON.parse(source('webos-app/appinfo.json')).id).toBe('com.tv2026.app')
+  })
+
+  it('ne déplace pas le dossier des données, qu’Electron nomme d’après l’app', () => {
+    // `productName` dans package.json, ou un de ces appels, ouvrirait une app vide.
+    expect(JSON.parse(source('package.json'))).not.toHaveProperty('productName')
+    const moving = /\.(setName|setPath)\(|\bapp\.name\s*=[^=]|--user-data-dir/
+    expect(files('src/main').filter((file) => moving.test(source(file)))).toEqual([])
   })
 
   it('installe l’app sous le nom de Zapp', () => {
@@ -60,5 +73,16 @@ describe('nom affiché', () => {
     expect(builder).toMatch(/^ {2}shortcutName: Zapp$/m)
     expect(builder).toMatch(/^ {2}uninstallDisplayName: Zapp \$\{version\}$/m)
     expect(builder).toMatch(/^ {6}Name: Zapp$/m)
+    expect(source('tizen-app/config.xml')).toContain('<name>Zapp</name>')
+    expect(JSON.parse(source('webos-app/appinfo.json')).title).toBe('Zapp')
+  })
+
+  it('garde le logo de Zapp sur le PC', () => {
+    // Empreintes de ce qu'écrit scripts/build-phone-icons.mjs, à changer avec le logo.
+    const print = (data: Buffer): string =>
+      createHash('sha256').update(data).digest('hex').slice(0, 16)
+    expect(print(readFileSync(join(ROOT, 'build/icon.png')))).toBe('7954d8849e6025dd')
+    expect(print(readFileSync(join(ROOT, 'build/icon.ico')))).toBe('9fa9cbaf0849a007')
+    expect(print(DESKTOP_TRAY_ICON_PNG)).toBe('e1baf85560396729')
   })
 })
