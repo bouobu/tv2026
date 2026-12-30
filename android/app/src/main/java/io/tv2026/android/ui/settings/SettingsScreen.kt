@@ -63,6 +63,19 @@ data class SettingsUiState(
     val error: String? = null,
 )
 
+/**
+ * What the form adds after saving a provider whose address the other devices of the
+ * household can't read (an underscore or an accent in the server's name): said, not
+ * silently left out. [before]: the address this provider had, null for a new one. A
+ * provider they already have is not theirs to add by hand: they keep it as it was.
+ */
+internal fun unsharedAddressNote(url: String, before: String?): String = when {
+    ProviderSource.validUrl(url) -> ""
+    before != null && ProviderSource.validUrl(before) ->
+        " Vos autres appareils ne savent pas lire cette adresse : la modification reste sur cet appareil, et ils gardent ce fournisseur tel qu’ils l’ont."
+    else -> " Cette adresse ne peut pas être partagée avec vos autres appareils : ajoutez-y ce fournisseur à la main."
+}
+
 class SettingsViewModel(
     private val repo: CatalogRepository,
     private val updater: io.tv2026.android.core.data.CatalogUpdater,
@@ -96,10 +109,9 @@ class SettingsViewModel(
     /** [id] null: a new provider. [onDone] after a successful check (closes the form). */
     fun save(id: Int?, name: String, baseUrl: String, username: String, password: String, onDone: () -> Unit) = run("Vérification…") {
         val url = normalizeUrl(baseUrl)
+        val before = id?.let { edited -> providers.value.firstOrNull { it.id == edited }?.baseUrl }
         val info = repo.saveProvider(id, name, url, username.trim(), password)
-        // It works here, but the other devices of the household can't read such an address
-        // (an underscore or an accent in the server's name): said, not silently left out.
-        val alone = if (ProviderSource.validUrl(url)) "" else " Cette adresse ne peut pas être partagée avec vos autres appareils : ajoutez-y ce fournisseur à la main."
+        val alone = unsharedAddressNote(url, before)
         _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».$alone") }
         onDone()
     }
