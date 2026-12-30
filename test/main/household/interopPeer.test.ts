@@ -10,6 +10,8 @@
  *  3. A second PC node shows a code; an Android node types a wrong one, then the right one.
  *  4. A third PC node and an Android node exchange providers through each app's real
  *     provider source: one set up on each side, then a change and a removal made on the PC.
+ *  5. A fourth PC node and an Android node exchange resume points and « Vu » marks through
+ *     each app's real sources: read by the other, carried on there, finished, removed.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,6 +23,13 @@ import {
   type LocalAccount
 } from '@main/household/accounts'
 import { SyncEngine } from '@main/household/engine'
+import {
+  ResumeSource,
+  WatchedSource,
+  type MediaKind,
+  type MediaRow,
+  type MediaStore
+} from '@main/household/media'
 import { SyncNode } from '@main/household/node'
 import { MemoryRecordStore } from '@main/household/records'
 import { Device, MemStore, REVERSING_BOX } from './helpers'
@@ -44,6 +53,22 @@ const TABLET_ACCOUNT: Account = {
   baseUrl: 'http://Box.example/portail',
   username: 'user-tab',
   password: '\tmot de passe\u2028 '
+}
+
+/** The PC's one table of films and episodes, in memory. */
+class Rows implements MediaStore {
+  private readonly rows = new Map<string, MediaRow>()
+  private at = (sourceId: string, kind: MediaKind, itemId: number): string =>
+    `${sourceId}/${kind}/${itemId}`
+  all = (): MediaRow[] => [...this.rows.values()].map((r) => ({ ...r }))
+  get = (sourceId: string, kind: MediaKind, itemId: number): MediaRow | null => {
+    const row = this.rows.get(this.at(sourceId, kind, itemId))
+    return row ? { ...row } : null
+  }
+  put = (row: MediaRow): void =>
+    void this.rows.set(this.at(row.sourceId, row.kind, row.itemId), { ...row })
+  remove = (sourceId: string, kind: MediaKind, itemId: number): void =>
+    void this.rows.delete(this.at(sourceId, kind, itemId))
 }
 
 async function waitFor<T>(name: string): Promise<T> {
@@ -204,6 +229,100 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     expect([...saved.keys()]).toEqual([theirs])
     expect(await engine.scan()).toBe(false)
     third.stop()
+
+    // 5. Resume points and « Vu » marks, through the real sources of each app.
+    const rows = new Rows()
+    const accounts = { identities: (): [string, string][] => [['c1', mine]] }
+    const watching = new SyncEngine(
+      new MemoryRecordStore(),
+      [new ResumeSource(rows, accounts), new WatchedSource(rows, accounts)],
+      () => 'pc4',
+      () => Date.now(),
+      REVERSING_BOX
+    )
+    // Two hours ago: what is removed later on is removed after it was watched.
+    const at = Date.now() - 120 * 60_000
+    const minutes = (n: number): number => at + n * 60_000
+    const seen = (itemId: number, over: Partial<MediaRow>): void =>
+      rows.put({
+        sourceId: 'c1',
+        kind: 'movie',
+        itemId,
+        positionSecs: 0,
+        durationSecs: 5400,
+        watched: false,
+        updatedAt: at,
+        name: `Film ${itemId}`,
+        image: null,
+        ext: 'mkv',
+        seriesId: null,
+        hhProgress: null,
+        hhProgressFp: null,
+        hhWatched: null,
+        hhIdentity: null,
+        ...over
+      })
+    const film = (itemId: number): MediaRow | null => rows.get('c1', 'movie', itemId)
+    const episode = (itemId: number): MediaRow | null => rows.get('c1', 'series', itemId)
+    seen(7, { positionSecs: 1200, name: 'Film "du PC"', image: 'http://img.example/7.jpg' })
+    seen(31, {
+      kind: 'series',
+      seriesId: 4,
+      name: 'Série du PC S01E03',
+      positionSecs: 600.5,
+      durationSecs: 2400
+    })
+    seen(8, { watched: true })
+    // Started on both sides before they meet: the last one watched stands.
+    seen(11, { positionSecs: 3000, updatedAt: minutes(10) })
+    seen(12, { positionSecs: 100 })
+    expect(await watching.scan()).toBe(true)
+    const fourth = new SyncNode(new MemStore({ id: 'pc4', name: 'pc4' }), watching, {
+      allowLoopback: true
+    })
+    const fourthPort = await fourth.serve(0)
+    fourth.startPairing('141421', 60_000)
+    say('pc-watching.json', { port: fourthPort, code: '141421', identity: mine, at })
+
+    await waitFor('android-watching.json')
+    expect(film(9)).toMatchObject({
+      name: 'Film de la TV',
+      positionSecs: 90.5,
+      durationSecs: 6000,
+      ext: 'mp4',
+      watched: false,
+      updatedAt: at
+    })
+    expect(episode(41)).toMatchObject({
+      name: 'Série é€ S02E05',
+      image: 'http://img.example/41.jpg',
+      seriesId: 5,
+      positionSecs: 300,
+      watched: false
+    })
+    expect(episode(42)).toMatchObject({ watched: true, seriesId: 5 })
+    expect(film(11)).toMatchObject({ positionSecs: 3000 })
+    expect(film(12)).toMatchObject({ positionSecs: 2000, updatedAt: minutes(10) })
+    expect(film(8)).toMatchObject({ watched: true })
+    expect(await watching.scan(), 'nothing is sent back as a change').toBe(false)
+
+    // Carried on here, finished here, and a mark taken off here.
+    rows.put({ ...episode(41)!, positionSecs: 420, updatedAt: minutes(20) })
+    rows.put({ ...film(9)!, positionSecs: 0, watched: true, updatedAt: minutes(20) })
+    rows.remove('c1', 'series', 42)
+    expect(await watching.scan()).toBe(true)
+    say('pc-watching-changed.json', {})
+
+    await waitFor('android-watching-done.json')
+    expect(film(7), 'removed on the TV').toBeNull()
+    expect(episode(31), 'finished on the TV').toMatchObject({ watched: true })
+    expect(film(11), 'carried on on the TV').toMatchObject({ positionSecs: 3300 })
+    expect(film(9)).toMatchObject({ watched: true })
+    expect(episode(41)).toMatchObject({ positionSecs: 420, name: 'Série é€ S02E05' })
+    expect(episode(42)).toBeNull()
+    expect(film(8)).toMatchObject({ watched: true })
+    expect(await watching.scan()).toBe(false)
+    fourth.stop()
     say('pc-done.json', { ok: true })
   }, 90_000)
 })
