@@ -28,6 +28,8 @@ export interface PlaybackProgressSink {
 
 /** Closer than this to where it stood, the player has not been watched (a start lands on a key frame). */
 const SAME_PLACE_SECS = 2
+/** A start lands on the key frame before the resume point: no further back than this. */
+const LANDING_BACK_SECS = 30
 
 export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
   const changed = (): void => emit(EventChannels.PROGRESS_CHANGED, {})
@@ -83,16 +85,23 @@ export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
       const kind = req.mediaKind ?? 'movie'
       if (req.streamId == null || (kind !== 'movie' && kind !== 'series')) return
       const update = progressUpdate(positionSecs, durationSecs, ended)
-      // A film opened at its resume point starts on the key frame before it, however far
-      // back that is: the first report at or before that point is where the player landed,
-      // not something watched.
-      if (landing && stood?.of === of(req) && positionSecs <= stood.at) {
-        stood = { of: stood.of, at: positionSecs }
+      // A film opened at its resume point starts on the key frame before it: the first
+      // report a little before that point is where the player landed, not something
+      // watched. Only a little before: a report from much further back is not a landing
+      // (a player that says 0 before its start seek has landed, or a jump back by the
+      // person), and the landing is still to come.
+      if (landing && stood?.of === of(req)) {
+        const back = stood.at - positionSecs
+        if (back >= 0 && back <= LANDING_BACK_SECS) stood = { of: stood.of, at: positionSecs }
+        if (back <= LANDING_BACK_SECS) landing = false
+      } else {
+        landing = false
       }
-      landing = false
       const still =
         !ended && stood?.of === of(req) && Math.abs(positionSecs - stood.at) < SAME_PLACE_SECS
       if (update && !still) {
+        // Something watched is saved: whatever comes next is no longer the landing.
+        landing = false
         stood = { of: of(req), at: positionSecs }
         progressRepo.saveProgress({
           ...snapshot(req, kind),

@@ -63,18 +63,44 @@ describe('the player’s reports', () => {
     expect(saved).toEqual([])
   })
 
-  it('takes the key frame the player landed on, however far before the resume point, as where it stood', () => {
+  it('takes the key frame the player landed on, some seconds before the resume point, as where it stood', () => {
     const req = film({ startSecs: 1200 })
     sink.started(req)
     // Six seconds before: the first report. Paused and closed there: nothing watched.
     sink.position(req, 1194, 5400, playing)
     sink.position(req, 1194.5, 5400, closing)
     expect(saved).toEqual([])
+    // Up to thirty seconds before is a landing.
+    sink.started(req)
+    sink.position(req, 1170, 5400, closing)
+    expect(saved).toEqual([])
+    // Further back is not: the person went back, and that is saved.
+    sink.started(req)
+    sink.position(req, 1169, 5400, closing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([1169])
+    saved.length = 0
     // Only the first report is a landing: going back later is the person's doing.
     sink.started(req)
     sink.position(req, 1201, 5400, playing)
     sink.position(req, 1190, 5400, closing)
     expect(saved.map((s) => s.positionSecs)).toEqual([1190])
+  })
+
+  it('waits for the landing when the player first says the start of the file', () => {
+    const req = film({ startSecs: 1200 })
+    sink.started(req)
+    // Before its start seek has landed the player reports 0, twice; then the key frame.
+    sink.position(req, 0, 5400, playing)
+    sink.position(req, 0.4, 5400, playing)
+    sink.position(req, 1194, 5400, playing)
+    // Closed there at once: nothing was watched, nothing is dated now.
+    sink.position(req, 1194.2, 5400, closing)
+    expect(saved).toEqual([])
+    // Once something watched is saved, a place a little before it is no landing.
+    sink.started(req)
+    sink.position(req, 600, 5400, playing)
+    sink.position(req, 598, 5400, closing)
+    expect(saved.map((s) => s.positionSecs)).toEqual([600, 598])
   })
 
   it('does not take a film for another that stood at the same second', () => {
