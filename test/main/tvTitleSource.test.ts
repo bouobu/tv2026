@@ -91,18 +91,23 @@ function tv(answers: Record<string, unknown>) {
     ...el('tvGuideOut').querySelectorAll(selector)
   ]
   const asked: string[] = []
+  const pc = { off: false }
   const posted: [string, Json][] = []
   const play = vi.fn()
+  let direct = false
   const window = {
     addEventListener() {},
     TV2026Player: { play, isActive: () => false },
     TV2026Xtream: null,
     TV2026Api: {
       loadConfig: () => null,
-      isDirectMode: () => false,
-      hasDirectConfig: () => false,
+      isDirectMode: () => direct,
+      hasDirectConfig: () => true,
+      setMode: (mode: string) => void (direct = mode === 'direct'),
       get: async (url: string) => {
         asked.push(url)
+        if (!direct && pc.off)
+          throw Object.assign(new Error('PC injoignable'), { networkError: true })
         return structuredClone(answers[url.split('?')[0]!] ?? {})
       },
       post: async (url: string, body: Json) => {
@@ -111,24 +116,30 @@ function tv(answers: Record<string, unknown>) {
       }
     }
   }
-  const { loadSection } = new Function(
+  const { loadSection, S } = new Function(
     'window',
     'document',
     'localStorage',
     'setInterval',
     'setTimeout',
-    `${state}${APP.slice(start, end)}\nreturn { loadSection: loadSection }`
+    `${state}${APP.slice(start, end)}\nreturn { loadSection: loadSection, S: S }`
   )(
     window,
     { getElementById: el, body: { contains: () => false }, activeElement: null },
     { getItem: () => null, setItem() {}, removeItem() {} },
     () => 0,
     () => 0
-  ) as { loadSection: (section: string, reset: boolean) => Promise<void> }
+  ) as {
+    loadSection: (section: string, reset: boolean) => Promise<void>
+    S: { detailOpen: boolean }
+  }
   return {
     el,
     posted,
     play,
+    pc,
+    pageOpen: () => S.detailOpen,
+    standalone: () => direct,
     /** What was asked about one title. */
     titles: () => asked.filter((u) => /^\/api\/(movie|series)\?/.test(u)),
     open: async (section: string) => {
@@ -285,6 +296,21 @@ describe('the TV app says the source of a title', () => {
     await t.el('tvGuideOut').querySelectorAll('[data-gchip]')[0]!.click()
     await t.cards('[data-live-id]')[0]!.click()
     expect(t.play.mock.calls[0]![0]).toEqual({ type: 'live', id: 4, sourceId: 'b' })
+  })
+
+  it('closes the page of a title when the TV goes on without the PC', async () => {
+    const t = tv({
+      '/api/browse': { items: [film(7, 'a')], total: 90, categories: [] },
+      '/api/movie': { ...film(7, 'a'), favorite: false, local: false }
+    })
+    await t.open('movies')
+    await t.cards('.poster-card')[0]!.click()
+    expect(t.pageOpen()).toBe(true)
+    // « Afficher plus » does not get its answer while the page is open.
+    t.pc.off = true
+    await t.el('tvLoadMore').click()
+    await settle()
+    expect([t.standalone(), t.pageOpen()]).toEqual([true, false])
   })
 
   it('says nothing of a source when there is none (TV mode)', async () => {

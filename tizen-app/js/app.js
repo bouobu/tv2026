@@ -1082,6 +1082,8 @@
       var canFallback = !window.TV2026Api.isDirectMode() && err && err.networkError;
       if (canFallback && window.TV2026Api.hasDirectConfig()) {
         window.TV2026Api.setMode('direct');
+        // Its title is named by the PC's source, which this mode does not know.
+        if (S.detailOpen) closeDetail();
         refreshModeUi();
         toast('PC injoignable — bascule automatique en mode TV.');
         void loadSection(sec === 'library' ? 'movies' : sec, true, focusTarget === 'hero' ? 'hero' : undefined);

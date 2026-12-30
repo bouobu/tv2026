@@ -329,6 +329,50 @@ describe('/api/favorite : le fournisseur du titre', () => {
   })
 })
 
+describe('/api/progress : un fichier de la Bibliothèque', () => {
+  it.each([
+    ['movie', 'movie'],
+    ['episode', 'series']
+  ] as const)(
+    'rend à la TV la ligne du fichier, pas celle du même numéro ailleurs : %s',
+    async (type, kind) => {
+      const rows = new Map<string, WatchProgress>()
+      const key = (k: string, id: number, sourceId = 'default'): string => `${k}/${id}/${sourceId}`
+      // Le titre 7 du fournisseur principal est commencé ; le fichier est le titre 7 du second.
+      rows.set(key(kind, 7), progress({ kind, itemId: 7, sourceId: 'default', positionSecs: 1800 }))
+      const file = (sourceId: string): object => ({
+        id: 1,
+        kind: type,
+        streamId: 7,
+        seriesId: kind === 'series' ? 3 : null,
+        sourceId,
+        title: 'x',
+        image: null,
+        containerExtension: 'mkv'
+      })
+      const api = await start({
+        getMasterConnectionId: () => 'default',
+        getLibraryItem: ((id: number) =>
+          file(id === 1 ? 'b' : 'default')) as RemoteServerDeps['getLibraryItem'],
+        saveProgress: ((p) =>
+          void rows.set(
+            key(p.kind, p.itemId, p.sourceId),
+            progress(p)
+          )) as RemoteServerDeps['saveProgress'],
+        getProgress: ((k, id, s) =>
+          rows.get(key(k, id, s)) ?? null) as RemoteServerDeps['getProgress']
+      })
+      const save = (id: number): Promise<unknown> =>
+        api.tvPost('/api/progress', { type: 'library', id, positionSecs: 60, durationSecs: 6000 })
+      expect(await save(1)).toEqual({ ok: true })
+      expect(rows.get(key(kind, 7, 'b'))?.positionSecs).toBe(60)
+      expect(rows.get(key(kind, 7))?.positionSecs).toBe(1800)
+      // Un fichier du fournisseur principal, celui de la TV : elle garde sa ligne.
+      expect(await save(2)).toMatchObject({ entry: { kind, id: 7, positionSecs: 60 } })
+    }
+  )
+})
+
 describe('/api/resume : épisode dont la série est inconnue', () => {
   const orphan = (over: Partial<WatchProgress> = {}) =>
     progress({ kind: 'series', itemId: 901, seriesId: null, ...over })

@@ -242,12 +242,15 @@ describe('TV history sync (PC mode <-> standalone mode)', () => {
     await tv.api.post('/api/favorite', { kind: 'movie', id: 42, sourceId: 'other', favorite: true, title: 'x' })
     tv.shared = true
     await tv.api.post('/api/favorite', { kind: 'movie', id: 43, sourceId: 'default', favorite: true, title: 'y' })
+    // An older PC says nothing of it: kept, as before.
+    tv.shared = undefined
+    await tv.api.post('/api/favorite', { kind: 'movie', id: 44, favorite: true, title: 'z' })
     tv.on = false
     await expect(save('other', 2000)).rejects.toThrow()
     await tv.standalone()
     await save('other', 3000)
     expect(await tv.resume()).toEqual([[42, 300]])
-    expect(await tv.stars()).toEqual([43])
+    expect((await tv.stars()).sort()).toEqual([43, 44])
     // Its own goes on.
     await save('default', 400)
     expect(await tv.resume()).toEqual([[42, 400]])
