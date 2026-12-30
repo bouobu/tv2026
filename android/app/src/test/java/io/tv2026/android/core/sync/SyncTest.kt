@@ -490,6 +490,40 @@ class SyncTest {
         assertTrue(engine.since(0).first.filter { it.key != "other" }.none { it.value == null })
     }
 
+    @Test fun providerTypedOnTwoDevices_withAHostOthersCannotRead_staysOnBoth() = runBlocking {
+        // An earlier version sent every provider: each device where the person typed this one
+        // by hand has held its own record of it ever since.
+        val text = """{"name":"Maison","baseUrl":"http://my_panel.example","username":"u","password":"p"}"""
+        class Dev(val id: String, at: Long) {
+            val saved = mutableMapOf("same" to ProviderSource.Account("Maison", "http://my_panel.example", "u", "p"))
+            val dao = FakeSyncDao()
+            lateinit var engine: SyncEngine
+            val source = ProviderSource(
+                list = { saved.map { it.value.copy(identity = it.key) } },
+                save = { identity, a -> saved[identity] = a },
+                remove = { saved.remove(it) },
+                held = { engine.heldValue(SyncTypes.PROVIDER, it) },
+            )
+            var clock = 1000L
+            init {
+                engine = SyncEngine(dao, listOf(source), { id }, { clock++ })
+                runBlocking { dao.put(SyncRecord(SyncTypes.PROVIDER, "same", text, at, id), false) }
+            }
+        }
+        val box = Dev("box", 10)
+        val phone = Dev("phone", 20)
+        assertFalse("no removal recorded on the first", box.engine.scan())
+        assertFalse("nor on the second", phone.engine.scan())
+        phone.engine.merge(box.engine.since(0).first)
+        box.engine.merge(phone.engine.since(0).first)
+        assertFalse(box.engine.scan())
+        assertFalse(phone.engine.scan())
+        for (d in listOf(box, phone)) {
+            assertEquals("still set up on ${d.id}", setOf("same"), d.saved.keys)
+            assertTrue(d.engine.since(0).first.none { it.value == null })
+        }
+    }
+
     @Test fun providerWithARefusedAddress_isNotKept_andNeverSentBackAsARemoval() = runBlocking {
         val saved = mutableMapOf<String, ProviderSource.Account>()
         val source = ProviderSource(
