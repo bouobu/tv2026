@@ -10,7 +10,8 @@ import {
   recordStartSecs,
   recordStopSecs,
   isNotifyMode,
-  isRecordMode
+  isRecordMode,
+  playbackHoldsConnection
 } from '../../src/main/reminders/schedulerLogic'
 
 /** Build a reminder with sane defaults; override per test. */
@@ -186,5 +187,20 @@ describe('computeDueActions', () => {
     const out = computeDueActions([r], 4720, 60, 120)
     expect(out.missed.map((x) => x.id)).toEqual([8])
     expect(out.toStartRecording).toHaveLength(0)
+  })
+})
+
+describe('playbackHoldsConnection', () => {
+  it('is true while a stream is opened, played, paused or resumed', () => {
+    for (const state of ['loading', 'reconnecting', 'playing', 'paused'] as const) {
+      expect(playbackHoldsConnection({ source: 'stream', state })).toBe(true)
+      expect(playbackHoldsConnection({ source: 'local', state })).toBe(false)
+    }
+  })
+
+  it('is false once it is over, even with an error still on screen: the recording starts', () => {
+    for (const state of ['idle', 'ended', 'error'] as const) {
+      expect(playbackHoldsConnection({ source: 'stream', state })).toBe(false)
+    }
   })
 })

@@ -27,7 +27,7 @@ import { appLog } from '../log/logger'
 import { buildLiveRecordingPath } from '../downloads/helpers'
 import { playerController } from '../player/PlayerController'
 import { recordingController, RecordingError } from '../player/RecordingController'
-import { computeDueActions } from './schedulerLogic'
+import { computeDueActions, playbackHoldsConnection } from './schedulerLogic'
 import { alertChannel } from './alertChannel'
 import { isTvMode } from '../app/tvMode'
 
@@ -290,8 +290,7 @@ export class ReminderScheduler {
 
   /** Whether live/stream playback currently holds the single connection. */
   private isPlaybackHoldingConnection(): boolean {
-    const status = playerController.getStatus()
-    return status.source === 'stream' && status.state !== 'idle' && status.state !== 'ended'
+    return playbackHoldsConnection(playerController.getStatus())
   }
 
   /**

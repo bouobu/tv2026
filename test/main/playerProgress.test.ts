@@ -283,6 +283,43 @@ describe('PlayerController — watch progress', () => {
     expect(ipc.commands).toContainEqual(['set_property', 'pause', false])
   })
 
+  it('gives the connection back when nothing came', async () => {
+    await player.play({ ...MOVIE, startSecs: 3000 })
+    expect(connectionLock.isBusy()).toBe(true)
+    await nothingTwice(h.ipcs[0], 3000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(connectionLock.isBusy()).toBe(false)
+  })
+
+  it('is not fooled by a jump landing just short of the end', async () => {
+    await player.play({ ...LOCAL, startSecs: 3000 })
+    const ipc = h.ipcs[0]
+    ipc.emit('property-change', { name: 'duration', data: 6000 })
+    tick(ipc, 3000, 5999.9)
+    expect(player.getStatus().positionSecs).toBe(3000)
+  })
+
+  it('does not end an episode opened in its credits when nothing comes', async () => {
+    await player.play({ ...EPISODE, startSecs: 5600 })
+    nothingAt(h.ipcs[0], 5600)
+    expect(player.getStatus().state).toBe('error')
+    expect(reports).toEqual([])
+  })
+
+  it('does not end a cut film whose reload gives one position and no length', async () => {
+    await player.play(MOVIE)
+    const ipc = h.ipcs[0]
+    playing(ipc, 2900)
+    for (let p = 2901; p <= 3000; p++) tick(ipc, p)
+    eof(ipc)
+    await vi.advanceTimersByTimeAsync(5000)
+    ipc.emit('property-change', { name: 'duration', data: null })
+    tick(ipc, 2998)
+    eof(ipc)
+    expect(player.getStatus().state).toBe('error')
+    expect(reports.some((r) => r.ended)).toBe(false)
+  })
+
   it('does not resume by itself a film the person had paused', async () => {
     await player.play(MOVIE)
     const ipc = h.ipcs[0]

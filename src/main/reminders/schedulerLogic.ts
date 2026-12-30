@@ -12,7 +12,15 @@
  * Times are Unix epoch SECONDS throughout (matching the EPG / DB columns).
  */
 
-import type { Reminder, ReminderMode } from '@shared/index'
+import type { PlayerStatus, Reminder, ReminderMode } from '@shared/index'
+
+/**
+ * True while a stream being played holds the provider's connection. Not on `error`: mpv is
+ * gone, only its message stays on screen, and a recording must not be missed for it.
+ */
+export function playbackHoldsConnection(status: Pick<PlayerStatus, 'source' | 'state'>): boolean {
+  return status.source === 'stream' && !['idle', 'ended', 'error'].includes(status.state)
+}
 
 /** True when the reminder's mode includes a native notification. */
 export function isNotifyMode(mode: ReminderMode): boolean {

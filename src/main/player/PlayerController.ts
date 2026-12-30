@@ -99,7 +99,7 @@ const PROGRESS_REPORT_MS = 10_000
 /** mpv (`--keep-open`) pauses by itself just before it reports the end of the file. */
 const END_PAUSE_MS = 500
 const STREAM_EMPTY =
-  'Le fournisseur n’a rien renvoyé à cet endroit. Votre position est gardée : réessayez plus tard.'
+  'Le fournisseur n’envoie plus rien à cet endroit. Votre position est gardée : réessayez plus tard.'
 const FILE_EMPTY = 'Rien n’a pu être lu à cet endroit du fichier. Votre position est gardée.'
 const ARCHIVE_UNAVAILABLE =
   'Rattrapage indisponible : le fournisseur n’a pas renvoyé l’archive de ce programme.'
