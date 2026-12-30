@@ -219,7 +219,7 @@ class SyncManager(
         if (on) {
             scope.launch(Dispatchers.IO) {
                 announce()
-                if (prefs.household() != null) { scanAndSend(); syncAll() }
+                if (prefs.household() != null) { retryWaiting(); scanAndSend(); syncAll() }
             }
             loop = scope.launch(Dispatchers.IO) {
                 var nextCheck = System.currentTimeMillis() + CHECK_MS
@@ -228,7 +228,7 @@ class SyncManager(
                     withTimeoutOrNull(minOf(dueAt, nextCheck) - now) { wake.receive() }
                     val t = System.currentTimeMillis()
                     if (t >= dueAt) { dueAt = Long.MAX_VALUE; scanAndSend() }
-                    if (t >= nextCheck) { nextCheck = t + CHECK_MS; syncAll() }
+                    if (t >= nextCheck) { nextCheck = t + CHECK_MS; retryWaiting(); syncAll() }
                 }
             }
         } else {
@@ -276,6 +276,16 @@ class SyncManager(
         } else pairingHosts.update { m -> m - f.name }
         val h = prefs.household() ?: return
         if (f.tag == h.tag) scope.launch(Dispatchers.IO) { syncWithPeer(f.host, f.port) }
+    }
+
+    /**
+     * What arrived and could not be applied then (a failed write, a setting an older version
+     * didn't know) is tried again: when the app comes back on screen and at each check.
+     * Without this it would stay behind on this device with nothing said.
+     */
+    private suspend fun retryWaiting() {
+        if (prefs.household() == null) return
+        runCatching { engine.retryPending() }.onFailure { Log.w(TAG, "retry: ${it::class.simpleName}") }
     }
 
     private suspend fun scanAndSend() {

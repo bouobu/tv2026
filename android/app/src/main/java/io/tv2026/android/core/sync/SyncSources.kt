@@ -116,8 +116,15 @@ class ProviderSource(
     @Serializable
     data class Account(val name: String, val baseUrl: String, val username: String, val password: String, val identity: String = "")
 
+    /**
+     * Only what every device keeps: an address the check below accepts (an account typed
+     * before the form wrote the scheme in lower case is sent with it so). An account whose
+     * address another device would refuse stays on this one: sent, it would be dropped there
+     * — or, by a version that answered "applied" without keeping it, removed everywhere.
+     */
     override suspend fun snapshot(): Map<String, SyncSource.Local> =
-        list().associate { it.identity to SyncSource.Local(SyncJson.encodeToString(Account.serializer(), it.copy(identity = ""))) }
+        list().map { it.copy(baseUrl = lowerScheme(it.baseUrl)) }.filter { validUrl(it.baseUrl) }
+            .associate { it.identity to SyncSource.Local(SyncJson.encodeToString(Account.serializer(), it.copy(identity = ""))) }
 
     override suspend fun apply(key: String, value: String?): Boolean {
         if (value == null) { remove(key); return true }
@@ -131,6 +138,13 @@ class ProviderSource(
     }
 
     companion object {
+        /** `Http://…` as `http://…`: the scheme's case means nothing, and the check wants it lower. */
+        fun lowerScheme(url: String): String = when {
+            url.startsWith("http://", ignoreCase = true) -> "http://" + url.substring(7)
+            url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring(8)
+            else -> url
+        }
+
         fun validUrl(url: String): Boolean =
             (url.startsWith("http://") || url.startsWith("https://")) &&
                 runCatching { java.net.URI(url).host }.getOrNull()?.isNotEmpty() == true

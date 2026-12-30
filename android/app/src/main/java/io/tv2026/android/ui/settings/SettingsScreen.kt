@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.model.AccountInfo
 import io.tv2026.android.core.security.ProviderInfo
+import io.tv2026.android.core.sync.ProviderSource
 import io.tv2026.android.core.update.UpdateState
 import androidx.compose.runtime.remember
 import io.tv2026.android.ui.common.appContainer
@@ -94,8 +95,12 @@ class SettingsViewModel(
 
     /** [id] null: a new provider. [onDone] after a successful check (closes the form). */
     fun save(id: Int?, name: String, baseUrl: String, username: String, password: String, onDone: () -> Unit) = run("Vérification…") {
-        val info = repo.saveProvider(id, name, normalizeUrl(baseUrl), username.trim(), password)
-        _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».") }
+        val url = normalizeUrl(baseUrl)
+        val info = repo.saveProvider(id, name, url, username.trim(), password)
+        // It works here, but the other devices of the household can't read such an address
+        // (an underscore or an accent in the server's name): said, not silently left out.
+        val alone = if (ProviderSource.validUrl(url)) "" else " Cette adresse ne peut pas être partagée avec vos autres appareils : ajoutez-y ce fournisseur à la main."
+        _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».$alone") }
         onDone()
     }
 
@@ -126,7 +131,8 @@ class SettingsViewModel(
 
     private fun normalizeUrl(raw: String): String {
         val t = raw.trim().trimEnd('/')
-        return if (t.startsWith("http://", true) || t.startsWith("https://", true)) t else "http://$t"
+        // The scheme in lower case: what the other devices of the household accept.
+        return if (t.startsWith("http://", true) || t.startsWith("https://", true)) ProviderSource.lowerScheme(t) else "http://$t"
     }
 }
 

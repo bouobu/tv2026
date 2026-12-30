@@ -404,6 +404,52 @@ class SyncTest {
         assertFalse(b.engine.scan())
     }
 
+    @Test fun startingPoint_isTakenWhenTheRecordArrives_notAtTheNextLook() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["changed"] = "10 min"; a.progress.data["removed"] = "10 min"
+        a.engine.scan(); exchange(a, b)
+        a.progress.data["changed"] = "50 min"; a.progress.data["removed"] = "50 min"; a.progress.data["new"] = "50 min"
+        a.engine.scan()
+        b.progress.blocked += listOf("changed", "removed", "new")
+        exchange(a, b)
+
+        // The person changes B right away, before B has looked at its own data again.
+        b.progress.data["changed"] = "70 min"
+        b.progress.data.remove("removed")
+        b.progress.data["new"] = "5 min"
+        assertTrue(b.engine.scan())
+        val row = { k: String -> b.dao.rows[SyncTypes.PROGRESS to k]!! }
+        assertEquals("70 min" to "b", row("changed").let { it.value to it.origin })
+        assertEquals(null to "b", row("removed").let { it.value to it.origin })
+        assertEquals("5 min" to "b", row("new").let { it.value to it.origin })
+        exchange(b, a)
+        assertEquals("70 min", a.progress.data["changed"])
+        assertFalse("removed" in a.progress.data)
+        assertEquals("5 min", a.progress.data["new"])
+    }
+
+    @Test fun providerSetUpHere_isSentOnlyInAFormEveryDeviceKeeps() = runBlocking {
+        val account = { url: String -> ProviderSource.Account("Maison", url, "u", "p") }
+        val saved = mutableMapOf(
+            "typed-with-capitals" to account("Http://Panel.example:8080"),
+            "secure" to account("HTTPS://panel.example"),
+            "plain" to account("http://panel.example"),
+            // Works on this device; no other could keep it.
+            "underscore" to account("http://my_panel.example"),
+            "no-scheme" to account("panel.example"),
+        )
+        val source = ProviderSource(list = { saved.map { it.value.copy(identity = it.key) } }, save = { _, _ -> }, remove = { })
+        val sent = source.snapshot()
+        assertEquals(setOf("typed-with-capitals", "secure", "plain"), sent.keys)
+        assertEquals("""{"name":"Maison","baseUrl":"http://Panel.example:8080","username":"u","password":"p"}""", sent.getValue("typed-with-capitals").value)
+        assertEquals("""{"name":"Maison","baseUrl":"https://panel.example","username":"u","password":"p"}""", sent.getValue("secure").value)
+        // Everything sent is something the check on arrival accepts.
+        for (v in sent.values) assertTrue(ProviderSource.validUrl(SyncJson.decodeFromString(ProviderSource.Account.serializer(), v.value).baseUrl))
+        assertEquals("http://x", ProviderSource.lowerScheme("HTTP://x"))
+        assertEquals("https://X/Path", ProviderSource.lowerScheme("hTTps://X/Path"))
+        assertEquals("ftp://x", ProviderSource.lowerScheme("ftp://x"))
+    }
+
     @Test fun providerWithARefusedAddress_isNotKept_andNeverSentBackAsARemoval() = runBlocking {
         val saved = mutableMapOf<String, ProviderSource.Account>()
         val source = ProviderSource(
