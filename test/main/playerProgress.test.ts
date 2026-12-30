@@ -256,6 +256,17 @@ describe('PlayerController — watch progress', () => {
     expect(reports.at(-1)!.pos).toBeGreaterThanOrEqual(2998)
   })
 
+  it('keeps it too when the reload ends without a single position', async () => {
+    await player.play(MOVIE)
+    const ipc = h.ipcs[0]
+    playing(ipc, 3000)
+    ipc.emit('property-change', { name: 'eof-reached', data: true })
+    await vi.advanceTimersByTimeAsync(60_000)
+    ipc.emit('property-change', { name: 'eof-reached', data: true })
+    expect(player.getStatus().state).toBe('error')
+    expect(reports.at(-1)).toMatchObject({ pos: 3000, ended: false })
+  })
+
   it('keeps the place when nothing comes where the person jumped to', async () => {
     await player.play(MOVIE)
     const ipc = h.ipcs[0]
