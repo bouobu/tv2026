@@ -11,13 +11,12 @@ import { EventChannels, type EventContract } from '@shared/index'
 import { appLog } from '../log/logger'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
-import * as tmdbKey from '../secrets/tmdbKey'
 import { progressRepo, syncRecordsRepo } from '../store'
-import { ProviderSource, SettingSource } from './accounts'
 import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
 import { HouseholdManager } from './manager'
 import { gathered, paced, type Gathered } from './pace'
+import { sharedAccounts, sharedSources, sharedSourcesCleared } from './sharedSources'
 import { HouseholdState, SplitRecordStore, type Sealer } from './state'
 
 type Emit = <C extends keyof EventContract>(channel: C, payload: EventContract[C]) => void
@@ -49,7 +48,9 @@ export function startHousehold(emit: Emit): void {
     keychain,
     hostname() || 'PC'
   )
-  const accounts = { identities: () => connectionsStore.householdIdentities() }
+  // Until the manager is there nothing was looked at: nothing leaves as removed.
+  const withheld = (type: string): boolean => manager?.engine.withheld(type) !== false
+  const accounts = sharedAccounts({ withheld })
   // A film or an episode changed by the household: the screens read their lists again.
   // Once per exchange, not once per record: each telling makes them read the whole list.
   shown = gathered(() => emit(EventChannels.PROGRESS_CHANGED, {}), SHOWN_MS)
@@ -61,41 +62,10 @@ export function startHousehold(emit: Emit): void {
     // Kept in step so far: the providers, the TMDB key, the main provider, the resume
     // points and the « Vu » marks of films and episodes.
     sources: [
-      new ProviderSource({
-        list: () => connectionsStore.listHouseholdAccounts(),
-        save: (identity, account) => {
-          const saved = connectionsStore.saveHouseholdAccount(identity, account)
-          if (saved) emit(EventChannels.CONNECTIONS_CHANGED, {})
-          return saved !== null
-        },
-        remove: (identity) => {
-          const ids = connectionsStore.removeHouseholdAccount(identity)
-          // As when the person deletes a connection: its catalogue goes with it.
-          for (const id of ids) {
-            try {
-              clearAllCatalogCaches(id)
-            } catch {
-              // The account is gone all the same; a stale catalogue is cleared at the next import.
-            }
-          }
-          if (ids.length > 0) emit(EventChannels.CONNECTIONS_CHANGED, {})
-        }
-      }),
-      new SettingSource({
-        tmdbKey: () => tmdbKey.getTmdbKeyForHousehold(),
-        setTmdbKey: (key) => {
-          if (key === null) tmdbKey.clearTmdbKey()
-          else if (!tmdbKey.isEncryptionAvailable()) return false
-          else if (tmdbKey.getTmdbKey() !== key) tmdbKey.setTmdbKey(key)
-          emit(EventChannels.CONNECTIONS_CHANGED, {})
-          return true
-        },
-        main: () => connectionsStore.chosenMainIdentity(),
-        setMain: (identity) => {
-          const done = connectionsStore.setChosenMain(identity)
-          if (done) emit(EventChannels.CONNECTIONS_CHANGED, {})
-          return done
-        }
+      ...sharedSources({
+        changed: () => emit(EventChannels.CONNECTIONS_CHANGED, {}),
+        clearCatalogue: (id) => clearAllCatalogCaches(id),
+        withheld
       }),
       // After the providers: a resume point or a « Vu » refers to one of them.
       new ResumeSource(progressRepo.householdMedia, accounts, progressShown),
@@ -105,7 +75,7 @@ export function startHousehold(emit: Emit): void {
       ...connectionsStore.unsharedAccounts(),
       damaged: connectionsStore.connectionsDamaged()
     }),
-    cleared: () => connectionsStore.forgetDamagedConnections(),
+    cleared: sharedSourcesCleared,
     discovery: (events) =>
       new BonjourDiscovery(events, (e) => {
         // The kind of error only: never an address or a name from the network.

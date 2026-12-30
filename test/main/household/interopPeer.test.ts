@@ -153,6 +153,7 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     // 4. Providers, through the real source of each app: one set up on each side, the
     //    password kept to the character, a change and a removal made on the PC.
     const saved = new Map<string, Account>()
+    const gone = new Set<string>()
     const list = (): LocalAccount[] =>
       [...saved].map(([identity, a]) => ({ ...a, identity, held: true }))
     const records = new MemoryRecordStore()
@@ -160,11 +161,15 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     const engine = new SyncEngine(
       records,
       [
-        new ProviderSource({
-          list,
-          save: (identity, a) => (saved.set(identity, a), true),
-          remove: (identity) => void saved.delete(identity)
-        })
+        new ProviderSource(
+          {
+            list,
+            save: (identity, a) => (saved.set(identity, a), true),
+            remove: (identity) => void saved.delete(identity)
+          },
+          // What the person removes here by a gesture: only that leaves as removed.
+          { removed: (key) => gone.has(key), present: () => undefined }
+        )
       ],
       () => 'pc3',
       () => clock++,
@@ -191,6 +196,7 @@ describe.skipIf(!DIR)('live exchange with the Android implementation', () => {
     // Renamed here, and this PC's own provider removed.
     saved.set(theirs, { ...TABLET_ACCOUNT, name: 'Renommé sur le PC' })
     saved.delete(mine)
+    gone.add(mine)
     expect(await engine.scan()).toBe(true)
     say('pc-providers-changed.json', {})
 

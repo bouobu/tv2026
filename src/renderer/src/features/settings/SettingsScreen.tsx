@@ -285,28 +285,31 @@ export function SettingsScreen({
     [baseUrl, username, password, onSourceChanged]
   )
 
-  const handleClearCreds = useCallback(async () => {
-    setCredsError(null)
-    setCredsMessage(null)
-    // Shared with the household: said first, done on the second press.
-    if (mustConfirmRemoval(inHousehold, true, confirmClearCreds)) {
-      setConfirmClearCreds(true)
-      return
-    }
-    setConfirmClearCreds(false)
-    try {
-      const status = unwrap(await api().connection.clearCredentials())
-      setCreds(status)
-      setUsername('')
-      setPassword('')
-      setBaseUrl('')
-      setTestResult(null)
-      setCredsMessage('Identifiants effacés.')
-      onSourceChanged?.(false)
-    } catch (err) {
-      setCredsError(describeError(err))
-    }
-  }, [onSourceChanged, inHousehold, confirmClearCreds])
+  const handleClearCreds = useCallback(
+    async (confirmed: boolean) => {
+      setCredsError(null)
+      setCredsMessage(null)
+      // Shared with the household: said first, done from the warning's own button.
+      if (mustConfirmRemoval(inHousehold, true, confirmed)) {
+        setConfirmClearCreds(true)
+        return
+      }
+      setConfirmClearCreds(false)
+      try {
+        const status = unwrap(await api().connection.clearCredentials())
+        setCreds(status)
+        setUsername('')
+        setPassword('')
+        setBaseUrl('')
+        setTestResult(null)
+        setCredsMessage('Identifiants effacés.')
+        onSourceChanged?.(false)
+      } catch (err) {
+        setCredsError(describeError(err))
+      }
+    },
+    [onSourceChanged, inHousehold]
+  )
 
   const handleSwitchSource = useCallback(
     async (next: SourceType) => {
@@ -820,9 +823,22 @@ export function SettingsScreen({
             {credsError && <p className="text-sm text-red-300">{credsError}</p>}
             {credsMessage && <p className="text-sm text-emerald-300">{credsMessage}</p>}
             {confirmClearCreds && (
-              <p className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
-                {REMOVED_EVERYWHERE}
-              </p>
+              <div className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
+                <p>{REMOVED_EVERYWHERE}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="ghost" onClick={() => setConfirmClearCreds(false)}>
+                    Annuler
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-red-300 hover:text-red-200"
+                    onClick={() => void handleClearCreds(true)}
+                  >
+                    Effacer partout
+                  </Button>
+                </div>
+              </div>
             )}
 
             <div className="flex flex-wrap items-center gap-3">
@@ -833,13 +849,8 @@ export function SettingsScreen({
                 Tester la connexion
               </Button>
               {creds?.hasXtreamCredentials && (
-                <Button type="button" variant="ghost" onClick={handleClearCreds}>
-                  {confirmClearCreds ? 'Effacer partout' : 'Effacer'}
-                </Button>
-              )}
-              {confirmClearCreds && (
-                <Button type="button" variant="ghost" onClick={() => setConfirmClearCreds(false)}>
-                  Annuler
+                <Button type="button" variant="ghost" onClick={() => void handleClearCreds(false)}>
+                  Effacer
                 </Button>
               )}
             </div>

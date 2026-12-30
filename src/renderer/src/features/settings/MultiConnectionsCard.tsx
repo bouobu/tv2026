@@ -299,9 +299,9 @@ export function MultiConnectionsCard({
   )
 
   const handleDelete = useCallback(
-    async (profile: IptvConnectionProfile) => {
-      // Shared with the household: said first, done on the second press.
-      if (mustConfirmRemoval(inHousehold, !!profile.baseUrl, confirmDeleteId === profile.id)) {
+    async (profile: IptvConnectionProfile, confirmed = false) => {
+      // Shared with the household: said first, done from the warning's own button.
+      if (mustConfirmRemoval(inHousehold, !!profile.baseUrl, confirmed)) {
         setConfirmDeleteId(profile.id)
         return
       }
@@ -319,7 +319,7 @@ export function MultiConnectionsCard({
         setBusyId(null)
       }
     },
-    [reload, onChanged, inHousehold, confirmDeleteId]
+    [reload, onChanged, inHousehold]
   )
 
   return (
@@ -472,7 +472,7 @@ export function MultiConnectionsCard({
                       onClick={() => void handleDelete(c)}
                       className="text-red-300 hover:text-red-200"
                     >
-                      {confirmDeleteId === c.id ? 'Supprimer partout' : 'Supprimer'}
+                      Supprimer
                     </Button>
                   )}
                 </div>
@@ -489,6 +489,16 @@ export function MultiConnectionsCard({
                     onClick={() => setConfirmDeleteId(null)}
                   >
                     Annuler
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyId !== null}
+                    className="ml-2 mt-1.5 text-red-300 hover:text-red-200"
+                    onClick={() => void handleDelete(c, true)}
+                  >
+                    Supprimer partout
                   </Button>
                 </div>
               )}

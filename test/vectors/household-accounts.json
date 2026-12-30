@@ -81,6 +81,11 @@
       "identity": "ae7281992b87df7713bd518d"
     },
     {
+      "baseUrl": "http://panel.example:0",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
       "baseUrl": "http://panel.example:8080",
       "username": "é€ 😀",
       "identity": "12a98d20307bda7c8f90f0a6"
@@ -110,6 +115,18 @@
     {
       "url": "http://panel.example:",
       "sent": true
+    },
+    {
+      "url": "http://panel.example:0",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:65535",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:123456",
+      "sent": false
     },
     {
       "url": "HTTP://panel.example",

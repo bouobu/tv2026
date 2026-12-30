@@ -349,6 +349,7 @@ describe('household manager', () => {
       unshared: [],
       blocked: [],
       providersDamaged: false,
+      withheld: false,
       deviceName: 'Bureau',
       peers: [],
       pairing: null,
@@ -1265,6 +1266,54 @@ describe('household manager', () => {
     }
     await b.manager.leave()
     expect(kept).toBe(0)
+  })
+
+  it('lets go of what it chose on its own before its first look, when it joins a household', async () => {
+    const net = new Network()
+    const a = pc(net, 'Bureau')
+    const order: string[] = []
+    const b = pc(net, 'Portable', true, { cleared: () => void order.push('cleared') })
+    const snapshot = b.progress.snapshot.bind(b.progress)
+    b.progress.snapshot = () => {
+      order.push('look')
+      return snapshot()
+    }
+    // What the app's opening did is not the point here.
+    order.length = 0
+    await b.manager.join(a.manager.startPairing().code)
+    expect(order[0], 'before anything is read to be told').toBe('cleared')
+    expect(order).toContain('look')
+  })
+
+  it('tells the screen when it keeps its providers or shared settings to itself, and when it no longer does', async () => {
+    const net = new Network()
+    const providers = new MapSource(SyncTypes.PROVIDER)
+    const gone = new Set<string>()
+    const source: SyncSource = {
+      type: providers.type,
+      snapshot: () => providers.snapshot(),
+      apply: (k, v) => providers.apply(k, v),
+      removed: (key) => gone.has(key)
+    }
+    providers.data.set('acc', 'compte')
+    const a = memberPc(net, 'Portable', { sources: [source] })
+    await until(() => a.records.get(SyncTypes.PROVIDER, 'acc') !== null, 'told to the household')
+    expect(a.manager.status().withheld).toBe(false)
+
+    // Gone with no gesture: nothing is sent, and the card says so.
+    providers.data.delete('acc')
+    a.statuses = []
+    a.manager.requestScan()
+    await until(() => a.statuses.some((s) => s.withheld), 'the screen is told')
+    expect(a.records.get(SyncTypes.PROVIDER, 'acc')?.value).toBe('compte')
+
+    // Removed by the person after all: sent, and the notice goes.
+    gone.add('acc')
+    a.statuses = []
+    a.manager.requestScan()
+    await until(() => a.statuses.some((s) => !s.withheld), 'the screen is told again')
+    expect(a.records.get(SyncTypes.PROVIDER, 'acc')?.value).toBeNull()
+    expect(a.manager.status().withheld).toBe(false)
   })
 
   it('sees at its five-minute check that it is home or away, and announces again only what changed', async () => {

@@ -40,6 +40,13 @@ export interface HouseholdStatus {
    * qu'il quitte la maison et s'y associe de nouveau.
    */
   providersDamaged: boolean
+  /**
+   * Au dernier regard, ce PC n'a rien dit de ses fournisseurs ou de ses réglages partagés :
+   * ils n'ont pas pu être lus, ou certains que la maison connaît n'y sont plus sans avoir été
+   * retirés par un geste dans l'application (fichier effacé à la main, restauré en partie).
+   * Ce qui manque ainsi ne part jamais comme une suppression.
+   */
+  withheld: boolean
   deviceName: string
   peers: HouseholdPeer[]
   /** Le code affiché pour ajouter un appareil, s'il y en a un. */

@@ -56,6 +56,12 @@ export function notices(status: HouseholdStatus): Notice[] {
       tone: 'danger',
       text: `L’adresse de ${status.blocked.join(', ')} a été modifiée sur cet ordinateur sous une forme que vos autres appareils ne savent pas lire (par exemple un « _ » dans le nom du serveur). Tant qu’elle n’est pas corrigée dans Connexions, cet ordinateur n’envoie plus aucun changement de fournisseur à la maison ; rien n’est supprimé sur vos autres appareils.`
     })
+  // Les deux cas ci-dessus ont leur propre explication ; celui-ci couvre le reste.
+  if (status.withheld && !status.providersDamaged && status.blocked.length === 0)
+    out.push({
+      tone: 'danger',
+      text: 'Des fournisseurs ou des réglages que la maison connaît ne se retrouvent plus sur cet ordinateur, ou ne peuvent pas y être lus (fichier effacé ou restauré, mot de passe illisible), sans avoir été retirés depuis l’application. Pour ne rien supprimer par erreur sur vos autres appareils, cet ordinateur n’envoie plus aucun changement de fournisseur ni de réglage partagé. Si c’est un mot de passe qui ne se lit plus, retapez-le dans Connexions. Sinon, pour repartir de ce qu’ont vos autres appareils : quittez la maison, puis associez de nouveau cet ordinateur.'
+    })
   if (status.unshared.length > 0)
     out.push({
       tone: 'warn',

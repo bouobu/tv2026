@@ -27,7 +27,7 @@ import {
 } from './discovery'
 import { SyncEngine, type SyncSource } from './engine'
 import { DEFAULT_PORT, SyncNode } from './node'
-import type { RecordStore } from './records'
+import { SyncTypes, type RecordStore } from './records'
 import { newPairingCode, type HouseholdState } from './state'
 import { PairError, SyncError, type DeviceInfo } from './wire'
 
@@ -217,6 +217,7 @@ export class HouseholdManager {
       unshared: unshared.local,
       blocked: unshared.blocked,
       providersDamaged: unshared.damaged === true,
+      withheld: this.state.household() !== null && this.withheld(),
       deviceName: this.state.device.name,
       peers: this.state
         .peers()
@@ -386,8 +387,19 @@ export class HouseholdManager {
 
   private async scanAndSend(): Promise<void> {
     if (!this.state.household()) return
+    const before = this.withheld()
     const changed = await this.engine.scan().catch(() => false)
+    // The card says when this PC keeps its providers or shared settings to itself.
+    if (this.withheld() !== before) this.notify()
     if (changed) await this.syncAll()
+  }
+
+  /**
+   * True when the last look said nothing of the providers or of the shared settings: they
+   * could not be read, or some the household has were missing here unexplained.
+   */
+  private withheld(): boolean {
+    return this.engine.withheld(SyncTypes.PROVIDER) || this.engine.withheld(SyncTypes.SETTING)
   }
 
   /** Both ways with every known device; true if at least one answered. */

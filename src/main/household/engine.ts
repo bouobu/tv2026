@@ -47,6 +47,14 @@ export interface SyncSource {
    * source can't keep it must refuse (false, or [UnreadableValue]).
    */
   apply(key: string, value: string | null): Promise<boolean> | boolean
+  /**
+   * For a kind whose removal can't be undone on the other devices: true when the person
+   * removed `key` here by a gesture of the app. A key the household has that is merely no
+   * longer found (a file deleted by hand, restored in part, emptied) is then no removal:
+   * nothing at all is concluded about this kind until it is back or removed for good.
+   * Without this, whatever is missing from `snapshot` is a removal.
+   */
+  removed?(key: string): boolean
 }
 
 /** How sensitive values are kept: sealed with a key only this device has. */
@@ -81,6 +89,11 @@ export class SyncEngine {
    * the first scan, so a change made across a restart waits with the record.
    */
   private readonly bases = new Map<string, string | null>()
+  /**
+   * The kinds the last scan left alone: they could not be read, or something of theirs the
+   * household has was missing with no gesture to account for it.
+   */
+  private readonly lost = new Set<string>()
 
   constructor(
     private readonly store: RecordStore,
@@ -133,6 +146,7 @@ export class SyncEngine {
           // Not readable now (a file, the keychain, the database): nothing is concluded
           // about this kind, least of all that things were removed. The others are still
           // looked at; this one is taken at a later scan.
+          this.lost.add(s.type)
           continue
         }
         // An unreadable row counts as not held: the local value is recorded again, sealed anew.
@@ -144,6 +158,17 @@ export class SyncEngine {
           const r = this.plain(row)
           if (r) held.set(row.key, { value: r.value, updatedAt: r.updatedAt, pending: row.pending })
         }
+        // Held, applied here, and gone with no gesture to account for it: not a removal.
+        // The kind is left as it is, whole — what else it shows may be as wrong.
+        const removed = s.removed?.bind(s)
+        const lost =
+          removed !== undefined &&
+          [...held].some(
+            ([key, h]) => h.value !== null && !h.pending && !local.has(key) && !removed(key)
+          )
+        if (lost) this.lost.add(s.type)
+        else this.lost.delete(s.type)
+        if (lost) continue
         // Only what still waits has a base.
         for (const k of [...this.bases.keys()]) {
           if (!k.startsWith(`${s.type}\u0000`)) continue
@@ -185,6 +210,15 @@ export class SyncEngine {
       }
       return changed
     })
+  }
+
+  /**
+   * True when the last scan said nothing of this kind: it could not be read, or something
+   * the household has was missing here with no gesture to account for it (see
+   * `SyncSource.removed`).
+   */
+  withheld(type: string): boolean {
+    return this.lost.has(type)
   }
 
   /** Takes records from another device: the newer ones are applied here. True if any was. */

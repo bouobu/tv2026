@@ -27,9 +27,11 @@ import type {
 } from '@shared/index'
 import { DEFAULT_SOURCE_ID } from '@shared/index'
 import { identityOf, sendable, type Account, type LocalAccount } from '../household/accounts'
+import { SyncTypes } from '../household/records'
 import { connectionLockPool } from '../lock/ConnectionLock'
 import { maskUrlForDisplay } from '../m3u/maskUrl'
 import { settingsRepo } from '../store'
+import { noteRemoved } from './householdRemovals'
 import type { M3uConfig } from './m3uConfig'
 
 interface StoredXtream {
@@ -110,6 +112,15 @@ function normalizeBaseUrl(url: string): string {
     .trim()
     .replace(/\/+$/, '')
     .replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase())
+}
+
+/**
+ * A connection's name, 48 characters at most: cut between two characters (never through an
+ * emoji) and trimmed after the cut. A name ending in a space or in half a character is one
+ * the other devices of the household don't write back the same, so it could not be sent.
+ */
+export function shortName(name: string): string {
+  return [...name.trim()].slice(0, 48).join('').trim()
 }
 
 function clampConnections(n: number | null | undefined): number {
@@ -457,7 +468,7 @@ export function getM3uConfigFor(sourceId?: string | null): M3uConfig | null {
  */
 export function saveConnectionProfile(input: SaveConnectionInput): IptvConnectionProfile {
   const list = loadConnections()
-  const cleanName = input.name.trim().slice(0, 48) || 'Connexion'
+  const cleanName = shortName(input.name) || 'Connexion'
   const existingIdx = input.id ? list.findIndex((c) => c.id === input.id) : -1
 
   let target: StoredConnection
@@ -565,6 +576,10 @@ export function deleteConnectionProfile(id: string): {
   const idx = list.findIndex((c) => c.id === id)
   if (idx < 0) throw new Error('Connexion introuvable.')
   const wasMaster = list[idx]!.isMaster
+  // The person removes this provider: noted, so that the household is told (see
+  // `householdRemovals.ts`; an account merely missing from the file never is).
+  const gone = list[idx]!.identity
+  if (gone !== undefined) noteRemoved(SyncTypes.PROVIDER, gone)
   list.splice(idx, 1)
   if (wasMaster && list.length > 0) {
     list[0]!.isMaster = true
@@ -597,6 +612,8 @@ export function syncMasterXtreamFromLegacy(creds: XtreamCredentials | null): voi
   const master = findConnection(list, null)
   if (!creds) {
     master.xtream = null
+    // The person disconnects this provider: noted, so that the household is told.
+    if (master.identity !== undefined) noteRemoved(SyncTypes.PROVIDER, master.identity)
     // The next account typed here is another provider, not this one edited.
     delete master.identity
   } else {
@@ -802,8 +819,34 @@ export function removeHouseholdAccount(identity: string): string[] {
       }
     }
   }
-  if (removed.length > 0) writeConnectionsFile(list)
+  if (removed.length > 0) {
+    writeConnectionsFile(list)
+    // As when the person deletes a connection: the Master may be another one now, or may
+    // have an M3U list only, and the stored source type follows it.
+    const master = list.find((c) => c.isMaster)
+    try {
+      if (master && master.sourceType !== settingsRepo.getSettings().sourceType) {
+        settingsRepo.setSettings({ sourceType: master.sourceType })
+      }
+    } catch {
+      // ignore if settings DB not initialized
+    }
+  }
   return removed
+}
+
+/**
+ * On leaving a household and before entering one: a main provider chosen outside a
+ * household is this PC's own business. Carried in, it would be dated "now" and replace the
+ * household's choice on every device; a PC that joins takes the household's instead. The
+ * Master stays the Master here.
+ */
+export function forgetChosenMain(): void {
+  if (unreadableFile(connectionsPath()) || !existsSync(connectionsPath())) return
+  const list = loadConnections()
+  if (!list.some((c) => c.mainChosen)) return
+  for (const c of list) delete c.mainChosen
+  writeConnectionsFile(list)
 }
 
 /** True when this account is one the household is sent (the password plays no part). */

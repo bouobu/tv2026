@@ -77,6 +77,16 @@ export function identityOf(baseUrl: string, username: string): string | null {
   return createHash('sha256').update(key, 'utf8').digest().subarray(0, 12).toString('hex')
 }
 
+/**
+ * Kotlin's `trim` also takes off the four separators U+001C to U+001F, which JavaScript's
+ * leaves: a name or a user name starting or ending with one would come back shorter from
+ * Android (and a user name gives the identity).
+ */
+function kotlinTrims(s: string): boolean {
+  const separator = (code: number): boolean => code >= 0x1c && code <= 0x1f
+  return separator(s.charCodeAt(0)) || separator(s.charCodeAt(s.length - 1))
+}
+
 /** The address as both apps store it: trimmed, no slash at the end. */
 export function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '')
@@ -91,8 +101,10 @@ export function sendable(a: Account): boolean {
   return (
     a.name.length > 0 &&
     a.name === a.name.trim() &&
+    !kotlinTrims(a.name) &&
     a.username.length > 0 &&
     a.username === a.username.trim() &&
+    !kotlinTrims(a.username) &&
     a.password.length > 0 &&
     a.baseUrl === normalizeBaseUrl(a.baseUrl) &&
     parseAddress(a.baseUrl) !== null &&
@@ -146,15 +158,43 @@ export interface ProviderStore {
 }
 
 /**
+ * What the person removed here by a gesture of the app (deleting a connection, clearing an
+ * account or the TMDB key). Only that leaves as removed: see `SyncSource.removed`.
+ */
+export interface RemovalNotes {
+  /** True when a gesture removed `key` here. */
+  removed(key: string): boolean
+  /** These are here (again): a note about one of them has done its work. */
+  present(keys: Iterable<string>): void
+}
+
+const NO_NOTES: RemovalNotes = { removed: () => false, present: () => undefined }
+
+/**
  * The providers, password included (the link between devices is encrypted; each device
  * seals it with its own keychain). Removing one on a device removes it on all.
  */
 export class ProviderSource implements SyncSource {
   readonly type = SyncTypes.PROVIDER
 
-  constructor(private readonly store: ProviderStore) {}
+  constructor(
+    private readonly store: ProviderStore,
+    /** Without notes nothing ever leaves as removed. */
+    private readonly notes: RemovalNotes = NO_NOTES
+  ) {}
+
+  /** A provider no longer found here is removed for the household only if a gesture said so. */
+  removed(key: string): boolean {
+    return this.notes.removed(key)
+  }
 
   snapshot(): Map<string, LocalValue> {
+    const out = this.read()
+    this.notes.present(out.keys())
+    return out
+  }
+
+  private read(): Map<string, LocalValue> {
     const out = new Map<string, LocalValue>()
     for (const a of this.store.list()) {
       if (!IDENTITY.test(a.identity)) continue
@@ -180,7 +220,8 @@ export class ProviderSource implements SyncSource {
     const received = decodeAccount(value)
     const account: Account = {
       name: received.name.trim(),
-      baseUrl: normalizeBaseUrl(received.baseUrl),
+      // `Http://` from an older Android: the scheme in lower case, as Android now stores it.
+      baseUrl: normalizeBaseUrl(received.baseUrl).replace(/^https?:\/\//i, (s) => s.toLowerCase()),
       username: received.username.trim(),
       password: received.password
     }
@@ -209,9 +250,24 @@ export interface SettingStore {
 export class SettingSource implements SyncSource {
   readonly type = SyncTypes.SETTING
 
-  constructor(private readonly store: SettingStore) {}
+  constructor(
+    private readonly store: SettingStore,
+    /** Without notes nothing ever leaves as removed. */
+    private readonly notes: RemovalNotes = NO_NOTES
+  ) {}
+
+  /** A setting no longer found here is removed for the household only if a gesture said so. */
+  removed(key: string): boolean {
+    return this.notes.removed(key)
+  }
 
   snapshot(): Map<string, LocalValue> {
+    const out = this.read()
+    this.notes.present(out.keys())
+    return out
+  }
+
+  private read(): Map<string, LocalValue> {
     const out = new Map<string, LocalValue>()
     const key = this.store.tmdbKey()
     if (key && key === key.trim() && wellFormed(key)) out.set('tmdbKey', { value: key })

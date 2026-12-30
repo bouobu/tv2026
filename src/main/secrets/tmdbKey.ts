@@ -11,6 +11,8 @@ import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
 import { app, safeStorage } from 'electron'
 import type { TmdbKeyStatus } from '@shared/index'
+import { SyncTypes } from '../household/records'
+import { noteRemoved } from './householdRemovals'
 
 interface StoredTmdbFile {
   /** base64 of the safeStorage-encrypted API key buffer. */
@@ -84,6 +86,8 @@ export function getTmdbKeyForHousehold(): string | null {
 
 /** Remove the stored TMDB key. */
 export function clearTmdbKey(): void {
+  // Noted: a key file that is merely gone is never told to the household as the key removed.
+  noteRemoved(SyncTypes.SETTING, 'tmdbKey')
   const p = keyPath()
   if (existsSync(p)) rmSync(p)
 }

@@ -18,6 +18,7 @@ const status = (over: Partial<HouseholdStatus> = {}): HouseholdStatus => ({
   unshared: [],
   blocked: [],
   providersDamaged: false,
+  withheld: false,
   deviceName: 'Bureau',
   peers: [{ id: 'box', name: 'Box', tv: true, online: false, seenAt: 1 }],
   pairing: null,
@@ -30,7 +31,7 @@ const { mustConfirmRemoval } = await import('../../src/renderer/src/lib/househol
 describe('Réglages › Appareils de la maison', () => {
   it('asks before removing a provider only when the household would lose it too', () => {
     expect(mustConfirmRemoval(true, true, false)).toBe(true)
-    expect(mustConfirmRemoval(true, true, true), 'second press: done').toBe(false)
+    expect(mustConfirmRemoval(true, true, true), 'the warning’s own button: done').toBe(false)
     expect(mustConfirmRemoval(false, true, false), 'not in a household').toBe(false)
     expect(mustConfirmRemoval(true, false, false), 'a playlist is not shared').toBe(false)
   })
@@ -66,6 +67,18 @@ describe('Réglages › Appareils de la maison', () => {
     const damaged = notices(status({ providersDamaged: true }))
     expect(damaged).toEqual([{ tone: 'danger', text: expect.stringMatching(/abîmé/) }])
     expect(damaged[0]?.text).toMatch(/quittez la maison et associez de nouveau/)
+    // Providers or settings missing here unexplained: said once, and not on top of the
+    // notice that already explains why this PC keeps quiet.
+    const withheld = notices(status({ withheld: true }))
+    expect(withheld).toEqual([
+      { tone: 'danger', text: expect.stringMatching(/ne se retrouvent plus sur cet ordinateur/) }
+    ])
+    expect(withheld[0]?.text).toMatch(/n’envoie plus aucun changement de fournisseur/)
+    expect(withheld[0]?.text).toMatch(/quittez la maison, puis associez de nouveau/)
+    // Leaving would not make a password readable: that case has its own way out.
+    expect(withheld[0]?.text).toMatch(/retapez-le dans Connexions/)
+    expect(notices(status({ withheld: true, providersDamaged: true }))).toHaveLength(1)
+    expect(notices(status({ withheld: true, blocked: ['Salon'] }))).toHaveLength(1)
     expect(notices(status({ available: false, discovery: false })).map((n) => n.tone)).toEqual([
       'warn',
       'warn'

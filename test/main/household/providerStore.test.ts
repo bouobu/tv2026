@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 
 const { connectionLockPool } = await import('../../../src/main/lock/ConnectionLock')
 const store = await import('../../../src/main/secrets/connectionsStore')
-const { identityOf } = await import('../../../src/main/household/accounts')
+const { identityOf, sendable } = await import('../../../src/main/household/accounts')
 
 const file = join(tmpDir, 'connections.json')
 const onDisk = (): string => readFileSync(file, 'utf-8')
@@ -65,6 +65,44 @@ describe('the providers of this PC, as the household sees them', () => {
       { identity: idOther, name: 'Secours', ...OTHER, held: false }
     ])
     expect(onDisk()).not.toContain('pw-one')
+  })
+
+  it('cuts a long name between two characters, and leaves no space at the cut', () => {
+    // The 48th character is a space: cut there, the name would end with it.
+    const spaced = `${'a'.repeat(47)} suite`
+    expect(store.shortName(spaced)).toBe('a'.repeat(47))
+    // The 48th character is an emoji, two units long: never half of it.
+    const emoji = `${'a'.repeat(47)}😀😀`
+    expect(store.shortName(emoji)).toBe(`${'a'.repeat(47)}😀`)
+    expect(store.shortName('  Salon  ')).toBe('Salon')
+    expect(store.shortName('   ')).toBe('')
+
+    // Such a name is one the household can be sent: it blocks nothing.
+    for (const name of [spaced, emoji]) {
+      rmSync(file, { force: true })
+      const id = add(name, HOME, 'default')
+      expect(store.listConnectionProfiles().find((c) => c.id === id)?.name).toBe(
+        store.shortName(name)
+      )
+      const [account] = store.listHouseholdAccounts()
+      expect(sendable(account!), name).toBe(true)
+    }
+  })
+
+  it('notes an account as held only once it was fit to send', () => {
+    // Never fit to send: listed any number of times, it is never "held", and blocks nothing.
+    // (A name ending with a space, as an older version could store it.)
+    add('Salon', HOME, 'default')
+    writeFileSync(file, onDisk().replace('"name":"Salon"', '"name":"Salon "'))
+    expect(store.listHouseholdAccounts().map((a) => a.held)).toEqual([false])
+    expect(store.listHouseholdAccounts().map((a) => a.held)).toEqual([false])
+    expect(onDisk(), 'no identity written').not.toContain('"identity"')
+    expect(store.unsharedAccounts()).toEqual({ local: ['Salon '], blocked: [] })
+    // Fit to send: noted at the first listing, held from the next.
+    add('Salon', HOME, 'default')
+    expect(store.listHouseholdAccounts().map((a) => a.held)).toEqual([false])
+    expect(onDisk()).toContain(`"identity":"${idHome}"`)
+    expect(store.listHouseholdAccounts().map((a) => a.held)).toEqual([true])
   })
 
   it('lists nothing where no account was typed', () => {
@@ -313,6 +351,17 @@ describe('a provider the household removed', () => {
     expect(store.listHouseholdAccounts()).toEqual([])
     expect(store.listConnectionProfiles()).toHaveLength(1)
     expect(store.listConnectionProfiles()[0]!.configured).toBe(false)
+  })
+
+  it('forgets the identity of the connection it empties: the next account typed there is another provider', () => {
+    add('Salon', HOME, 'default')
+    store.listHouseholdAccounts()
+    expect(onDisk()).toContain(`"identity":"${idHome}"`)
+    store.removeHouseholdAccount(idHome)
+    expect(onDisk()).not.toContain('"identity"')
+    // Kept, the removed provider would be told again as come back, under its old identity.
+    add('Salon', OTHER, 'default')
+    expect(store.listHouseholdAccounts().map((a) => a.identity)).toEqual([idOther])
   })
 
   it('takes only the account out of a connection that also holds an M3U source', () => {

@@ -21,6 +21,7 @@ import {
   type Account,
   type LocalAccount,
   type ProviderStore,
+  type RemovalNotes,
   type SettingStore
 } from '@main/household/accounts'
 import { SyncEngine, UnreadableValue } from '@main/household/engine'
@@ -52,6 +53,8 @@ const IDENTITY_INPUTS: [string, string][] = [
   ['http://a-b.c-d.example.', 'user'],
   ['http://someone@panel.example:8080', 'user'],
   ['http://panel.example:', 'user'],
+  // Port 0 is no port, as on Android.
+  ['http://panel.example:0', 'user'],
   ['http://panel.example:8080', 'é€ 😀']
 ]
 
@@ -62,6 +65,9 @@ const ADDRESSES: [string, boolean][] = [
   ['http://panel.example/get.php?a=%20b', true],
   ['http://sub.panel-2.example.', true],
   ['http://panel.example:', true],
+  ['http://panel.example:0', true],
+  ['http://panel.example:65535', true],
+  ['http://panel.example:123456', false],
   // Not sent: Android refuses them, or the PC can't be sure it reads them the same way.
   ['HTTP://panel.example', false],
   ['Https://panel.example', false],
@@ -179,18 +185,27 @@ function device(): {
   settings: Settings
   records: MemoryRecordStore
   engine: SyncEngine
+  /** What a gesture of the app noted as removed by the person: provider identities, setting names. */
+  gone: Set<string>
 } {
   const providers = new Providers()
   const settings = new Settings()
   const records = new MemoryRecordStore()
+  const gone = new Set<string>()
+  const notes: RemovalNotes = {
+    removed: (key) => gone.has(key),
+    present: (keys) => {
+      for (const k of keys) gone.delete(k)
+    }
+  }
   let clock = 1000
   const engine = new SyncEngine(
     records,
-    [new ProviderSource(providers), new SettingSource(settings)],
+    [new ProviderSource(providers, notes), new SettingSource(settings, notes)],
     () => 'pc',
     () => clock++
   )
-  return { providers, settings, records, engine }
+  return { providers, settings, records, engine, gone }
 }
 
 describe('household providers and settings', () => {
@@ -219,6 +234,24 @@ describe('household providers and settings', () => {
       identityOf('https://panel.example', 'user')
     )
     expect(identityOf('http://my_panel.example', 'user'), 'not an address the PC sends').toBeNull()
+    expect(identityOf('http://panel.example:0', 'user'), 'port 0 is no port').toBe(
+      identityOf('http://panel.example', 'user')
+    )
+    expect(identityOf('http://panel.example:123456', 'user'), 'no such port').toBeNull()
+  })
+
+  it('sends one of two connections holding the same account: the first', () => {
+    const twice: LocalAccount[] = [
+      { identity: ID, ...home, name: 'Salon', held: true },
+      { identity: ID, ...home, name: 'Chambre', held: true }
+    ]
+    const source = new ProviderSource({
+      list: () => twice,
+      save: () => true,
+      remove: () => undefined
+    })
+    expect(source.snapshot().size).toBe(1)
+    expect(decodeAccount(source.snapshot().get(ID)!.value).name).toBe('Salon')
   })
 
   it('reads the parts of an address, or refuses it', () => {
@@ -251,8 +284,13 @@ describe('household providers and settings', () => {
     const not: Partial<Account>[] = [
       { name: '' },
       { name: ' Maison' },
+      // Kotlin's `trim` takes these off, JavaScript's doesn't.
+      { name: 'Maison\u001f' },
+      { name: '\u001cMaison' },
       { username: '' },
       { username: 'user ' },
+      { username: 'user\u001d' },
+      { username: '\u001euser' },
       { password: '' },
       { baseUrl: 'http://panel.example:8080/' },
       { baseUrl: ' http://panel.example:8080' },
@@ -328,6 +366,14 @@ describe('household providers and settings', () => {
     expect(await engine.scan()).toBe(true)
     expect(await engine.scan()).toBe(false)
     expect(records.get(SyncTypes.PROVIDER, ID)?.origin).toBe('pc')
+
+    // `Http://` as an older Android sent it: taken in, the scheme in lower case.
+    const capital = device()
+    await capital.engine.merge([
+      rec(SyncTypes.PROVIDER, ID, encodeAccount({ ...home, baseUrl: 'HTTPS://Panel.example' }))
+    ])
+    expect(capital.providers.accounts.get(ID)?.baseUrl).toBe('https://Panel.example')
+    expect(capital.records.get(SyncTypes.PROVIDER, ID)?.pending).toBeFalsy()
   })
 
   it('drops a provider record that can never be read, and one under a key that is no identity', async () => {
@@ -392,12 +438,91 @@ describe('household providers and settings', () => {
   })
 
   it('still sends as removed the provider the person really removed', async () => {
-    const { providers, records, engine } = device()
+    const { providers, records, engine, gone } = device()
     providers.accounts.set(ID, home)
     await engine.scan()
     providers.accounts.delete(ID)
+    gone.add(ID)
     expect(await engine.scan()).toBe(true)
     expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBeNull()
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+  })
+
+  it('sends no removal for a provider that is merely no longer found, and nothing else of the kind', async () => {
+    const { providers, records, engine, gone } = device()
+    providers.accounts.set(ID, home)
+    providers.accounts.set(ID2, { ...home, name: 'Autre', username: 'bob' })
+    await engine.scan()
+    // The file was deleted, emptied or restored in part: no gesture of the app did this.
+    providers.accounts.clear()
+    const other = 'ffffffffffffffffffffffff'
+    providers.accounts.set(other, { ...home, name: 'Ancien', username: 'old' })
+    expect(await engine.scan()).toBe(false)
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(true)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBe(encodeAccount(home))
+    expect(records.get(SyncTypes.PROVIDER, ID2)?.value).not.toBeNull()
+    expect(records.get(SyncTypes.PROVIDER, other), 'nothing announced either').toBeNull()
+    // One of the two was removed by the person, the other is still unexplained: still nothing.
+    gone.add(ID)
+    expect(await engine.scan()).toBe(false)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).not.toBeNull()
+    // Back as it was: everything is told again, the removal included.
+    providers.accounts.set(ID2, { ...home, name: 'Autre', username: 'bob' })
+    expect(await engine.scan()).toBe(true)
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBeNull()
+    expect(records.get(SyncTypes.PROVIDER, other)?.value).not.toBeNull()
+  })
+
+  it('forgets that a provider was removed once it is here again', async () => {
+    const { providers, records, engine, gone } = device()
+    providers.accounts.set(ID, home)
+    await engine.scan()
+    providers.accounts.delete(ID)
+    gone.add(ID)
+    await engine.scan()
+    // Set up again, told again; then lost with no gesture: the old note must not count.
+    providers.accounts.set(ID, home)
+    await engine.scan()
+    expect(gone.has(ID)).toBe(false)
+    providers.accounts.delete(ID)
+    expect(await engine.scan()).toBe(false)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBe(encodeAccount(home))
+  })
+
+  it('still takes what the household sends while it says nothing of its own providers', async () => {
+    const { providers, records, engine } = device()
+    providers.accounts.set(ID, home)
+    await engine.scan()
+    providers.accounts.clear()
+    await engine.scan()
+    const changed = { ...home, password: 'new' }
+    await engine.merge([rec(SyncTypes.PROVIDER, ID, encodeAccount(changed), 9_000_000_000_000)])
+    expect(providers.accounts.get(ID)).toEqual(changed)
+    expect(await engine.scan()).toBe(false)
+    expect(engine.withheld(SyncTypes.PROVIDER)).toBe(false)
+    expect(records.get(SyncTypes.PROVIDER, ID)?.value).toBe(encodeAccount(changed))
+  })
+
+  it('sends no removal of the TMDB key or of the main provider that no gesture made', async () => {
+    const { settings, records, engine, gone } = device()
+    settings.key = 'k3y'
+    settings.chosen = ID
+    await engine.scan()
+    // The key file was deleted by hand.
+    settings.key = null
+    expect(await engine.scan()).toBe(false)
+    expect(engine.withheld(SyncTypes.SETTING)).toBe(true)
+    expect(records.get(SyncTypes.SETTING, 'tmdbKey')?.value).toBe('k3y')
+    // Nothing else of the settings is said meanwhile.
+    settings.chosen = ID2
+    expect(await engine.scan()).toBe(false)
+    expect(records.get(SyncTypes.SETTING, 'main')?.value).toBe(ID)
+    // The person clears the key in the app: the removal and the new choice both go.
+    gone.add('tmdbKey')
+    expect(await engine.scan()).toBe(true)
+    expect(records.get(SyncTypes.SETTING, 'tmdbKey')?.value).toBeNull()
+    expect(records.get(SyncTypes.SETTING, 'main')?.value).toBe(ID2)
   })
 
   it('shares the TMDB key and the main provider, and nothing else of the settings', async () => {
@@ -412,11 +537,16 @@ describe('household providers and settings', () => {
         .map((r) => `${r.key}=${r.value}`)
         .sort()
     ).toEqual([`main=${ID}`, 'tmdbKey=k3y'])
-    // A key that would not come back as written isn't sent.
+    // A key that would not come back as written isn't sent, and is no removal either.
     settings.key = ' k3y '
     settings.chosen = 'not an identity'
-    await engine.scan()
-    expect(records.all(SyncTypes.SETTING).every((r) => r.value === null)).toBe(true)
+    expect(await engine.scan()).toBe(false)
+    expect(
+      records
+        .all(SyncTypes.SETTING)
+        .map((r) => r.value)
+        .sort()
+    ).toEqual([ID, 'k3y'].sort())
   })
 
   it('takes the TMDB key and the main provider from the household', async () => {
