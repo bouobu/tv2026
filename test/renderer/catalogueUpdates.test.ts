@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { err, ok } from '@shared/index'
-import { groupCatalogueOnce, painted } from '../../src/renderer/src/lib/catalogueGrouping'
+import {
+  groupCatalogueOnce,
+  GROUPING_TEXT,
+  painted,
+  UPDATING_TEXT
+} from '../../src/renderer/src/lib/catalogueGrouping'
 import { updateCatalogues, type UpdateApi } from '../../src/renderer/src/lib/updateCatalogues'
 
 function api(over: { films?: () => never } = {}): { api: UpdateApi; asked: string[] } {
@@ -84,7 +89,7 @@ describe('« Tout mettre à jour »', () => {
       await updateCatalogues(
         a,
         [{ id: 'a', name: 'Un' }],
-        (on) => asked.push(on ? 'say' : 'clear'),
+        (text) => asked.push(text === GROUPING_TEXT ? 'say' : (text ?? 'clear')),
         async () => void asked.push('shown')
       )
       expect(asked.slice(3)).toEqual(['say', 'shown', 'group', 'clear'])
@@ -125,18 +130,19 @@ describe('what is said is on the screen before the app stops answering', () => {
 describe('a catalogue of before the versions', () => {
   const run = async (
     needed: boolean,
-    group: () => Promise<unknown> = async () => ok({ ok: true })
+    group: () => Promise<unknown> = async () => ok({ ok: true }),
+    updating = false
   ): Promise<{ steps: string[]; grouped: boolean }> => {
     const steps: string[] = []
     const grouped = await groupCatalogueOnce(
       {
-        groupingNeeded: vi.fn(async () => ok({ needed })),
+        groupingNeeded: vi.fn(async () => ok({ needed, updating })),
         group: (async () => {
           steps.push('group')
           return group()
         }) as never
       },
-      (on) => steps.push(on ? 'say' : 'clear'),
+      (text) => steps.push(text === GROUPING_TEXT ? 'say' : (text ?? 'clear')),
       async () => void steps.push('shown')
     )
     return { steps, grouped }
@@ -150,13 +156,19 @@ describe('a catalogue of before the versions', () => {
     )
     // The lists are read again, both screens say it, and the end of an update does too.
     expect(app).toContain('if (grouped) setCatalogEpoch((n) => n + 1)')
-    expect(app).toContain("<LoadingState label={grouping ? GROUPING_TEXT : 'Initialisation…'} />")
-    expect(app).toMatch(/\{grouping && \(\s+<p role="status"[^>]*>\s+\{GROUPING_TEXT\}/)
+    expect(app).toContain("<LoadingState label={grouping ?? 'Initialisation…'} />")
+    expect(app).toMatch(/\{grouping && \(\s+<p role="status"[^>]*>\s+\{grouping\}/)
     expect(app).toContain('updateCatalogues(api(), targets, setGrouping, painted)')
   })
 
   it('is grouped once the screen says so, then the lists are read again', async () => {
     expect(await run(true)).toEqual({ steps: ['say', 'shown', 'group', 'clear'], grouped: true })
+  })
+
+  it('says an update is under way when the window was reloaded during it', async () => {
+    const { steps } = await run(true, undefined, true)
+    expect(steps).toEqual([UPDATING_TEXT, 'shown', 'group', 'clear'])
+    expect(UPDATING_TEXT).not.toContain('secondes')
   })
 
   it('says and does nothing when everything is grouped', async () => {

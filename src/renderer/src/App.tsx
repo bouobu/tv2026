@@ -67,8 +67,6 @@ const GRID_ROUTES: ReadonlySet<Route> = new Set<Route>(['catalog', 'series', 'li
 /** Minutes added to a catch-up, after the programme's announced end. */
 const ARCHIVE_PAD_MIN = 5
 
-const GROUPING_TEXT = 'Regroupement des versions de chaque titre : quelques secondes…'
-
 export function App(): ReactElement {
   return (
     <ToastProvider>
@@ -637,7 +635,7 @@ function AppShell(): ReactElement {
   )
 
   // A catalogue of before the versions: grouped now that the window can say so.
-  const [grouping, setGrouping] = useState(false)
+  const [grouping, setGrouping] = useState<string | null>(null)
   useEffect(() => {
     void groupCatalogueOnce(api().catalog, setGrouping, painted).then((grouped) => {
       if (grouped) setCatalogEpoch((n) => n + 1)
@@ -675,7 +673,7 @@ function AppShell(): ReactElement {
   if (!credsLoaded) {
     return (
       <div className="flex h-full items-center justify-center bg-surface">
-        <LoadingState label={grouping ? GROUPING_TEXT : 'Initialisation…'} />
+        <LoadingState label={grouping ?? 'Initialisation…'} />
       </div>
     )
   }
@@ -700,7 +698,7 @@ function AppShell(): ReactElement {
           <RemoteActivityBar />
           {grouping && (
             <p role="status" className="bg-surface-overlay px-8 py-2 text-sm text-gray-200">
-              {GROUPING_TEXT}
+              {grouping}
             </p>
           )}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">

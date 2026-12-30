@@ -353,11 +353,11 @@ describe('one card per title', () => {
       const write = (): void => catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
       await versionsRepo.importThenGroup(getDb, write)
       expect(answered).toBe(6)
-      requests(60, 80, () => answered++)
-      const from = performance.now()
+      let over = false
+      const endless = (): void => requests(1, 80, () => over || endless())
+      endless()
       await versionsRepo.importThenGroup(getDb, write)
-      expect(performance.now() - from).toBeLessThan(4_000)
-      expect(answered).toBeLessThan(66)
+      over = true
     })
 
     it('groups at the end of a part when a window reloaded meanwhile asked for it', async () => {
@@ -383,6 +383,46 @@ describe('one card per title', () => {
       expect(count()).toBe(5)
       await versionsRepo.groupPending(getDb)
       expect(count()).toBe(4)
+    })
+
+    it('groups for a window reloaded before the part has written anything', async () => {
+      const ask = handlers[InvokeChannels.CATALOG_GROUPING_NEEDED]
+      const windows: Promise<unknown>[] = []
+      await versionsRepo.groupingLater(async () => {
+        expect(ask(undefined as never)).toEqual({
+          ok: true,
+          data: { needed: true, updating: true }
+        })
+        // Reloaded twice: both are told.
+        windows.push(versionsRepo.groupPending(getDb), versionsRepo.groupPending(getDb))
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      })
+      await Promise.all(windows)
+      expect(count()).toBe(4)
+    })
+
+    it('tells the window only once grouped, though other imports and parts come between', async () => {
+      const alone = versionsRepo.importThenGroup(getDb, () =>
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      )
+      let told: number | null = null
+      let window: Promise<void> = Promise.resolve()
+      const first = versionsRepo.groupingLater(async () => {
+        window = versionsRepo.groupPending(getDb).then(() => void (told = count()))
+        // Its pause ends during this part: the window's request must not be lost.
+        await alone
+      })
+      await alone
+      await new Promise((resolve) => setImmediate(resolve))
+      // Another part begins during the pause at the end of the first one.
+      const second = versionsRepo.groupingLater(async () => {
+        await first
+        expect(told).toBeNull()
+        expect(count()).toBe(5)
+      })
+      await second
+      await window
+      expect(told).toBe(4)
     })
 
     it('leaves the grouping of a part for the end of the whole update', async () => {
@@ -543,13 +583,22 @@ describe('one card per title', () => {
     it('answers the window: is there something to group, then group it', async () => {
       const ask = async (channel: 'CATALOG_GROUPING_NEEDED' | 'CATALOG_GROUP'): Promise<unknown> =>
         (await handlers[InvokeChannels[channel]](undefined as never)) as unknown
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: false } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: false, updating: false }
+      })
       ungroup()
       expect(count()).toBe(6)
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: true } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: true, updating: false }
+      })
       expect(await ask('CATALOG_GROUP')).toEqual({ ok: true, data: { ok: true } })
       expect(count()).toBe(4)
-      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({ ok: true, data: { needed: false } })
+      expect(await ask('CATALOG_GROUPING_NEEDED')).toEqual({
+        ok: true,
+        data: { needed: false, updating: false }
+      })
     })
   })
 
