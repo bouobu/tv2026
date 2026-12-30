@@ -61,6 +61,8 @@ class Tv {
   during: (() => void) | null = null
   /** Answer of POST /api/progress. */
   entry: unknown = null
+  /** In the answer of POST /api/favorite: a title of the PC's main provider, the TV's own. */
+  shared: boolean | undefined
   api!: {
     setMode(m: string): void
     get(p: string): Promise<{ items: Item[]; movies: Item[] }>
@@ -98,6 +100,7 @@ class Tv {
           this.during = null
           hook?.()
         } else if (url.endsWith('/api/progress')) data = { ok: true, entry: this.entry }
+        else if (url.endsWith('/api/favorite')) data = { ok: true, shared: this.shared }
         return { ok: true, status: 200, json: async () => structuredClone(data) }
       },
       setTimeout, clearTimeout, Date, TextEncoder, TextDecoder, Uint8Array, btoa, atob
@@ -224,6 +227,33 @@ describe('TV history sync (PC mode <-> standalone mode)', () => {
     tv.on = true
     await tv.api.syncHistory()
     expect(pc.getProgress('movie', 42, 'default')?.positionSecs).toBe(420)
+  })
+
+  it('never keeps a title of another provider of the PC as one of its own', async () => {
+    const tv = await new Tv(new Pc()).start()
+    const save = (sourceId: string, positionSecs: number): Promise<unknown> =>
+      tv.api.post('/api/progress', { type: 'movie', id: 42, sourceId, title: 'x', positionSecs, durationSecs: 6000 })
+    tv.entry = { kind: 'movie', id: 42, seriesId: null, title: 'Blade', image: null, containerExtension: 'mkv', positionSecs: 300, durationSecs: 6000, watched: false }
+    await save('default', 300)
+    // Film 42 of the second provider is another film: the PC gives no entry for it.
+    tv.entry = undefined
+    await save('other', 1000)
+    tv.shared = false
+    await tv.api.post('/api/favorite', { kind: 'movie', id: 42, sourceId: 'other', favorite: true, title: 'x' })
+    tv.shared = true
+    await tv.api.post('/api/favorite', { kind: 'movie', id: 43, sourceId: 'default', favorite: true, title: 'y' })
+    // An older PC says nothing of it: kept, as before.
+    tv.shared = undefined
+    await tv.api.post('/api/favorite', { kind: 'movie', id: 44, favorite: true, title: 'z' })
+    tv.on = false
+    await expect(save('other', 2000)).rejects.toThrow()
+    await tv.standalone()
+    await save('other', 3000)
+    expect(await tv.resume()).toEqual([[42, 300]])
+    expect((await tv.stars()).sort()).toEqual([43, 44])
+    // Its own goes on.
+    await save('default', 400)
+    expect(await tv.resume()).toEqual([[42, 400]])
   })
 
   it('keeps a favorite changed in PC mode, and one changed during a sync', async () => {

@@ -52,6 +52,36 @@ export interface VodStream {
   subFr?: boolean
   /** True when the language comes from the file's tracks, not from the tags. */
   langProbed?: boolean
+  /** The provider's own TMDB id for this film, when it gives one: copies of one film share it. */
+  tmdbId?: number | null
+  /** Same for every copy of this title (see @shared/versions); '' = not grouped yet. */
+  groupKey?: string
+  /** The title without the provider's tags ("Dune"), shared by the copies; '' = not grouped yet. */
+  displayName?: string
+  /** What tells this copy apart from the others ("FR · 4K · HDR"); may be ''. */
+  versionLabel?: string
+  /** In a grid: copies of this title among the sources the grid shows (1 = only this one). */
+  versionCount?: number
+  /**
+   * In a grid, when the title has several copies: those copies, this one included. What was
+   * watched or downloaded on any of them is a mark of the title's card.
+   */
+  copies?: TitleCopy[]
+}
+
+/** One copy of a title: its source and its id there. */
+export interface TitleCopy {
+  sourceId: string
+  id: number
+}
+
+/**
+ * The copies of a title its page offers under « Version », the best first, and the one its
+ * card opens on: last watched, else downloaded (null: none, the card's own copy).
+ */
+export interface TitleVersions<T> {
+  versions: T[]
+  toOpen: { sourceId: string; id: number } | null
 }
 
 /**
@@ -145,6 +175,11 @@ export interface RefreshCatalogRequest {
   force: boolean
   /** Optional connection id to refresh (defaults to Master). */
   sourceId?: string
+  /**
+   * One part of a longer update: the copies of each title are not grouped at the end of this
+   * one. Whoever asks calls `catalog.group()` once everything is done, whatever failed.
+   */
+  groupLater?: boolean
 }
 
 export interface RefreshCatalogResult {

@@ -11,6 +11,8 @@ import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs'
 import { app, safeStorage } from 'electron'
 import type { TmdbKeyStatus } from '@shared/index'
+import { SyncTypes } from '../household/records'
+import { noteRemoved } from './householdRemovals'
 
 interface StoredTmdbFile {
   /** base64 of the safeStorage-encrypted API key buffer. */
@@ -69,8 +71,23 @@ export function getTmdbKey(): string | null {
   }
 }
 
+/**
+ * The key as the household is told it (« Appareils de la maison »), MAIN-PROCESS only:
+ * null only when none is stored. Throws when the file is there and can't be read or
+ * opened: "no key" would be told to every device as the key removed by the person.
+ */
+export function getTmdbKeyForHousehold(): string | null {
+  const p = keyPath()
+  if (!existsSync(p)) return null
+  const file = JSON.parse(readFileSync(p, 'utf-8')) as Partial<StoredTmdbFile> | null
+  if (typeof file?.keyEnc !== 'string') throw new Error('The TMDB key file cannot be read')
+  return safeStorage.decryptString(Buffer.from(file.keyEnc, 'base64')).trim() || null
+}
+
 /** Remove the stored TMDB key. */
 export function clearTmdbKey(): void {
+  // Noted: a key file that is merely gone is never told to the household as the key removed.
+  noteRemoved(SyncTypes.SETTING, 'tmdbKey')
   const p = keyPath()
   if (existsSync(p)) rmSync(p)
 }

@@ -6,7 +6,9 @@ import type {
   SourceType
 } from '@shared/index'
 import { api, describeError, unwrap } from '../../lib/ipc'
+import { catalogueLine } from '../../lib/catalogueLoad'
 import { useConnections } from '../../lib/connections'
+import { REMOVED_EVERYWHERE, mustConfirmRemoval, useInHousehold } from '../../lib/household'
 import {
   Badge,
   Button,
@@ -60,6 +62,8 @@ export function MultiConnectionsCard({
   const [formError, setFormError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const inHousehold = useInHousehold()
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult | string>>({})
 
   const openAdd = useCallback(() => {
@@ -296,7 +300,13 @@ export function MultiConnectionsCard({
   )
 
   const handleDelete = useCallback(
-    async (profile: IptvConnectionProfile) => {
+    async (profile: IptvConnectionProfile, confirmed = false) => {
+      // Shared with the household: said first, done from the warning's own button.
+      if (mustConfirmRemoval(inHousehold, !!profile.baseUrl, confirmed)) {
+        setConfirmDeleteId(profile.id)
+        return
+      }
+      setConfirmDeleteId(null)
       setBusyId(`del:${profile.id}`)
       setStatusMessage(null)
       try {
@@ -310,7 +320,7 @@ export function MultiConnectionsCard({
         setBusyId(null)
       }
     },
-    [reload, onChanged]
+    [reload, onChanged, inHousehold]
   )
 
   return (
@@ -410,6 +420,16 @@ export function MultiConnectionsCard({
                         : 'Aucun identifiant Xtream enregistré'
                       : c.m3u.displayLocation ?? 'Aucune playlist M3U enregistrée'}
                   </p>
+                  {c.catalogueLoad && (
+                    <p
+                      className={
+                        'mt-1 text-xs ' +
+                        (c.catalogueLoad.state === 'failed' ? 'text-amber-300' : 'text-gray-400')
+                      }
+                    >
+                      {catalogueLine(c.catalogueLoad)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -468,6 +488,31 @@ export function MultiConnectionsCard({
                   )}
                 </div>
               </div>
+
+              {confirmDeleteId === c.id && (
+                <div className="mt-2.5 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-100">
+                  <p>{REMOVED_EVERYWHERE}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="mt-1.5"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Annuler
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyId !== null}
+                    className="ml-2 mt-1.5 text-red-300 hover:text-red-200"
+                    onClick={() => void handleDelete(c, true)}
+                  >
+                    Supprimer partout
+                  </Button>
+                </div>
+              )}
 
               {!c.isMaster && (
                 <label className="mt-2.5 flex w-fit cursor-pointer select-none items-center gap-2 text-xs text-gray-400">

@@ -9,11 +9,17 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Seals what must not be stored in clear; [decrypt] throws when it can't be opened. */
+internal interface Secrets {
+    fun encrypt(plain: String): String
+    fun decrypt(blob: String): String
+}
+
 /**
  * AES-256-GCM with a non-exportable Android Keystore key named [alias].
  * Output: base64(iv || ciphertext).
  */
-internal class KeystoreCrypto(private val alias: String) {
+internal class KeystoreCrypto(private val alias: String) : Secrets {
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -28,14 +34,14 @@ internal class KeystoreCrypto(private val alias: String) {
         return gen.generateKey()
     }
 
-    fun encrypt(plain: String): String {
+    override fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val out = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(out, Base64.NO_WRAP)
     }
 
-    fun decrypt(blob: String): String {
+    override fun decrypt(blob: String): String {
         val bytes = Base64.decode(blob, Base64.NO_WRAP)
         val iv = bytes.copyOfRange(0, IV_LEN)
         val cipher = Cipher.getInstance(TRANSFORMATION)

@@ -73,6 +73,9 @@ export function ConnectionsProvider({ children }: { children: ReactNode }): Reac
     void reload()
   }, [reload])
 
+  // A provider added, changed or removed on another device of the household.
+  useEffect(() => api().connection.onChanged(() => void reload()), [reload])
+
   const setScope = useCallback((next: SourceScope) => {
     setScopeState(next)
   }, [])

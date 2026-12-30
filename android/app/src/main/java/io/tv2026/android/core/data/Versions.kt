@@ -10,6 +10,10 @@ package io.tv2026.android.core.data
  * quality, source). The group key is the normalised base title plus the year;
  * a copy without a year joins the group of the same title when there is
  * exactly one year for it, so remakes ("Dune (1984)" / "Dune (2021)") stay apart.
+ *
+ * A number at the end of a title may be its year ("Dune 2021") or belong to it ("Blade
+ * Runner 2049"), and so may "3D" ("Avatar 3D", "Step Up 3D"): nothing in the name says which.
+ * Such a copy groups with those of the same year, but a copy without a year never joins it.
  */
 object Versions {
 
@@ -23,6 +27,8 @@ object Versions {
         val quality: String?,
         /** Other kept tags: HDR, DV, HEVC, 3D, IMAX. */
         val extras: List<String>,
+        /** What was taken off the end but may belong to the title: "2049", "3D". Null: nothing. */
+        val loose: String? = null,
     )
 
     // ------------------------------------------------------------ vocabulary
@@ -148,6 +154,12 @@ object Versions {
         return s.substring(i, end) to j
     }
 
+    /** The last token of [s] is set off by a mark ("Avatar - 3D"), not by a mere space. */
+    private fun endsWithMark(s: String, token: String): Boolean {
+        val at = skipWsBack(s, skipWsBack(s, s.length) - token.length)
+        return at > 0 && s[at - 1] in "-|:"
+    }
+
     /** `\s*[-–(]\s*(19\d{2}|20\d{2})\s*\)?\s*$`: the year and where the match starts, or null. */
     private fun trailingYear(s: String): Pair<Int, Int>? {
         var end = skipWsBack(s, s.length)
@@ -171,6 +183,8 @@ object Versions {
         var s = name.trim()
         val tags = mutableListOf<String>()
         var year: Int? = null
+        var threeD = false
+        var bareYear: String? = null
 
         // 1. Leading tag groups: "FR - ", "|FR| ", "[4K] ", "4K-FR : ", "NF - FR - "…
         while (true) {
@@ -201,13 +215,18 @@ object Versions {
             if (tagOf(tok, allowSource = false) == null) break
             if (at < 1) break
             tags += tok
+            if (tok.uppercase() == "3D" && !endsWithMark(s, tok)) threeD = true
             s = s.substring(0, at)
         }
-        // 4. "Dune - 2021" / "Dune 2021" when it is the known year (never "Blade Runner 2049").
+        // 4. "Dune - 2021" / "Dune 2021" when it is the known year. That one may have been read in
+        // this very name ("Blade Runner 2049"): see [Parsed.loose].
         trailingYear(s)?.let { (y, at) -> if (year == null) { year = y; s = s.substring(0, at) } }
         if (year == null && providerYear != null) {
             val suffix = " $providerYear"
-            if (s.trimEnd().endsWith(suffix) && s.trimEnd().length > suffix.length) s = s.trimEnd().removeSuffix(suffix)
+            if (s.trimEnd().endsWith(suffix) && s.trimEnd().length > suffix.length) {
+                s = s.trimEnd().removeSuffix(suffix)
+                bareYear = "$providerYear"
+            }
         }
         val base = collapseSpaces(s).trim().trim('-', ':', '|', '•').trim().ifEmpty { name.trim() }
 
@@ -224,7 +243,8 @@ object Versions {
         val quality = tags.mapNotNull { QUALITY[it.uppercase()] }.maxByOrNull { QUALITY_SCORE[it] ?: 0 }
             ?: categoryName?.let(::splitTags)?.mapNotNull { QUALITY[it.uppercase()] }?.maxByOrNull { QUALITY_SCORE[it] ?: 0 }
         val extras = tags.mapNotNull { EXTRA[it.uppercase()] }.distinct()
-        return Parsed(base, year ?: providerYear, langTags.distinct(), quality, extras)
+        val loose = listOfNotNull(bareYear, "3D".takeIf { threeD }).joinToString(" ").ifEmpty { null }
+        return Parsed(base, year ?: providerYear, langTags.distinct(), quality, extras, loose)
     }
 
     // ---------------------------------------------------------------- ranking
@@ -272,9 +292,10 @@ object Versions {
     /**
      * 1. Same provider TMDB id → same title, whatever the language ("Arrival" / "Premier Contact").
      * 2. Same clean title + year → same title, unless that would merge two different TMDB ids.
-     *    Year-less copies join the single year known for that title — except when the same
-     *    exact name appears twice in one category of one provider: those are episodes or parts
-     *    listed as films ("TR - Stiller Konussun" ×44), so they stay apart.
+     *    Year-less copies join the single year known for that title, when a copy says it is one
+     *    (not the "2049" of "Blade Runner 2049") — except when the same exact name appears twice in
+     *    one category of one provider: those are episodes or parts listed as films
+     *    ("TR - Stiller Konussun" ×44), so they stay apart.
      *
      * Returns one Output per input, in input order. Kept compact (arrays, shared strings):
      * real catalogues hold 200k+ films and this runs on phones.
@@ -290,6 +311,7 @@ object Versions {
         val year = IntArray(n)
         val rankOf = IntArray(n)
         val labelOf = arrayOfNulls<String>(n)
+        val loose = arrayOfNulls<String>(n)
         // Each title is parsed on its own: spread over all cores (each index writes only its own
         // slots). parse/normalize keep no shared mutable state.
         java.util.stream.IntStream.range(0, n).parallel().forEach { i ->
@@ -300,7 +322,9 @@ object Versions {
             year[i] = p.year ?: 0
             rankOf[i] = rank(p)
             labelOf[i] = label(p)
+            loose[i] = p.loose
         }
+        fun in3D(i: Int) = loose[i]?.endsWith("3D") == true
         // One shared String per distinct label (a few hundred), as before: HashMap isn't thread-safe.
         val labels = HashMap<String, String>()
         for (i in 0 until n) { val l = labelOf[i]!!; labelOf[i] = labels.getOrPut(l) { l } }
@@ -327,24 +351,37 @@ object Versions {
             if (end - start > 1) {
                 val run = order.subList(start, end)
                 val years = run.mapNotNullTo(HashSet()) { year[it].takeIf { y -> y != 0 } }
+                val sure = run.any { year[it] != 0 && loose[it] == null }
                 val seen = HashSet<String>()
                 // Within one provider: two providers listing the same film the same way are copies.
                 val episodes = run.any { year[it] == 0 && !seen.add(items[it].name.trim() + "\u0000" + items[it].categoryName + "\u0000" + ProviderIds.provider(items[it].id)) }
                 val firstOfYear = HashMap<Int, Int>()
                 for (i in run) {
-                    val y = if (year[i] != 0) year[i] else if (episodes) continue else years.singleOrNull() ?: 0
+                    val y = if (year[i] != 0) year[i] else if (episodes) continue else if (in3D(i)) -1 else years.singleOrNull()?.takeIf { sure } ?: 0
                     val f = firstOfYear.getOrPut(y) { i }
                     if (f != i) union(f, i)
                 }
             }
             start = end
         }
+        // Titles two groups or more share: their names must then tell them apart.
+        val shared = BooleanArray(n)
+        var from = 0
+        while (from < order.size) {
+            var to = from
+            var several = false
+            while (to < order.size && title[order[to]] == title[order[from]]) { if (find(order[to]) != find(order[from])) several = true; to++ }
+            if (several) for (k in from until to) shared[order[k]] = true
+            from = to
+        }
         // Per group: size, preferred copy (highest rank), first known year.
         val size = IntArray(n); val best = IntArray(n) { -1 }; val firstYear = IntArray(n)
         val prim = IntArray(n) { -1 }
+        val plain = BooleanArray(n)
         for (i in 0 until n) {
             val r = find(i)
             size[r]++
+            if (loose[i] == null) plain[r] = true
             if (best[r] < 0 || rankOf[i] > rankOf[best[r]]) best[r] = i
             val p = prim[r]
             if (p < 0 || rankOf[i] > rankOf[p] || (rankOf[i] == rankOf[p] && preferredTie(items[i].id, items[p].id, mainProvider))) prim[r] = i
@@ -357,11 +394,13 @@ object Versions {
             val b = best[r]
             val key = keyOf[r] ?: (
                 if (tmdb[r] != 0L) "tmdb:${tmdb[r]}"
-                else if (size[r] > 1 && title[b]!!.isNotEmpty()) "${title[b]}|${firstYear[r].takeIf { it != 0 } ?: ""}"
+                else if (size[r] > 1 && title[b]!!.isNotEmpty()) title[b] + (if (firstYear[r] != 0) "|${firstYear[r]}" else if (in3D(b)) " 3d|" else "|")
                 else "id:${items[i].id}"
             ).also { keyOf[r] = it }
-            // Display name: the preferred copy's clean title (French first → the French title).
-            out += Output(items[i].id, key, base[b]!!, labelOf[i]!!, rankOf[i], size[r], primary = prim[r] == i)
+            // Display name: the preferred copy's clean title (French first → the French title), whole
+            // when no copy tells what its end is and "Blade Runner" is there beside "Blade Runner 2049".
+            val shown = if (!plain[r] && shared[b]) "${base[b]} ${loose[b]}" else base[b]!!
+            out += Output(items[i].id, key, shown, labelOf[i]!!, rankOf[i], size[r], primary = prim[r] == i)
         }
         return out
     }

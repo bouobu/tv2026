@@ -1,0 +1,34 @@
+{
+  "titles": [
+    {
+      "kind": "movie",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 0,
+      "key": "V|a1b2c3d4e5f6a1b2c3d4e5f6|0",
+      "title": "",
+      "image": null,
+      "at": 0,
+      "text": "{\"title\":\"\",\"at\":0}"
+    },
+    {
+      "kind": "movie",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 4521,
+      "key": "V|a1b2c3d4e5f6a1b2c3d4e5f6|4521",
+      "title": "Big Buck Bunny",
+      "image": "https://img.example/a.jpg?x=1&y=2",
+      "at": 1767000000000,
+      "text": "{\"title\":\"Big Buck Bunny\",\"image\":\"https://img.example/a.jpg?x=1&y=2\",\"at\":1767000000000}"
+    },
+    {
+      "kind": "series",
+      "identity": "0123456789abcdef01234567",
+      "id": 1099511627775,
+      "key": "S|0123456789abcdef01234567|1099511627775",
+      "title": "« L’Été » \"deux\" \\ / <é> 😀 \t",
+      "image": null,
+      "at": 1767000000001,
+      "text": "{\"title\":\"« L’Été » \\\"deux\\\" \\\\ / <é> 😀 \\t\",\"at\":1767000000001}"
+    }
+  ]
+}

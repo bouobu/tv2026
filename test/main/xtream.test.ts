@@ -62,6 +62,39 @@ describe('maskUrl', () => {
   })
 })
 
+describe('a list refused or not answered', () => {
+  const lists = ['getVodCategories', 'getVodStreams', 'getSeriesCategories', 'getSeries'] as const
+  const live = ['getLiveCategories', 'getLiveStreams'] as const
+  const failure = async (list: (typeof lists)[number] | (typeof live)[number]): Promise<unknown> =>
+    new XtreamClient(creds)[list]().then(
+      () => null,
+      (e: unknown) => e
+    )
+
+  it('takes HTTP 200 with auth 0 for a refusal, on every list', async () => {
+    for (const auth of ['0', '"0"']) {
+      requestMock.mockResolvedValue(fakeRes(200, `{"user_info":{"auth":${auth}}}`))
+      for (const list of [...lists, ...live]) {
+        expect(await failure(list), list).toMatchObject({ kind: 'AUTH_FAILED', noAnswer: false })
+      }
+    }
+    requestMock.mockResolvedValue(fakeRes(200, '{"user_info":{"auth":1}}'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'MALFORMED' })
+    requestMock.mockResolvedValue(fakeRes(200, '{}'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'MALFORMED' })
+  })
+
+  it('tells a provider not reached from one that answers with an error', async () => {
+    requestMock.mockRejectedValue(new Error('ENOTFOUND'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'NETWORK_ERROR', noAnswer: true })
+    for (const status of [429, 500, 503]) {
+      requestMock.mockResolvedValue(fakeRes(status, ''))
+      const e = await failure('getVodStreams')
+      expect(e).toMatchObject({ kind: 'NETWORK_ERROR', noAnswer: false })
+    }
+  })
+})
+
 describe('XtreamClient constructor', () => {
   it('throws NO_CREDENTIALS when fields are missing', () => {
     const attempt = () =>
@@ -271,6 +304,28 @@ describe('getVodStreams', () => {
     const streams = await client.getVodStreams()
     expect(streams).toHaveLength(1)
     expect(streams[0].streamId).toBe(5)
+  })
+
+  it('reads the TMDB id a provider gives, under either name, and takes 0 or junk as none', async () => {
+    requestMock.mockResolvedValueOnce(
+      fakeRes(
+        200,
+        JSON.stringify([
+          { stream_id: 1, name: 'a', tmdb: '329865' },
+          { stream_id: 2, name: 'b', tmdb_id: 603 },
+          { stream_id: 3, name: 'c', tmdb: '', tmdb_id: '11' },
+          // 0 is "no id": kept, it would group every such film of the provider as one title.
+          { stream_id: 4, name: 'd', tmdb: '0' },
+          { stream_id: 5, name: 'e', tmdb_id: 0 },
+          { stream_id: 6, name: 'f', tmdb: 'tt0111161' },
+          { stream_id: 7, name: 'g', tmdb: -5 },
+          { stream_id: 8, name: 'h' }
+        ])
+      )
+    )
+    const client = new XtreamClient(creds)
+    const streams = await client.getVodStreams()
+    expect(streams.map((s) => s.tmdbId)).toEqual([329865, 603, 11, null, null, null, null, null])
   })
 })
 

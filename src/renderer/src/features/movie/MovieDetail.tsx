@@ -8,6 +8,8 @@ import { api, describeError, unwrap } from '../../lib/ipc'
 import { publishFileCheck } from '../../lib/fileChecks'
 import { SimilarMovies } from './SimilarMovies'
 import { SourceBadge } from '../../components/SourceScopeBar'
+import { VersionPicker, useTitleVersions } from '../../components/VersionPicker'
+import { useConnections } from '../../lib/connections'
 import { useDownloads } from '../../lib/downloads'
 import { useProgress } from '../../lib/progress'
 import {
@@ -49,12 +51,15 @@ export function MovieDetail({
   stream,
   onClose,
   onPlay,
-  onOpenMovie
+  onOpenMovie,
+  onPickVersion
 }: {
   stream: VodStream
   onClose: () => void
   /** Open another movie page (« Si tu aimes… »). */
   onOpenMovie?: (stream: VodStream) => void
+  /** Open this page on another copy of the title. */
+  onPickVersion: (stream: VodStream) => void
   /** `fromStart` ignores the saved position (default: resume). */
   onPlay: (stream: VodStream, info: VodInfo | null, fromStart?: boolean) => void
 }): ReactElement {
@@ -62,6 +67,11 @@ export function MovieDetail({
   const progressStore = useProgress()
   const watchProgress = progressStore.get('movie', stream.streamId, stream.sourceId)
   const resumeAt = resumeStart(watchProgress)
+  const { scope, masterId } = useConnections()
+  const versions = useTitleVersions(
+    () => api().catalog.versions(stream.streamId, stream.sourceId, scope),
+    `${scope}|${stream.sourceId ?? ''}|${stream.streamId}`
+  )
   const [info, setInfo] = useState<VodInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -373,6 +383,19 @@ export function MovieDetail({
                   </Badge>
                 )}
               </div>
+
+              <VersionPicker
+                versions={versions}
+                isCurrent={(v) =>
+                  v.streamId === stream.streamId && v.sourceId === (stream.sourceId ?? masterId)
+                }
+                onPick={onPickVersion}
+                markOf={(v) => {
+                  const seen = progressStore.get('movie', v.streamId, v.sourceId)
+                  if (seen?.watched) return 'vu'
+                  return resumeStart(seen) != null ? 'en cours' : null
+                }}
+              />
 
               <div className="mt-2">
                 <FileQualityPill

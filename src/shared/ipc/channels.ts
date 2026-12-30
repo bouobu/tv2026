@@ -48,15 +48,19 @@ export const InvokeChannels = {
   CATALOG_LIST_CATEGORIES: 'catalog:listCategories',
   CATALOG_LIST_STREAMS: 'catalog:listStreams',
   CATALOG_GET_INFO: 'catalog:getInfo',
+  CATALOG_VERSIONS: 'catalog:versions', // the copies of a film's title, for its page
   CATALOG_CHECK_FILE: 'catalog:checkFile', // real file size via a 1-byte request (quality check)
   CATALOG_ANALYZE_FILE: 'catalog:analyzeFile', // real resolution + codec (mpv reads the first frame)
   CATALOG_SEARCH: 'catalog:search',
   CATALOG_REFRESH: 'catalog:refresh',
+  CATALOG_GROUPING_NEEDED: 'catalog:groupingNeeded', // copies of titles not grouped yet?
+  CATALOG_GROUP: 'catalog:group', // group them (films and series), a few seconds at worst
 
   // --- series ---
   SERIES_LIST_CATEGORIES: 'series:listCategories',
   SERIES_LIST: 'series:list',
   SERIES_GET_INFO: 'series:getInfo',
+  SERIES_VERSIONS: 'series:versions', // the copies of a series' title, for its page
   SERIES_EPISODE_NEIGHBORS: 'series:episodeNeighbors', // previous / next episode
 
   SERIES_SEARCH: 'series:search',
@@ -143,7 +147,16 @@ export const InvokeChannels = {
   // --- phone remote-control server (LAN) ---
   REMOTE_SERVER_STATUS: 'remoteServer:status',
   REMOTE_SERVER_REGENERATE_TOKEN: 'remoteServer:regenerateToken',
-  REMOTE_SERVER_STOP_ACTIVITY: 'remoteServer:stopActivity'
+  REMOTE_SERVER_STOP_ACTIVITY: 'remoteServer:stopActivity',
+
+  // --- « Appareils de la maison » (sync with the Android apps on the home network) ---
+  HOUSEHOLD_STATUS: 'household:status',
+  HOUSEHOLD_START_PAIRING: 'household:startPairing',
+  HOUSEHOLD_CANCEL_PAIRING: 'household:cancelPairing',
+  HOUSEHOLD_JOIN: 'household:join',
+  HOUSEHOLD_LEAVE: 'household:leave',
+  HOUSEHOLD_FORGET: 'household:forget',
+  HOUSEHOLD_SYNC_NOW: 'household:syncNow'
 } as const
 
 /** One-way event channels (main -> renderer). */
@@ -187,7 +200,13 @@ export const EventChannels = {
   /** Bibliothèque rows changed in the background (tracks read from the files). */
   LIBRARY_CHANGED: 'event:library:changed',
   /** Phone refreshed one or more catalogues: renderer reloads favorites and grids. */
-  REMOTE_WEB_CATALOG_REFRESHED: 'event:remoteWeb:catalogRefreshed'
+  REMOTE_WEB_CATALOG_REFRESHED: 'event:remoteWeb:catalogRefreshed',
+  /** « Appareils de la maison » : the household, its devices or the code shown changed. */
+  HOUSEHOLD_STATUS: 'event:household:status',
+  /** « Appareils de la maison » : a short message to show (device added, too many tries). */
+  HOUSEHOLD_NOTICE: 'event:household:notice',
+  /** The connections or the TMDB key were changed by another device of the household. */
+  CONNECTIONS_CHANGED: 'event:connections:changed'
 } as const
 
 export type InvokeChannel = (typeof InvokeChannels)[keyof typeof InvokeChannels]

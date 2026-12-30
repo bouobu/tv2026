@@ -17,6 +17,7 @@ import type { Result } from '../types/common'
 import type { SendFeedbackRequest, SendFeedbackResponse } from '../types/feedback'
 import type { LibraryListing, LibraryRefreshResult } from '../types/library'
 import type { RemoteNavEvent, RemoteSearchEvent, RemoteServerStatus } from '../types/remoteServer'
+import type { HouseholdNotice, HouseholdStatus } from '../types/household'
 import type {
   AppInfo,
   AppSettings,
@@ -37,6 +38,7 @@ import type {
   RefreshCatalogResult,
   SearchRequest,
   VodCategory,
+  TitleVersions,
   VodInfo,
   FileCheckResult,
   VodStream
@@ -157,6 +159,10 @@ export interface IpcContract {
   [InvokeChannels.CATALOG_LIST_CATEGORIES]: { request: { sourceScope?: SourceScope } | void; response: VodCategory[] }
   [InvokeChannels.CATALOG_LIST_STREAMS]: { request: ListStreamsRequest; response: Page<VodStream> }
   [InvokeChannels.CATALOG_GET_INFO]: { request: { streamId: number; sourceId?: string }; response: VodInfo }
+  [InvokeChannels.CATALOG_VERSIONS]: {
+    request: { streamId: number; sourceId?: string; sourceScope?: SourceScope }
+    response: TitleVersions<VodStream>
+  }
   [InvokeChannels.CATALOG_CHECK_FILE]: {
     request: { streamId: number; manual?: boolean; sourceId?: string }
     response: FileCheckResult
@@ -167,11 +173,20 @@ export interface IpcContract {
     request: RefreshCatalogRequest
     response: RefreshCatalogResult
   }
+  [InvokeChannels.CATALOG_GROUPING_NEEDED]: {
+    request: void
+    response: { needed: boolean; updating: boolean }
+  }
+  [InvokeChannels.CATALOG_GROUP]: { request: void; response: { ok: true } }
 
   // series
   [InvokeChannels.SERIES_LIST_CATEGORIES]: { request: { sourceScope?: SourceScope } | void; response: SeriesCategory[] }
   [InvokeChannels.SERIES_LIST]: { request: ListSeriesRequest; response: Page<SeriesStream> }
   [InvokeChannels.SERIES_GET_INFO]: { request: { seriesId: number; sourceId?: string }; response: SeriesInfo }
+  [InvokeChannels.SERIES_VERSIONS]: {
+    request: { seriesId: number; sourceId?: string; sourceScope?: SourceScope }
+    response: TitleVersions<SeriesStream>
+  }
   [InvokeChannels.SERIES_EPISODE_NEIGHBORS]: {
     request: { seriesId: number; episodeId: number; sourceId?: string }
     response: EpisodeNeighbors
@@ -276,6 +291,15 @@ export interface IpcContract {
     request: { device: 'samsung' | 'phone' | 'all' }
     response: RemoteServerStatus
   }
+
+  // « Appareils de la maison »
+  [InvokeChannels.HOUSEHOLD_STATUS]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_START_PAIRING]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_CANCEL_PAIRING]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_JOIN]: { request: { code: string }; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_LEAVE]: { request: void; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_FORGET]: { request: { peerId: string }; response: HouseholdStatus }
+  [InvokeChannels.HOUSEHOLD_SYNC_NOW]: { request: void; response: HouseholdStatus }
 }
 
 /** Map of event channel -> payload pushed from main to renderer. */
@@ -302,6 +326,9 @@ export interface EventContract {
   [EventChannels.REMOTE_WEB_SEARCH]: RemoteSearchEvent
   [EventChannels.REMOTE_WEB_PLAY]: PlayRequest
   [EventChannels.REMOTE_WEB_CATALOG_REFRESHED]: Record<string, never>
+  [EventChannels.HOUSEHOLD_STATUS]: HouseholdStatus
+  [EventChannels.HOUSEHOLD_NOTICE]: HouseholdNotice
+  [EventChannels.CONNECTIONS_CHANGED]: Record<string, never>
 }
 
 /**

@@ -5,7 +5,8 @@
  */
 
 import type { RefreshSeriesResult, SeriesInfo } from '@shared/index'
-import { seriesRepo } from '../store'
+import { getDb, seriesRepo } from '../store'
+import * as versionsRepo from '../store/versionsRepo'
 import { getXtreamClient, XtreamError } from './index'
 import { withRefreshLog } from './refreshLog'
 import { isM3uSource, refreshM3uAll } from '../m3u/m3uService'
@@ -49,7 +50,7 @@ export async function refreshSeries(
         seriesRepo.upsertCategories(categories, sid)
 
         const series = await client.getSeries()
-        seriesRepo.upsertSeries(series, sid)
+        await versionsRepo.importThenGroup(getDb, () => seriesRepo.upsertSeries(series, sid))
 
         const counts = seriesRepo.seriesCounts([sid])
         return { categories: counts.categories, series: counts.series, refreshedAt: Date.now() }

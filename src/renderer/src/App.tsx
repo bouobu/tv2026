@@ -15,8 +15,13 @@ import { isActiveReminderStatus, resumeStart, relayCommand, isRelayState } from 
 import { api, describeError, unwrap } from './lib/ipc'
 import { DownloadsProvider, useDownloads } from './lib/downloads'
 import { useConnectionBusy } from './lib/connectionLock'
+import { latestOnly } from './lib/latestOnly'
+import { titleOpening } from './lib/titleOpening'
+import { updateCatalogues } from './lib/updateCatalogues'
+import { groupCatalogueOnce, painted } from './lib/catalogueGrouping'
 import { useChangelogStatus } from './lib/changelog'
 import { ToastProvider, useToast } from './lib/toast'
+import { catalogueNews, groupingNow } from './lib/catalogueLoad'
 import { ConnectionsProvider, useConnections } from './lib/connections'
 import { FavoritesProvider, useFavorites } from './lib/favorites'
 import { RemindersProvider, useReminders } from './lib/reminders'
@@ -182,7 +187,7 @@ function AppShell(): ReactElement {
   const { items } = useDownloads()
   const busy = useConnectionBusy()
   const toast = useToast()
-  const { connections, reload: reloadConnections } = useConnections()
+  const { connections, scope, reload: reloadConnections } = useConnections()
   const { reload: reloadFavorites } = useFavorites()
   const { reminders } = useReminders()
   const progress = useProgress()
@@ -292,6 +297,33 @@ function AppShell(): ReactElement {
       })
     },
     [progress]
+  )
+
+  // See lib/titleOpening. Gone elsewhere meanwhile: a late answer opens nothing.
+  const [opening] = useState(latestOnly)
+  useEffect(
+    () => opening.drop(),
+    [opening, route, selected, selectedSeries, globalQuery, playRequest]
+  )
+  const openMovie = useMemo(
+    () =>
+      titleOpening<VodStream>(
+        opening,
+        (s) => api().catalog.versions(s.streamId, s.sourceId, scope),
+        (s) => s.streamId,
+        setSelected
+      ),
+    [opening, scope]
+  )
+  const openSeries = useMemo(
+    () =>
+      titleOpening<SeriesStream>(
+        opening,
+        (s) => api().series.versions(s.seriesId, s.sourceId, scope),
+        (s) => s.seriesId,
+        setSelectedSeries
+      ),
+    [opening, scope]
   )
 
   const handlePlay = useCallback(
@@ -603,6 +635,25 @@ function AppShell(): ReactElement {
     []
   )
 
+  // A catalogue of before the versions: grouped now that the window can say so.
+  const [grouping, setGrouping] = useState<string | null>(null)
+  useEffect(() => {
+    void groupCatalogueOnce(api().catalog, setGrouping, painted).then((grouped) => {
+      if (grouped) setCatalogEpoch((n) => n + 1)
+    })
+  }, [])
+
+  // The first catalogue of a provider received from the household: said in passing, on any
+  // screen (Réglages keeps what failed).
+  const knownConnections = useRef(connections)
+  const showToast = toast.show
+  useEffect(() => {
+    for (const n of catalogueNews(knownConnections.current, connections)) {
+      showToast(n.message, n.tone, n.tone === 'error' ? 12000 : undefined)
+    }
+    knownConnections.current = connections
+  }, [connections, showToast])
+
   // Refresh movies + series + live across configured connections sequentially.
   const runUpdateAll = useCallback(async () => {
     setConfirmUpdateAll(false)
@@ -611,38 +662,11 @@ function AppShell(): ReactElement {
       const configured = connections.filter((c) => c.configured)
       const targets =
         configured.length > 0 ? configured : [{ id: undefined as string | undefined, name: '' }]
-      const done: string[] = []
-      const failed: string[] = []
-      for (const target of targets) {
-        const prefix = targets.length > 1 && target.name ? `${target.name} — ` : ''
-        const parts: { label: string; run: () => Promise<string> }[] = [
-          {
-            label: `${prefix}films`,
-            run: async () =>
-              `${prefix}${unwrap(await api().catalog.refresh({ force: true, sourceId: target.id })).streams} films`
-          },
-          {
-            label: `${prefix}séries`,
-            run: async () =>
-              `${prefix}${unwrap(await api().series.refresh({ force: true, sourceId: target.id })).series} séries`
-          },
-          {
-            label: `${prefix}chaînes`,
-            run: async () =>
-              `${prefix}${unwrap(await api().live.refresh({ force: true, sourceId: target.id })).channels} chaînes`
-          }
-        ]
-        for (const part of parts) {
-          try {
-            done.push(await part.run())
-          } catch (e) {
-            failed.push(`${part.label} (${describeError(e)})`)
-          }
-        }
-      }
+      const { done, failed } = await updateCatalogues(api(), targets, setGrouping, painted)
       if (done.length > 0) {
         await reloadFavorites()
         setCatalogEpoch((e) => e + 1)
+        void reloadConnections()
       }
       if (failed.length === 0) {
         toast.show(`Catalogues à jour : ${done.join(', ')}.`, 'success')
@@ -657,12 +681,12 @@ function AppShell(): ReactElement {
     } finally {
       setUpdatingAll(false)
     }
-  }, [connections, toast, reloadFavorites])
+  }, [connections, toast, reloadFavorites, reloadConnections])
 
   if (!credsLoaded) {
     return (
       <div className="flex h-full items-center justify-center bg-surface">
-        <LoadingState label="Initialisation…" />
+        <LoadingState label={grouping ?? 'Initialisation…'} />
       </div>
     )
   }
@@ -685,6 +709,11 @@ function AppShell(): ReactElement {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RemoteActivityBar />
+          {(grouping ?? groupingNow(connections)) && (
+            <p role="status" className="bg-surface-overlay px-8 py-2 text-sm text-gray-200">
+              {grouping ?? groupingNow(connections)}
+            </p>
+          )}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {(route === 'home' || visited.has('home')) && (
               <ScreenSlot id="home" active={route === 'home'}>
@@ -692,8 +721,8 @@ function AppShell(): ReactElement {
                   // A catalogue refresh remounts it, like the other kept-alive screens.
                   key={catalogEpoch}
                   onResume={handleResume}
-                  onOpenMovie={setSelected}
-                  onOpenSeries={setSelectedSeries}
+                  onOpenMovie={openMovie}
+                  onOpenSeries={openSeries}
                   onPlayChannel={handlePlayChannel}
                   onSeeLive={() => navigate('live')}
                 />
@@ -704,8 +733,8 @@ function AppShell(): ReactElement {
                 <SearchScreen
                   query={globalQuery}
                   onQueryChange={setGlobalQuery}
-                  onSelectMovie={setSelected}
-                  onSelectSeries={setSelectedSeries}
+                  onSelectMovie={openMovie}
+                  onSelectSeries={openSeries}
                   onPlayChannel={handlePlayChannel}
                   onPlayArchive={handlePlayArchive}
                   onSeeAll={seeAll}
@@ -717,7 +746,8 @@ function AppShell(): ReactElement {
                 <CatalogScreen
                   key={`${catalogEpoch}:${seedFor('catalog')}`}
                   initialQuery={seedFor('catalog')}
-                  onSelectMovie={setSelected}
+                  onSelectMovie={openMovie}
+                  onSelectFavorite={setSelected}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />
@@ -728,7 +758,8 @@ function AppShell(): ReactElement {
                 <SeriesScreen
                   key={`${catalogEpoch}:${seedFor('series')}`}
                   initialQuery={seedFor('series')}
-                  onSelectSeries={setSelectedSeries}
+                  onSelectSeries={openSeries}
+                  onSelectFavorite={setSelectedSeries}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />
@@ -819,13 +850,17 @@ function AppShell(): ReactElement {
           stream={selected}
           onClose={() => setSelected(null)}
           onPlay={handlePlay}
-          onOpenMovie={setSelected}
+          onOpenMovie={openMovie}
+          onPickVersion={setSelected}
         />
       )}
 
       {selectedSeries && (
         <SeriesDetail
+          // Another version is a new page, as for a movie.
+          key={`${selectedSeries.sourceId ?? 'default'}:${selectedSeries.seriesId}`}
           series={selectedSeries}
+          onPickVersion={setSelectedSeries}
           onClose={() => setSelectedSeries(null)}
           onPlayEpisode={(episode, seriesName, fromStart) =>
             handlePlayEpisode(selectedSeries, episode, seriesName, fromStart)

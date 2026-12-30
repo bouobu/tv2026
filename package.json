@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "bonjour-service": "1.4.4",
     "electron-updater": "^6.8.11",
     "undici": "^8.14.1"
   },

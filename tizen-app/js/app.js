@@ -528,12 +528,27 @@
   };
 
   /* --- Main catalogue sections --- */
+  // Two providers may give the same number to two titles: in PC mode every title goes with
+  // its source. In TV mode there is one provider, and no source.
+  function withSource(body, sourceId) {
+    if (sourceId) body.sourceId = sourceId;
+    return body;
+  }
+  function sourceAttr(item) {
+    return item.sourceId ? ' data-source="' + esc(item.sourceId) + '"' : '';
+  }
+  /** `latest`: the copy of the title watched last (a card), not this one (a favorite, something to resume). */
+  function titlePath(kind, id, sourceId, latest) {
+    return '/api/' + kind + '?id=' + id +
+      (sourceId ? '&sourceId=' + encodeURIComponent(sourceId) + (latest ? '&latest=1' : '') : '');
+  }
+
   function cardHtml(kind, item, opts) {
     var o = opts || {};
-    var badge = o.badge || (item.local ? 'Local' : '');
+    var badge = o.badge || (item.local ? 'Local' : item.versionCount > 1 ? item.versionCount + ' versions' : '');
     var pct = Math.max(0, Math.min(100, Number(o.progressPct) || 0));
     var imgSrc = safeImgUrl(item.image);
-    return '<button type="button" class="poster-card focusable" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '">' +
+    return '<button type="button" class="poster-card focusable" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '"' + sourceAttr(item) + (o.exact ? ' data-exact="1"' : '') + '>' +
       '<div class="poster-img-wrap">' +
         (imgSrc ? '<img src="' + esc(imgSrc) + '" alt="" data-hide-err="1" />' : '<div class="poster-fb"><span class="poster-fb-title">' + esc(item.title) + '</span></div>') +
         (badge ? '<span class="tag-tl">' + esc(badge) + '</span>' : '') +
@@ -549,7 +564,7 @@
   function liveCardHtml(ch) {
     var mono = String(ch.title || 'TV').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'TV';
     var imgSrc = safeImgUrl(ch.image);
-    return '<button type="button" class="live-card focusable" data-live-id="' + esc(ch.id) + '" data-title="' + esc(ch.title) + '">' +
+    return '<button type="button" class="live-card focusable" data-live-id="' + esc(ch.id) + '"' + sourceAttr(ch) + ' data-title="' + esc(ch.title) + '">' +
       '<div class="live-logo">' + (imgSrc ? '<img src="' + esc(imgSrc) + '" alt="" data-hide-err="1" />' : esc(mono)) + '</div>' +
       '<div style="min-width:0;flex:1">' +
         '<div class="live-name">' + esc(ch.title) + '</div>' +
@@ -565,14 +580,16 @@
         S.lastGridFocus = this;
         var kind = this.getAttribute('data-kind');
         var id = Number(this.getAttribute('data-id'));
+        var sourceId = this.getAttribute('data-source') || undefined;
+        var latest = !this.getAttribute('data-exact');
         if (kind === 'library-movie') openLibraryMovie(id);
         else if (kind === 'library-series') openLibrarySeries(id);
-        else if (kind === 'movie') void openMovieDetail(id);
-        else if (kind === 'series') void openSeriesDetail(id);
+        else if (kind === 'movie') void openMovieDetail(id, sourceId, latest);
+        else if (kind === 'series') void openSeriesDetail(id, sourceId, latest);
         else if (kind === 'resume-ep') {
-          var hit = (S.resume && S.resume.items || []).find(function (x) { return x.kind === 'series' && x.id === id; });
+          var hit = (S.resume && S.resume.items || []).find(function (x) { return x.kind === 'series' && x.id === id && (x.sourceId || undefined) === sourceId; });
           if (hit && hit.seriesId) {
-            void window.TV2026Player.play({ type: 'episode', id: hit.id, seriesId: hit.seriesId }, { title: hit.title, startSecs: hit.positionSecs || 0 });
+            void window.TV2026Player.play(withSource({ type: 'episode', id: hit.id, seriesId: hit.seriesId }, sourceId), { title: hit.title, startSecs: hit.positionSecs || 0 });
           }
         }
       };
@@ -582,7 +599,7 @@
       lives[j].onclick = function () {
         S.lastGridFocus = this;
         void window.TV2026Player.play(
-          { type: 'live', id: Number(this.getAttribute('data-live-id')) },
+          withSource({ type: 'live', id: Number(this.getAttribute('data-live-id')) }, this.getAttribute('data-source')),
           { title: this.getAttribute('data-title') || 'Direct' }
         );
       };
@@ -623,7 +640,7 @@
       : 0;
     var chHtml = (hit.channels || []).map(function (ch) {
       var imgUrl = safeImgUrl(ch.image);
-      return '<button type="button" class="guide-ch-btn focusable" data-live-id="' + esc(ch.id) + '" data-title="' + esc(ch.title) + '">' +
+      return '<button type="button" class="guide-ch-btn focusable" data-live-id="' + esc(ch.id) + '"' + sourceAttr(ch) + ' data-title="' + esc(ch.title) + '">' +
         (imgUrl ? '<img src="' + esc(imgUrl) + '" data-hide-err="1" alt="" />' : '') +
         '<span>' + esc(ch.title) + '</span></button>';
     }).join('');
@@ -965,6 +982,7 @@
         if (vod.length) {
           rHtml += '<div class="poster-grid">' + vod.map(function (it) {
             return cardHtml(it.kind === 'series' ? 'resume-ep' : 'movie', it, {
+              exact: true,
               progressPct: it.durationSecs > 0 ? Math.round((it.positionSecs / it.durationSecs) * 100) : 0,
               sub: 'À ' + fmtTime(it.positionSecs)
             });
@@ -990,8 +1008,8 @@
         var fHtml = '';
         if (fav.movies.length || fav.series.length) {
           fHtml += '<div class="poster-grid">' +
-            fav.movies.map(function (m) { return cardHtml('movie', m); }).join('') +
-            fav.series.map(function (s) { return cardHtml('series', s); }).join('') +
+            fav.movies.map(function (m) { return cardHtml('movie', m, { exact: true }); }).join('') +
+            fav.series.map(function (s) { return cardHtml('series', s, { exact: true }); }).join('') +
             '</div>';
         }
         if (fav.live.length) {
@@ -1068,6 +1086,8 @@
       var canFallback = !window.TV2026Api.isDirectMode() && err && err.networkError;
       if (canFallback && window.TV2026Api.hasDirectConfig()) {
         window.TV2026Api.setMode('direct');
+        // Its title is named by the PC's source, which this mode does not know.
+        if (S.detailOpen) closeDetail();
         refreshModeUi();
         toast('PC injoignable — bascule automatique en mode TV.');
         void loadSection(sec === 'library' ? 'movies' : sec, true, focusTarget === 'hero' ? 'hero' : undefined);
@@ -1431,7 +1451,7 @@
     var imgSrc = safeImgUrl(it.image);
     var pct = it.durationSecs > 0 ? Math.max(2, Math.min(100, Math.round((it.positionSecs / it.durationSecs) * 100))) : 0;
     var kind = it.kind === 'series' ? 'resume-ep' : 'movie';
-    return '<button type="button" class="wide-card focusable" data-kind="' + kind + '" data-id="' + esc(it.id) + '">' +
+    return '<button type="button" class="wide-card focusable" data-kind="' + kind + '" data-id="' + esc(it.id) + '"' + sourceAttr(it) + ' data-exact="1">' +
       '<div class="wide-img">' +
         (imgSrc ? '<img src="' + esc(imgSrc) + '" alt="" data-hide-err="1" />' : '') +
         (it.local ? '<span class="chip ok">Téléchargé</span>' : '') +
@@ -1486,6 +1506,7 @@
       hero = {
         kind: r.kind === 'series' ? 'episode' : 'movie',
         id: r.id,
+        sourceId: r.sourceId,
         seriesId: r.seriesId,
         title: r.title,
         image: r.image,
@@ -1500,6 +1521,7 @@
       hero = {
         kind: 'movie',
         id: m.id,
+        sourceId: m.sourceId,
         title: m.title,
         image: m.image,
         year: m.year,
@@ -1570,21 +1592,21 @@
       el('heroPlay').onclick = function () {
         S.lastGridFocus = this;
         if (hero.kind === 'episode') {
-          void window.TV2026Player.play({ type: 'episode', id: hero.id, seriesId: hero.seriesId }, { title: hero.title, startSecs: hero.startSecs });
+          void window.TV2026Player.play(withSource({ type: 'episode', id: hero.id, seriesId: hero.seriesId }, hero.sourceId), { title: hero.title, startSecs: hero.startSecs });
         } else {
-          void window.TV2026Player.play({ type: 'movie', id: hero.id }, { title: hero.title, startSecs: hero.startSecs });
+          void window.TV2026Player.play(withSource({ type: 'movie', id: hero.id }, hero.sourceId), { title: hero.title, startSecs: hero.startSecs });
         }
       };
       el('heroInfo').onclick = function () {
         S.lastGridFocus = this;
         if (hero.kind === 'episode') {
-          if (hero.seriesId) void openSeriesDetail(hero.seriesId);
+          if (hero.seriesId) void openSeriesDetail(hero.seriesId, hero.sourceId);
         } else {
-          void openMovieDetail(hero.id);
+          void openMovieDetail(hero.id, hero.sourceId, !hero.startSecs);
         }
       };
       if (hero.kind === 'movie') {
-        window.TV2026Api.get('/api/movie?id=' + hero.id).then(function (info) {
+        window.TV2026Api.get(titlePath('movie', hero.id, hero.sourceId)).then(function (info) {
           var plotEl = el('heroPlot');
           if (seq !== S.loadSeq || !plotEl || !info || !info.plot) return;
           plotEl.textContent = info.plot;
@@ -1629,6 +1651,26 @@
     S.detailSeq++;
     el('detailOverlay').classList.add('hidden');
     if (S.lastGridFocus && document.body.contains(S.lastGridFocus)) S.lastGridFocus.focus();
+  }
+
+  /** The copies of the title, when it has several: « Version  FR · 4K  VOSTFR · HD ». */
+  function versionsHtml(versions) {
+    if (!versions || versions.length < 2) return '';
+    return '<div class="detail-versions" role="group" aria-label="Version"><span>Version</span>' +
+      versions.map(function (v, i) {
+        return '<button type="button" class="ver-btn focusable' + (v.current ? ' active' : '') + '" data-ver="' + i + '" aria-pressed="' + Boolean(v.current) + '">' + esc(v.label) + '</button>';
+      }).join('') + '</div>';
+  }
+
+  /** Another copy opens in place of this one, the focus staying on the picker. */
+  function bindVersions(versions, open) {
+    var btns = el('detailPanel').querySelectorAll('[data-ver]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].onclick = function () {
+        var at = Number(this.getAttribute('data-ver'));
+        if (!versions[at].current) void open(versions[at].id, versions[at].sourceId, false, '[data-ver="' + at + '"]');
+      };
+    }
   }
 
   function epRowHtml(attr, idx, num, title, durationSecs, resumeSecs, watched, local, queuedNow) {
@@ -1706,12 +1748,14 @@
     }
   }
 
-  async function openMovieDetail(id) {
+  async function openMovieDetail(id, sourceId, latest, focusSel) {
     var seq = ++S.detailSeq;
     openDetail('<div class="empty-msg">Chargement de la fiche…</div>');
     try {
-      var m = await window.TV2026Api.get('/api/movie?id=' + id);
+      var m = await window.TV2026Api.get(titlePath('movie', id, sourceId, latest));
       if (seq !== S.detailSeq || !S.detailOpen) return;
+      // The copy shown may be another than the card's.
+      if (sourceId && m.sourceId) { id = m.id; sourceId = m.sourceId; }
       var score = m.tmdbRating ? (fmtScore(m.tmdbRating) + ' TMDB') : fmtScore(m.rating);
       var imgSrc = safeImgUrl(m.image);
       var meta = [];
@@ -1733,15 +1777,17 @@
             '<button type="button" id="dFav" class="tv-btn focusable' + (m.favorite ? ' is-on' : '') + '">' + favLabel(m.favorite) + '</button>' +
             (m.local || window.TV2026Api.isDirectMode() ? '' : '<button type="button" id="dDl" class="tv-btn focusable">Télécharger sur le PC</button>') +
           '</div>' +
+          versionsHtml(m.versions) +
           (pct ? '<div class="detail-progress"><div style="width:' + pct + '%"></div></div>' : '') +
           factsHtml([['Réalisation', m.director], ['Avec', m.cast]]) +
         '</div>';
-      openDetail(h, m.image);
-      el('dPlay').onclick = function () { void window.TV2026Player.play({ type: 'movie', id: id }, { title: m.title, startSecs: m.resumeSecs || 0 }); };
-      if (el('dStart')) el('dStart').onclick = function () { void window.TV2026Player.play({ type: 'movie', id: id }, { title: m.title, fromStart: true }); };
+      openDetail(h, m.image, focusSel);
+      bindVersions(m.versions, openMovieDetail);
+      el('dPlay').onclick = function () { void window.TV2026Player.play(withSource({ type: 'movie', id: id }, sourceId), { title: m.title, startSecs: m.resumeSecs || 0 }); };
+      if (el('dStart')) el('dStart').onclick = function () { void window.TV2026Player.play(withSource({ type: 'movie', id: id }, sourceId), { title: m.title, fromStart: true }); };
       el('dFav').onclick = async function () {
         try {
-          var r = await window.TV2026Api.post('/api/favorite', { kind: 'movie', id: id, favorite: !m.favorite, title: m.title, image: m.image });
+          var r = await window.TV2026Api.post('/api/favorite', withSource({ kind: 'movie', id: id, favorite: !m.favorite, title: m.title, image: m.image }, sourceId));
           m.favorite = r.favorite;
           el('dFav').textContent = favLabel(m.favorite);
           el('dFav').classList.toggle('is-on', Boolean(m.favorite));
@@ -1752,7 +1798,7 @@
         el('dDl').onclick = async function () {
           el('dDl').disabled = true;
           try {
-            await window.TV2026Api.post('/api/download', { kind: 'movie', id: id });
+            await window.TV2026Api.post('/api/download', withSource({ kind: 'movie', id: id }, sourceId));
             el('dDl').textContent = '✓ En file sur le PC';
             toast('Téléchargement ajouté sur le PC');
           } catch (e) { toast(e.message); el('dDl').disabled = false; }
@@ -1765,12 +1811,13 @@
     }
   }
 
-  async function openSeriesDetail(id) {
+  async function openSeriesDetail(id, sourceId, latest, focusSel) {
     var seq = ++S.detailSeq;
     openDetail('<div class="empty-msg">Chargement des saisons…</div>');
     try {
-      var s = await window.TV2026Api.get('/api/series?id=' + id);
+      var s = await window.TV2026Api.get(titlePath('series', id, sourceId, latest));
       if (seq !== S.detailSeq || !S.detailOpen) return;
+      if (sourceId && s.sourceId) { id = s.id; sourceId = s.sourceId; }
       var pickSeason = function () {
         for (var a = 0; a < s.seasons.length; a++) {
           var eps = s.seasons[a].episodes;
@@ -1788,7 +1835,7 @@
           if (!season || !season.episodes[i + 1]) return null;
           var n = season.episodes[i + 1];
           return {
-            payload: { type: 'episode', id: n.id, seriesId: id },
+            payload: withSource({ type: 'episode', id: n.id, seriesId: id }, sourceId),
             title: s.title + ' S' + pad2(n.season) + 'E' + pad2(n.episodeNum),
             startSecs: n.resumeSecs || 0,
             nextEp: buildNext(i + 1)
@@ -1834,6 +1881,7 @@
               '<button type="button" id="sFav" class="tv-btn focusable' + (s.favorite ? ' is-on' : '') + '">' + favLabel(s.favorite) + '</button>' +
               (season && !window.TV2026Api.isDirectMode() ? '<button type="button" id="sDlSeason" class="tv-btn focusable"><span class="key-dot key-yellow" aria-hidden="true"></span>Télécharger la saison ' + season.seasonNumber + '</button>' : '') +
             '</div>' +
+            versionsHtml(s.versions) +
           '</div>' +
           '<div class="series-layout">' +
             '<div class="season-col">' + tabs + '</div>' +
@@ -1841,9 +1889,10 @@
           '</div>';
         openDetail(h, s.image, focusSel || ('[data-ep-idx="' + focusIdx + '"]'));
         el('dBack').onclick = closeDetail;
+        bindVersions(s.versions, openSeriesDetail);
         el('sFav').onclick = async function () {
           try {
-            var r = await window.TV2026Api.post('/api/favorite', { kind: 'series', id: id, favorite: !s.favorite, title: s.title, image: s.image });
+            var r = await window.TV2026Api.post('/api/favorite', withSource({ kind: 'series', id: id, favorite: !s.favorite, title: s.title, image: s.image }, sourceId));
             s.favorite = r.favorite;
             el('sFav').textContent = favLabel(s.favorite);
             el('sFav').classList.toggle('is-on', Boolean(s.favorite));
@@ -1854,7 +1903,7 @@
           el('sDlSeason').onclick = async function () {
             el('sDlSeason').disabled = true;
             try {
-              var r = await window.TV2026Api.post('/api/download', { kind: 'season', seriesId: id, seasonNumber: season.seasonNumber });
+              var r = await window.TV2026Api.post('/api/download', withSource({ kind: 'season', seriesId: id, seasonNumber: season.seasonNumber }, sourceId));
               season.episodes.forEach(function (ep) { if (!ep.local) queued[ep.id] = true; });
               toast(r.added > 0 ? (r.added + ' épisode(s) en file sur le PC') : 'Déjà téléchargé');
               draw('#sFav');
@@ -1875,7 +1924,7 @@
               var ei = Number(this.getAttribute('data-ep-idx'));
               var ep = season.episodes[ei];
               var epTitle = s.title + ' S' + pad2(ep.season) + 'E' + pad2(ep.episodeNum);
-              void window.TV2026Player.play({ type: 'episode', id: ep.id, seriesId: id }, { title: epTitle, startSecs: ep.resumeSecs || 0, nextEp: buildNext(ei) });
+              void window.TV2026Player.play(withSource({ type: 'episode', id: ep.id, seriesId: id }, sourceId), { title: epTitle, startSecs: ep.resumeSecs || 0, nextEp: buildNext(ei) });
             };
           }
           var dlBtns = el('detailPanel').querySelectorAll('[data-ep-dl]');
@@ -1884,7 +1933,7 @@
               var epId = Number(this.getAttribute('data-ep-dl'));
               this.disabled = true;
               try {
-                await window.TV2026Api.post('/api/download', { kind: 'series', id: epId, seriesId: id });
+                await window.TV2026Api.post('/api/download', withSource({ kind: 'series', id: epId, seriesId: id }, sourceId));
                 queued[epId] = true;
                 this.classList.add('done');
                 this.textContent = '✓ En file';
@@ -1894,7 +1943,7 @@
           }
         }
       };
-      draw();
+      draw(focusSel);
     } catch (e) {
       if (seq !== S.detailSeq || !S.detailOpen) return;
       openDetail('<div class="empty-msg">' + esc(e.message) + '</div>');

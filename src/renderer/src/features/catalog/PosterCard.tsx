@@ -1,7 +1,7 @@
 import { memo, type ReactElement } from 'react'
 import { CardCaption } from '../../components/CardCaption'
-import { displayName } from '@shared/displayName'
-import { effectiveLanguages, resolutionLabel, type VodStream } from '@shared/index'
+import { titleOf, versionsBadge } from '@shared/displayName'
+import { effectiveLanguages, filmProgress, resolutionLabel, type VodStream } from '@shared/index'
 import { Poster, Badge, IconStar, IconCheck } from '../../components/ui'
 import { SourceBadge } from '../../components/SourceScopeBar'
 import { LanguageBadge } from '../../components/LanguageBadge'
@@ -33,7 +33,8 @@ function PosterCardImpl({
   const sizeBytes = known?.sizeBytes ?? stream.fileSizeBytes
   const durationSecs = known ? known.durationSecs : stream.fileDurationSecs
   const video = known?.video ?? stream.fileVideo
-  const watchProgress = useProgress().get('movie', stream.streamId, stream.sourceId)
+  const progress = useProgress()
+  const watchProgress = filmProgress(stream, (id, source) => progress.get('movie', id, source))
   const is4k = (video != null && resolutionLabel(video) === '4K') || UHD_IN_NAME.test(stream.name)
   // Tracks read on the movie page this session win over the list's language.
   const langs = known?.tracks
@@ -43,6 +44,8 @@ function PosterCardImpl({
       )
     : { audio: stream.langAudio ?? null, subFr: Boolean(stream.subFr) }
   const langProbed = Boolean(known?.tracks) || Boolean(stream.langProbed)
+  const title = titleOf(stream)
+  const versions = versionsBadge(stream)
   return (
     <button
       type="button"
@@ -51,10 +54,10 @@ function PosterCardImpl({
       data-remote-focus={active}
       data-remote=""
       className="remote-card group flex w-full min-w-0 flex-col rounded-xl text-left focus-visible:outline-none"
-      title={displayName(stream.name)}
+      title={title}
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl shadow-poster ring-1 ring-white/5 transition-all duration-200 group-hover:-translate-y-1 group-hover:shadow-poster-hover group-hover:ring-accent/40 group-focus-visible:ring-2 group-focus-visible:ring-accent">
-        <Poster src={stream.streamIcon} alt={displayName(stream.name)} className="h-full w-full" />
+        <Poster src={stream.streamIcon} alt={title} className="h-full w-full" />
         {/* Top gradient + badges */}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-2">
           {stream.rating != null && stream.rating > 0 ? (
@@ -86,6 +89,14 @@ function PosterCardImpl({
               </Badge>
             )}
             <LowQualityTag name={stream.name} />
+            {versions && (
+              <span
+                className="rounded-md bg-gray-950/90 px-1.5 py-0.5 text-[11px] font-semibold text-gray-200"
+                title="Plusieurs copies de ce titre : le choix se fait sur sa fiche"
+              >
+                {versions}
+              </span>
+            )}
           </div>
         </div>
         {sizeBytes ? (
@@ -98,7 +109,7 @@ function PosterCardImpl({
           className="pointer-events-none absolute inset-x-0 bottom-0 rounded-none bg-black/60"
         />
       </div>
-      <CardCaption title={displayName(stream.name)} meta={stream.year ?? '—'} />
+      <CardCaption title={title} meta={stream.year ?? '—'} />
     </button>
   )
 }

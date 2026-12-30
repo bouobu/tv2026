@@ -1,0 +1,235 @@
+{
+  "identities": [
+    {
+      "baseUrl": "http://panel.example:8080",
+      "username": "user",
+      "identity": "a053d11218247b194470e608"
+    },
+    {
+      "baseUrl": "http://panel.example:8080/",
+      "username": "user",
+      "identity": "a053d11218247b194470e608"
+    },
+    {
+      "baseUrl": "http://PANEL.Example:8080",
+      "username": "user",
+      "identity": "a053d11218247b194470e608"
+    },
+    {
+      "baseUrl": "http://panel.example:8080",
+      "username": " user ",
+      "identity": "a053d11218247b194470e608"
+    },
+    {
+      "baseUrl": "http://panel.example:8080",
+      "username": "User",
+      "identity": "0afd758dabc4ae1a4863280d"
+    },
+    {
+      "baseUrl": "http://panel.example",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
+      "baseUrl": "http://panel.example:80",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
+      "baseUrl": "http://panel.example:080",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
+      "baseUrl": "https://panel.example",
+      "username": "user",
+      "identity": "8fa84331a8ed69e49707bc93"
+    },
+    {
+      "baseUrl": "https://panel.example:443",
+      "username": "user",
+      "identity": "8fa84331a8ed69e49707bc93"
+    },
+    {
+      "baseUrl": "https://panel.example:8443/sub/path?x=1",
+      "username": "user",
+      "identity": "eea6f1fd82c72f87507e2786"
+    },
+    {
+      "baseUrl": "http://panel.example:443",
+      "username": "user",
+      "identity": "a2c1039e5bc6d6d6d1d16813"
+    },
+    {
+      "baseUrl": "http://192.168.1.20:8000",
+      "username": "user",
+      "identity": "d12d779fd4d4478f08565203"
+    },
+    {
+      "baseUrl": "http://a-b.c-d.example.",
+      "username": "user",
+      "identity": "39518174f1345b90daf4dc1c"
+    },
+    {
+      "baseUrl": "http://someone@panel.example:8080",
+      "username": "user",
+      "identity": "a053d11218247b194470e608"
+    },
+    {
+      "baseUrl": "http://panel.example:",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
+      "baseUrl": "http://panel.example:0",
+      "username": "user",
+      "identity": "ae7281992b87df7713bd518d"
+    },
+    {
+      "baseUrl": "http://panel.example:8080",
+      "username": "é€ 😀",
+      "identity": "12a98d20307bda7c8f90f0a6"
+    }
+  ],
+  "addresses": [
+    {
+      "url": "http://panel.example:8080",
+      "sent": true
+    },
+    {
+      "url": "https://panel.example",
+      "sent": true
+    },
+    {
+      "url": "http://192.168.1.20:8000",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example/get.php?a=%20b",
+      "sent": true
+    },
+    {
+      "url": "http://sub.panel-2.example.",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:0",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:65535",
+      "sent": true
+    },
+    {
+      "url": "http://panel.example:123456",
+      "sent": false
+    },
+    {
+      "url": "HTTP://panel.example",
+      "sent": false
+    },
+    {
+      "url": "Https://panel.example",
+      "sent": false
+    },
+    {
+      "url": "ftp://panel.example",
+      "sent": false
+    },
+    {
+      "url": "panel.example:8080",
+      "sent": false
+    },
+    {
+      "url": "http://my_panel.example",
+      "sent": false
+    },
+    {
+      "url": "http://-panel.example",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example-",
+      "sent": false
+    },
+    {
+      "url": "http://panel.123",
+      "sent": false
+    },
+    {
+      "url": "http://999.1.1.1",
+      "sent": false
+    },
+    {
+      "url": "http://[::1]:8080",
+      "sent": false
+    },
+    {
+      "url": "http://pänel.example",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example/a b",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example/%zz",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example/a#b",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example#a#b",
+      "sent": false
+    },
+    {
+      "url": "http://user%20name@panel.example",
+      "sent": false
+    },
+    {
+      "url": "http://panel.example:99999999",
+      "sent": false
+    },
+    {
+      "url": "http://",
+      "sent": false
+    },
+    {
+      "url": "http:///path",
+      "sent": false
+    },
+    {
+      "url": "",
+      "sent": false
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Maison",
+      "baseUrl": "http://panel.example:8080",
+      "username": "user",
+      "password": "p4ss",
+      "text": "{\"name\":\"Maison\",\"baseUrl\":\"http://panel.example:8080\",\"username\":\"user\",\"password\":\"p4ss\"}"
+    },
+    {
+      "name": "Secours \"bis\" \\ é€ 😀",
+      "baseUrl": "https://panel.example/sub",
+      "username": "u/s\"e\\r",
+      "password": " p \"q\" \\   </script> é€ 😀 ",
+      "text": "{\"name\":\"Secours \\\"bis\\\" \\\\ é€ 😀\",\"baseUrl\":\"https://panel.example/sub\",\"username\":\"u/s\\\"e\\\\r\",\"password\":\" p \\\"q\\\" \\\\   </script> é€ 😀 \"}"
+    },
+    {
+      "name": "Ta\tb",
+      "baseUrl": "http://panel.example",
+      "username": "u\u0001s",
+      "password": "p\nw\r\b\f\u001f",
+      "text": "{\"name\":\"Ta\\tb\",\"baseUrl\":\"http://panel.example\",\"username\":\"u\\u0001s\",\"password\":\"p\\nw\\r\\b\\f\\u001f\"}"
+    }
+  ]
+}

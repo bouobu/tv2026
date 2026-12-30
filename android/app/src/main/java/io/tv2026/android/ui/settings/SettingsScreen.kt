@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.tv2026.android.core.data.CatalogRepository
 import io.tv2026.android.core.model.AccountInfo
 import io.tv2026.android.core.security.ProviderInfo
+import io.tv2026.android.core.sync.ProviderSource
 import io.tv2026.android.core.update.UpdateState
 import androidx.compose.runtime.remember
 import io.tv2026.android.ui.common.appContainer
@@ -62,9 +63,25 @@ data class SettingsUiState(
     val error: String? = null,
 )
 
+/**
+ * What the form adds after saving a provider whose address the other devices of the
+ * household can't read (an underscore or an accent in the server's name): said, not
+ * silently left out. [held]: the household has this provider (it holds a record for it),
+ * which is what the sync itself goes by. A provider they already have is not theirs to add
+ * by hand: they keep it as it was, however many times it is edited here since.
+ */
+internal fun unsharedAddressNote(url: String, held: Boolean): String = when {
+    ProviderSource.validUrl(url) -> ""
+    held ->
+        " Vos autres appareils ne savent pas lire cette adresse : la modification reste sur cet appareil, et ils gardent ce fournisseur tel qu’ils l’ont."
+    else -> " Cette adresse ne peut pas être partagée avec vos autres appareils : ajoutez-y ce fournisseur à la main."
+}
+
 class SettingsViewModel(
     private val repo: CatalogRepository,
     private val updater: io.tv2026.android.core.data.CatalogUpdater,
+    /** True when the household has this provider (see [unsharedAddressNote]). */
+    private val held: suspend (id: Int) -> Boolean = { false },
 ) : ViewModel() {
     val credentials = repo.credentials
     val providers = repo.providers
@@ -94,8 +111,12 @@ class SettingsViewModel(
 
     /** [id] null: a new provider. [onDone] after a successful check (closes the form). */
     fun save(id: Int?, name: String, baseUrl: String, username: String, password: String, onDone: () -> Unit) = run("Vérification…") {
-        val info = repo.saveProvider(id, name, normalizeUrl(baseUrl), username.trim(), password)
-        _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».") }
+        val url = normalizeUrl(baseUrl)
+        // Asked before saving: what the household has is about the provider as it was.
+        val shared = id != null && held(id)
+        val info = repo.saveProvider(id, name, url, username.trim(), password)
+        val alone = unsharedAddressNote(url, shared)
+        _state.update { it.copy(account = info, message = "Connexion réussie. Lancez « Tout mettre à jour ».$alone") }
         onDone()
     }
 
@@ -126,14 +147,15 @@ class SettingsViewModel(
 
     private fun normalizeUrl(raw: String): String {
         val t = raw.trim().trimEnd('/')
-        return if (t.startsWith("http://", true) || t.startsWith("https://", true)) t else "http://$t"
+        // The scheme in lower case: what the other devices of the household accept.
+        return if (t.startsWith("http://", true) || t.startsWith("https://", true)) ProviderSource.lowerScheme(t) else "http://$t"
     }
 }
 
 @Composable
 fun SettingsScreen() {
     val container = appContainer()
-    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog, container.updater) })
+    val vm: SettingsViewModel = viewModel(factory = factory { SettingsViewModel(container.catalog, container.updater, container.sync::holdsProvider) })
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val vod by vm.vodCount.collectAsStateWithLifecycle(0)
@@ -364,7 +386,7 @@ private fun TmdbSettingsCard() {
                             busy = false
                         }
                     }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) { Text("Actualiser") }
-                    TextButton(onClick = { scope.launch { home.clearTmdbKey(); message = null } }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) {
+                    TextButton(onClick = { scope.launch { message = home.clearTmdbKey().fold({ null }, { it.message }) } }, modifier = Modifier.tvFocus(androidx.compose.foundation.shape.RoundedCornerShape(50), 1.05f)) {
                         Text("Supprimer la clé", color = MaterialTheme.colorScheme.error)
                     }
                 }

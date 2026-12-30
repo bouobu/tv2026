@@ -37,6 +37,12 @@ export interface RecoItem {
   reasonKind: RecoReasonKind
   /** Ready-to-display reason, e.g. « Parce que tu regardes souvent Films FR ». */
   reason: string
+  /** The title its copies share once the catalogue is grouped ('' = not grouped yet). */
+  displayName?: string
+  /** Same for every copy of this title: a row suggests a title once. */
+  groupKey?: string
+  /** How good this copy is among those of its title (the higher, the better). */
+  versionRank?: number
 }
 
 export interface ForYouRequest {

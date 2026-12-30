@@ -2,6 +2,7 @@
  * La recherche : le champ reste au-dessus du clavier, les résultats sont rangés
  * par type. Le texte, la portée et les résultats restent en revenant d'une fiche.
  */
+import { versionsBadge } from '@shared/displayName'
 import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type {
   CatalogItem,
@@ -415,14 +416,14 @@ function Found({
         'Films',
         totals.movies,
         movies.length,
-        <Posters kind="movie" items={movies} grid={!all} remember={remember} />
+        <Posters kind="movie" items={movies} grid={!all} scope={view.source} remember={remember} />
       )}
       {section(
         'series',
         'Séries',
         totals.series,
         series.length,
-        <Posters kind="series" items={series} grid={!all} remember={remember} />
+        <Posters kind="series" items={series} grid={!all} scope={view.source} remember={remember} />
       )}
       {section(
         'live',
@@ -450,11 +451,14 @@ function Posters({
   kind,
   items,
   grid,
+  scope,
   remember
 }: {
   kind: 'movie' | 'series'
   items: CatalogItem[]
   grid: boolean
+  /** Les sources cherchées : toutes, peut-être, quand la page n'en montre qu'une. */
+  scope: string
   remember: () => void
 }): ReactElement {
   const { push } = useNav()
@@ -462,18 +466,29 @@ function Posters({
   return (
     <Layout>
       {items.map(
-        ({ id, sourceId, sourceName, title, image, local, localEpisodes, lang, rating }) => (
+        ({
+          id,
+          sourceId,
+          sourceName,
+          title,
+          image,
+          local,
+          localEpisodes,
+          lang,
+          rating,
+          versionCount
+        }) => (
           <TitleCard
             key={titleKey({ kind, sourceId, id })}
             title={title}
             image={image}
-            badge={local ? 'Sur le PC' : sourceName}
+            badge={local ? 'Sur le PC' : (versionsBadge({ versionCount }) ?? sourceName)}
             episodes={localEpisodes}
             lang={lang}
             rating={rating}
             onOpen={() => {
               remember()
-              push({ page: kind, id, sourceId })
+              push({ page: kind, id, sourceId, latest: true, scope })
             }}
           />
         )

@@ -20,6 +20,7 @@ import {
   fileProgress,
   resumeRows,
   resumeStart,
+  seriesStarted,
   sourceProgress
 } from '@shared/index'
 import type { KnownItem, ProgressKind, SetWatchedRequest, WatchProgress } from '@shared/index'
@@ -41,6 +42,8 @@ interface ProgressContextValue {
     file: KnownItem & { streamId: number | null; sourceId?: string },
     match?: 'file' | 'neighbor'
   ) => WatchProgress | undefined
+  /** True when an episode of this copy of a series was started or seen. */
+  startedSeries: (seriesId: number, sourceId: string) => boolean
   /** Started but not finished, most recent first ("Reprendre"). */
   inProgress: (kind: 'movie' | 'series') => WatchProgress[]
   /** Recently watched live channels, most recent first. */
@@ -85,6 +88,7 @@ export function ProgressProvider({ children }: { children: ReactNode }): ReactEl
         if (streamId == null) return undefined
         return fileProgress((s) => byKey.get(keyOf(kind, streamId, s)), sourceId, file, match)
       },
+      startedSeries: (seriesId, sourceId) => seriesStarted(rows, { seriesId, sourceId }),
       inProgress: (kind) =>
         resumeRows(rows).filter((r) => r.kind === kind && resumeStart(r) != null),
       recentChannels: rows.filter((r) => r.kind === 'live'),

@@ -20,12 +20,15 @@ export type XtreamErrorKind =
 export class XtreamError extends Error {
   readonly kind: XtreamErrorKind
   readonly details?: string
+  /** The provider could not be reached at all: it did not refuse, nor answer with an error. */
+  readonly noAnswer: boolean
 
-  constructor(kind: XtreamErrorKind, message: string, details?: string) {
+  constructor(kind: XtreamErrorKind, message: string, details?: string, noAnswer = false) {
     super(message)
     this.name = 'XtreamError'
     this.kind = kind
     this.details = details
+    this.noAnswer = noAnswer
   }
 }
 

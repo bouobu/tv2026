@@ -25,6 +25,8 @@ import {
 import { formatClock, formatDuration, formatRating } from '../../lib/format'
 import { FavoriteButton } from '../favorites/FavoriteButton'
 import { SourceBadge } from '../../components/SourceScopeBar'
+import { VersionPicker, useTitleVersions } from '../../components/VersionPicker'
+import { useConnections } from '../../lib/connections'
 
 type DlState = 'done' | 'queued' | null
 
@@ -46,16 +48,24 @@ function tag(season: number, episodeNum: number): string {
 export function SeriesDetail({
   series,
   onClose,
-  onPlayEpisode
+  onPlayEpisode,
+  onPickVersion
 }: {
   series: SeriesStream
   onClose: () => void
   /** `fromStart` ignores the saved position (default: resume). */
   onPlayEpisode: (episode: Episode, seriesName: string, fromStart?: boolean) => void
+  /** Open this page on another copy of the title. */
+  onPickVersion: (series: SeriesStream) => void
 }): ReactElement {
   const { add, downloadedStreamIds, items: downloadItems } = useDownloads()
   const progressStore = useProgress()
   const toast = useToast()
+  const { scope, masterId } = useConnections()
+  const versions = useTitleVersions(
+    () => api().series.versions(series.seriesId, series.sourceId, scope),
+    `${scope}|${series.sourceId ?? ''}|${series.seriesId}`
+  )
   const [info, setInfo] = useState<SeriesInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -285,6 +295,18 @@ export function SeriesDetail({
                 <SourceBadge sourceId={series.sourceId} />
               </div>
               <p className="text-sm text-gray-300">{meta}</p>
+              <VersionPicker
+                versions={versions}
+                isCurrent={(v) =>
+                  v.seriesId === series.seriesId && v.sourceId === (series.sourceId ?? masterId)
+                }
+                onPick={onPickVersion}
+                markOf={(v) =>
+                  progressStore.startedSeries(v.seriesId, v.sourceId ?? masterId)
+                    ? 'commencée'
+                    : null
+                }
+              />
               {info?.plot && (
                 <p className="max-w-2xl text-[15px] leading-relaxed text-gray-300">{info.plot}</p>
               )}

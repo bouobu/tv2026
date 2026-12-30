@@ -102,6 +102,7 @@ const api: RendererApi = {
       invoke(InvokeChannels.CONNECTIONS_SET_MASTER, { id }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CONNECTIONS_SET_MASTER>>
       >,
+    onChanged: (cb) => subscribe(EventChannels.CONNECTIONS_CHANGED, () => cb()),
     testById: (id) =>
       invoke(InvokeChannels.CONNECTIONS_TEST, { id }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CONNECTIONS_TEST>>
@@ -176,6 +177,10 @@ const api: RendererApi = {
       invoke(InvokeChannels.CATALOG_GET_INFO, { streamId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_GET_INFO>>
       >,
+    versions: (streamId, sourceId, sourceScope) =>
+      invoke(InvokeChannels.CATALOG_VERSIONS, { streamId, sourceId, sourceScope }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_VERSIONS>>
+      >,
     analyzeFile: (streamId, sourceId) =>
       invoke(InvokeChannels.CATALOG_ANALYZE_FILE, { streamId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_ANALYZE_FILE>>
@@ -193,6 +198,14 @@ const api: RendererApi = {
     refresh: (req) =>
       invoke(InvokeChannels.CATALOG_REFRESH, req) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_REFRESH>>
+      >,
+    groupingNeeded: () =>
+      invoke(InvokeChannels.CATALOG_GROUPING_NEEDED) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_GROUPING_NEEDED>>
+      >,
+    group: () =>
+      invoke(InvokeChannels.CATALOG_GROUP) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_GROUP>>
       >
   },
 
@@ -209,6 +222,10 @@ const api: RendererApi = {
     getInfo: (seriesId, sourceId) =>
       invoke(InvokeChannels.SERIES_GET_INFO, { seriesId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.SERIES_GET_INFO>>
+      >,
+    versions: (seriesId, sourceId, sourceScope) =>
+      invoke(InvokeChannels.SERIES_VERSIONS, { seriesId, sourceId, sourceScope }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.SERIES_VERSIONS>>
       >,
     episodeNeighbors: (seriesId, episodeId, sourceId) =>
       invoke(InvokeChannels.SERIES_EPISODE_NEIGHBORS, { seriesId, episodeId, sourceId }) as Promise<
@@ -514,6 +531,39 @@ const api: RendererApi = {
     onSearch: (cb) => subscribe(EventChannels.REMOTE_WEB_SEARCH, cb),
     onPlay: (cb) => subscribe(EventChannels.REMOTE_WEB_PLAY, cb),
     onCatalogRefreshed: (cb) => subscribe(EventChannels.REMOTE_WEB_CATALOG_REFRESHED, () => cb())
+  },
+
+  household: {
+    status: () =>
+      invoke(InvokeChannels.HOUSEHOLD_STATUS) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_STATUS>>
+      >,
+    startPairing: () =>
+      invoke(InvokeChannels.HOUSEHOLD_START_PAIRING) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_START_PAIRING>>
+      >,
+    cancelPairing: () =>
+      invoke(InvokeChannels.HOUSEHOLD_CANCEL_PAIRING) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_CANCEL_PAIRING>>
+      >,
+    join: (code) =>
+      invoke(InvokeChannels.HOUSEHOLD_JOIN, { code }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_JOIN>>
+      >,
+    leave: () =>
+      invoke(InvokeChannels.HOUSEHOLD_LEAVE) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_LEAVE>>
+      >,
+    forget: (peerId) =>
+      invoke(InvokeChannels.HOUSEHOLD_FORGET, { peerId }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_FORGET>>
+      >,
+    syncNow: () =>
+      invoke(InvokeChannels.HOUSEHOLD_SYNC_NOW) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.HOUSEHOLD_SYNC_NOW>>
+      >,
+    onStatus: (cb) => subscribe(EventChannels.HOUSEHOLD_STATUS, cb),
+    onNotice: (cb) => subscribe(EventChannels.HOUSEHOLD_NOTICE, cb)
   }
 }
 

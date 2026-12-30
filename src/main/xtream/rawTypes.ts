@@ -63,6 +63,8 @@ export interface RawVodStream {
   rating?: StrNum
   rating_5based?: StrNum
   tmdb?: StrNum
+  /** Some panels name it like the detail answer does. */
+  tmdb_id?: StrNum
   trailer?: string | null
   added?: StrNum
   is_adult?: StrNum
@@ -142,6 +144,7 @@ export interface RawSeries {
   backdrop_path?: string[] | string | null
   youtube_trailer?: string | null
   tmdb?: StrNum
+  tmdb_id?: StrNum
   category_id?: string | null
   category_ids?: number[]
 }

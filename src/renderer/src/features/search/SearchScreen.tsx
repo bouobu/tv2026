@@ -4,7 +4,8 @@
  * button that opens the matching tab with the same query.
  */
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { displayName } from '@shared/displayName'
+import { titleOf } from '@shared/displayName'
+import { filmOffline, filmProgress } from '@shared/index'
 import type { EpgEntry, LiveStream, SeriesStream, VodStream } from '@shared/index'
 import { api, unwrap } from '../../lib/ipc'
 import { useAsync, useDebounced } from '../../lib/hooks'
@@ -238,19 +239,19 @@ export function SearchScreen({
                 onSeeAll={() => onSeeAll('catalog', query)}
               >
                 {data.movies.items.map((m, i) => {
-                  const p = progress.get('movie', m.streamId, m.sourceId)
+                  const p = filmProgress(m, (id, source) => progress.get('movie', id, source))
                   const started = p != null && !p.watched && p.positionSecs > 0
                   return (
                     <ResultRow
                       key={`${m.sourceId ?? 'default'}:${m.streamId}`}
                       image={m.streamIcon}
-                      title={displayName(m.name)}
+                      title={titleOf(m)}
                       sub={['Film', m.year].filter(Boolean).join(' · ')}
                       highlight={filter === 'all' && i === 0}
                       tag={
                         started
                           ? { label: 'En cours', cls: 'text-accent-hover' }
-                          : downloadedStreamIds.has(m.streamId)
+                          : filmOffline(m, downloadedStreamIds)
                             ? { label: 'Hors-ligne', cls: 'text-emerald-300' }
                             : m.rating != null && m.rating > 0
                               ? {
@@ -280,7 +281,7 @@ export function SearchScreen({
                   <ResultRow
                     key={`${sr.sourceId ?? 'default'}:${sr.seriesId}`}
                     image={sr.cover}
-                    title={displayName(sr.name)}
+                    title={titleOf(sr)}
                     sub={['Série', sr.year, sr.genre].filter(Boolean).join(' · ')}
                     tag={
                       sr.rating != null && sr.rating > 0

@@ -243,6 +243,15 @@ export async function startPhoneFixture({
       })
     })
   ])
+  // « Trois Sommets » a une seconde copie : une carte dans les listes, un choix sur la fiche.
+  const otherCopy = movie(88, 'a', 'Trois Sommets', 4, { rating: 8.1 })
+  const versionsOf = (m) =>
+    m.sourceId === 'a' && (m.id === 8 || m.id === 88)
+      ? [
+          { id: 8, sourceId: 'a', label: 'FR · 4K', current: m.id === 8 },
+          { id: 88, sourceId: 'a', label: 'VOSTFR · HD', current: m.id === 88 }
+        ]
+      : []
   const serie = (id, sourceId, title, art, extra = {}) => ({
     id,
     sourceId,
@@ -907,7 +916,12 @@ export async function startPhoneFixture({
     },
     '/api/movie': (query) => {
       const id = Number(query.get('id'))
-      const m = find(movies, id, query.get('sourceId'), 'Film introuvable dans le catalogue.')
+      const m = find(
+        [...movies, otherCopy],
+        id,
+        query.get('sourceId'),
+        'Film introuvable dans le catalogue.'
+      )
       return {
         id: m.id,
         sourceId: m.sourceId,
@@ -928,7 +942,8 @@ export async function startPhoneFixture({
         queued: queuedMovies.has(`${m.sourceId}:${m.id}`),
         resumeSecs: m.id === 7 ? 2285 : 0,
         watched: false,
-        favorite: favorites.has(`movie:${m.sourceId}:${m.id}`)
+        favorite: favorites.has(`movie:${m.sourceId}:${m.id}`),
+        versions: versionsOf(m)
       }
     },
     '/api/series': (query) => {
@@ -944,6 +959,7 @@ export async function startPhoneFixture({
         genre: 'Drame',
         plot: s.plot,
         favorite: favorites.has(`series:${s.sourceId}:${s.id}`),
+        versions: [],
         seasons: [1, 2].map((n) => ({ seasonNumber: n, name: null, episodes: episodes(n) }))
       }
     }

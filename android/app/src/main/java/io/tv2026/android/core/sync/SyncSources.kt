@@ -110,25 +110,60 @@ class ProviderSource(
     private val list: () -> List<Account>,
     private val save: suspend (identity: String, Account) -> Unit,
     private val remove: suspend (identity: String) -> Unit,
+    /** What the household has for this provider (its record's text), null when nothing. */
+    private val held: suspend (identity: String) -> String? = { null },
+    /**
+     * Every provider set up here, those [list] can't give included: a password that can't be
+     * opened (the Keystore not answering, its key lost) is not a provider removed.
+     */
+    private val present: () -> Collection<String> = { emptyList() },
 ) : SyncSource {
     override val type = SyncTypes.PROVIDER
 
     @Serializable
     data class Account(val name: String, val baseUrl: String, val username: String, val password: String, val identity: String = "")
 
-    override suspend fun snapshot(): Map<String, SyncSource.Local> =
-        list().associate { it.identity to SyncSource.Local(SyncJson.encodeToString(Account.serializer(), it.copy(identity = ""))) }
+    /**
+     * Only what every device keeps: an address the check below accepts (an account typed
+     * before the form wrote the scheme in lower case is sent with it so). An account whose
+     * address another device would refuse stays on this one: sent, it would be dropped there
+     * — or, by a version that answered "applied" without keeping it, removed everywhere.
+     *
+     * One the household already has, changed here to such an address, is still here: it is
+     * shown as the household has it, so the change stays on this device and nothing is sent.
+     * Left out, it would be read as removed, and every device would drop it with its resume
+     * points, "Ma liste", favourite channels and reminders.
+     */
+    override suspend fun snapshot(): Map<String, SyncSource.Local> {
+        val out = LinkedHashMap<String, SyncSource.Local>()
+        for (a in list().map { it.copy(baseUrl = lowerScheme(it.baseUrl)) }) {
+            val text = if (validUrl(a.baseUrl)) SyncJson.encodeToString(Account.serializer(), a.copy(identity = ""))
+            else held(a.identity) ?: continue
+            out[a.identity] = SyncSource.Local(text)
+        }
+        for (identity in present()) if (identity !in out) held(identity)?.let { out[identity] = SyncSource.Local(it) }
+        return out
+    }
 
     override suspend fun apply(key: String, value: String?): Boolean {
         if (value == null) { remove(key); return true }
         val a = SyncJson.decodeFromString(Account.serializer(), value)
         // A provider address is http(s) and nothing else (it becomes every request's base).
-        if (!validUrl(a.baseUrl)) return true
+        // Refused as unreadable, so it is not kept: answering "applied" without saving it
+        // would make the next scan read it as removed here, and remove it on every device.
+        require(validUrl(a.baseUrl)) { "provider address refused" }
         save(key, a)
         return true
     }
 
     companion object {
+        /** `Http://…` as `http://…`: the scheme's case means nothing, and the check wants it lower. */
+        fun lowerScheme(url: String): String = when {
+            url.startsWith("http://", ignoreCase = true) -> "http://" + url.substring(7)
+            url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring(8)
+            else -> url
+        }
+
         fun validUrl(url: String): Boolean =
             (url.startsWith("http://") || url.startsWith("https://")) &&
                 runCatching { java.net.URI(url).host }.getOrNull()?.isNotEmpty() == true
@@ -142,9 +177,17 @@ class ProviderSource(
 class SettingSource(
     private val read: () -> Map<String, String>,
     private val write: suspend (key: String, value: String?) -> Boolean,
+    /** Set here though [read] may not give them (a key that can't be opened): not removed. */
+    private val present: () -> Collection<String> = { emptyList() },
+    /** What the household has for this setting. */
+    private val held: suspend (key: String) -> String? = { null },
 ) : SyncSource {
     override val type = SyncTypes.SETTING
-    override suspend fun snapshot() = read().mapValues { SyncSource.Local(it.value) }
+    override suspend fun snapshot(): Map<String, SyncSource.Local> {
+        val out = read().toMutableMap()
+        for (key in present()) if (key !in out) held(key)?.let { out[key] = it }
+        return out.mapValues { SyncSource.Local(it.value) }
+    }
     override suspend fun apply(key: String, value: String?) = write(key, value)
 }
 

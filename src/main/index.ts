@@ -12,7 +12,13 @@
 import { join } from 'path'
 import { app, BrowserWindow, Menu, nativeImage, screen, session, shell, Tray } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { initDatabase, closeDatabase, downloadsRepo, settingsRepo } from './store'
+import {
+  initDatabase,
+  closeDatabase,
+  downloadsRepo,
+  settingsRepo,
+  versionsRepo
+} from './store'
 import {
   registerIpcHandlers,
   unregisterIpcHandlers,
@@ -20,7 +26,7 @@ import {
   makeEmitter
 } from './ipc/register'
 import { connectionLockPool } from './lock/ConnectionLock'
-import { initConnectionLocks } from './secrets/connectionsStore'
+import { initConnectionLocks, listConnectionProfiles } from './secrets/connectionsStore'
 import { downloadManager } from './downloads/DownloadManager'
 import { playerController } from './player/PlayerController'
 import { createProgressSink } from './player/progressTracker'
@@ -31,6 +37,7 @@ import { attachLibraryPosters, stopLibraryPosters } from './library/libraryPoste
 import { reminderScheduler } from './reminders/ReminderScheduler'
 import { remoteServer } from './remoteServer/RemoteServer'
 import { wireRemoteServer } from './remoteServer/wire'
+import { householdTitleWatched, startHousehold, stopHousehold } from './household/service'
 import { DESKTOP_TRAY_ICON_PNG } from './remoteServer/iconPng'
 import { initAutoUpdates } from './updater'
 import { appLog } from './log/logger'
@@ -295,6 +302,12 @@ if (!gotLock) {
     // Initialize store + multi-connection lock capacities + reconcile any download left mid-flight.
     initDatabase()
     initConnectionLocks()
+    // Copies of one film or series are grouped under one title: between two equally good
+    // copies the main provider's is preferred, so the grouping asks for the sources' order.
+    // A catalogue imported before the grouping existed is grouped once the window is shown,
+    // which asks for it (CATALOG_GROUP): it takes seconds.
+    versionsRepo.onSourceOrder(() => listConnectionProfiles().map((p) => p.id))
+    versionsRepo.onGroupingFailed((message) => appLog.warn('catalogue', message))
     downloadsRepo.reconcileOnStartup()
     // Bibliothèque: once per install, list the downloads already on disk.
     void backfillLibraryOnce()
@@ -327,7 +340,7 @@ if (!gotLock) {
       }
     }
     playerController.attach(playerEmit)
-    playerController.attachProgress(createProgressSink(rawEmit))
+    playerController.attachProgress(createProgressSink(rawEmit, undefined, householdTitleWatched))
     playerController.attachRecordingSink(addRecording)
 
     const launchFlags = parseLaunchFlags(process.argv)
@@ -361,6 +374,14 @@ if (!gotLock) {
     )
     registerTraySync(syncTray)
     syncTray()
+
+    // « Appareils de la maison » : nothing on the network unless this PC is in a household
+    // or the person asks for a code (Réglages).
+    try {
+      startHousehold(makeEmitter(getWindows))
+    } catch (e) {
+      appLog.warn('household', `Démarrage ignoré : ${e instanceof Error ? e.name : 'erreur'}`)
+    }
 
     // Wire + start the reminder/recording scheduler: native notifications at
     // start−lead, scheduled headless recordings (padding + ConnectionLock +
@@ -451,6 +472,7 @@ app.on('before-quit', () => {
   stopLibraryProbe()
   stopLibraryPosters()
   remoteServer.disposeForShutdown()
+  stopHousehold()
   reminderScheduler.stop()
   playerController.disposeForShutdown()
   downloadManager.stop()

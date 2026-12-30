@@ -72,7 +72,7 @@ export function Home(): ReactElement {
                 title={title}
                 image={image}
                 caption={reason}
-                onOpen={() => push({ page: kind, id, sourceId })}
+                onOpen={() => push({ page: kind, id, sourceId, latest: true })}
               />
             ))}
           </Rail>

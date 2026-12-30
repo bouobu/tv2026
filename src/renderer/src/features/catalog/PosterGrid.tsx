@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { CARD_CAPTION_REM } from '../../components/CardCaption'
-import type { VodStream } from '@shared/index'
+import { filmOffline, type VodStream } from '@shared/index'
 import { PosterCard } from './PosterCard'
 import { useGridNavigation } from '../../lib/remote/useGridNavigation'
 
@@ -120,7 +120,7 @@ export function PosterGrid({
             <div key={stream.streamId} style={{ width: cardWidth }}>
               <PosterCard
                 stream={stream}
-                downloaded={downloadedStreamIds.has(stream.streamId)}
+                downloaded={filmOffline(stream, downloadedStreamIds)}
                 onSelect={onSelect}
                 active={focused && start + k === activeIndex}
                 onPointerSelect={() => {

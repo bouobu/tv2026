@@ -624,6 +624,151 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE library_items ADD COLUMN probe_attempts INTEGER NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS idx_library_probed ON library_items(probed_at);
     `
+  },
+  {
+    version: 16,
+    description:
+      "« Appareils de la maison »: the household's records held by this PC (never the ones carrying secrets)",
+    up: /* sql */ `
+      -- One row per synced fact (a resume point, a « Vu », a favourite…), as on Android.
+      -- value NULL = removed. seq = order of arrival here: a device asks for what came
+      -- after the last one it saw. pending = could not be applied here yet.
+      -- Providers and settings (passwords, TMDB key) are NOT kept here: they live sealed
+      -- with safeStorage in household.json (see src/main/household/state.ts).
+      CREATE TABLE IF NOT EXISTS sync_records (
+        type       TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        value      TEXT,
+        updated_at INTEGER NOT NULL,   -- epoch ms of the change
+        origin     TEXT NOT NULL,      -- device the change was made on
+        seq        INTEGER NOT NULL,
+        pending    INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (type, key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_sync_records_seq ON sync_records(seq);
+    `
+  },
+  {
+    version: 17,
+    description:
+      '« Appareils de la maison »: each resume point and « Vu » remembers the household record it stands for',
+    up: /* sql */ `
+      -- The Android app keeps a resume point and a « Vu » mark apart, with fields this
+      -- table has no column for. Each row keeps the text of the record the household has
+      -- for it (see src/main/household/media.ts):
+      --   hh_progress     the resume point, as received or sent;
+      --   hh_progress_fp  "position|duration" of the row when that text was taken: while
+      --                   the row still stands there, the text is given back unchanged;
+      --   hh_watched      the « Vu » mark; it outlives the row being watched again.
+      -- All NULL for a PC that never joined a household.
+      ALTER TABLE watch_progress ADD COLUMN hh_progress TEXT;
+      ALTER TABLE watch_progress ADD COLUMN hh_progress_fp TEXT;
+      ALTER TABLE watch_progress ADD COLUMN hh_watched TEXT;
+    `
+  },
+  {
+    version: 18,
+    description:
+      '« Appareils de la maison »: each film and episode remembers the provider account it was watched on',
+    up: /* sql */ `
+      -- A row belongs to a connection, and a connection can be given another provider: what
+      -- was watched on the old one must not be told to the household under the new one.
+      -- hh_identity is the household identity of the account the row was watched on, written
+      -- when the player or a screen saves it (in a household or not). NULL for what was
+      -- watched before this column existed: such a row takes the account its connection has
+      -- the first time the household sync looks at it.
+      ALTER TABLE watch_progress ADD COLUMN hh_identity TEXT;
+    `
+  },
+  {
+    version: 19,
+    description:
+      '« Appareils de la maison »: each favourite channel remembers the household record it stands for',
+    up: /* sql */ `
+      -- The Android app keeps its favourite channels in an order the person chose, which
+      -- this table has no column for. A favourite channel keeps the text of the record the
+      -- household has for it (see src/main/household/liveFavourites.ts), given back
+      -- unchanged. NULL for films and series, and for a PC that never joined a household.
+      ALTER TABLE favorites ADD COLUMN hh TEXT;
+      -- The provider account a favourite channel was starred on, as the household knows it
+      -- (as watch_progress.hh_identity): a connection given another provider must not tell
+      -- the old one's channels as the new one's. NULL for what was starred before; the app
+      -- notes it when it starts.
+      ALTER TABLE favorites ADD COLUMN hh_identity TEXT;
+    `
+  },
+  {
+    version: 20,
+    description:
+      'copies of one film or series grouped under one title (as the Android app does), with a label per copy',
+    up: /* sql */ `
+      -- A catalogue lists the same film several times ("FR - Dune (2021) 4K", "MULTI - Dune
+      -- (2021) FHD"…), and so do two providers. src/shared/versions.ts groups the copies;
+      -- src/main/store/versionsRepo.ts fills these columns after each import, and once at
+      -- start for a catalogue imported before they existed ('' = not grouped yet).
+      --   tmdb_id        the provider's own TMDB id, when it gives one;
+      --   group_key      same for every copy of a title ("tmdb:<id>", "<title>|<year>",
+      --                  "id:<n>" for a title with one copy), over all the sources;
+      --   display_name   the title without its tags, the same for every copy;
+      --   version_label  what tells this copy apart ("FR · 4K · HDR");
+      --   version_rank   the higher, the better the copy (French first, then the picture);
+      --   version_count  copies of the title over all the sources;
+      --   is_primary     1 on the copy preferred over all the sources.
+      -- The grids count and choose among the sources they show (see catalogRepo.ts), so
+      -- the last two are not what they read.
+      ALTER TABLE vod_streams ADD COLUMN tmdb_id INTEGER;
+      ALTER TABLE vod_streams ADD COLUMN group_key TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN version_label TEXT NOT NULL DEFAULT '';
+      ALTER TABLE vod_streams ADD COLUMN version_rank INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE vod_streams ADD COLUMN version_count INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE vod_streams ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX IF NOT EXISTS idx_vod_streams_group ON vod_streams(group_key);
+      ALTER TABLE series ADD COLUMN tmdb_id INTEGER;
+      ALTER TABLE series ADD COLUMN group_key TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN version_label TEXT NOT NULL DEFAULT '';
+      ALTER TABLE series ADD COLUMN version_rank INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE series ADD COLUMN version_count INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE series ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX IF NOT EXISTS idx_series_group ON series(group_key);
+    `
+  },
+  {
+    version: 21,
+    description:
+      'the version of a film or series last watched, one row per copy played (as the Android app keeps it)',
+    up: /* sql */ `
+      -- A title has several copies (migration 20); its page opens on the one watched last.
+      -- One row per copy played: the title's version is the copy with the latest
+      -- updated_at among its copies (see src/main/store/titleChoicesRepo.ts).
+      --   kind         'movie' (item_id = stream_id) or 'series' (item_id = series_id);
+      --   updated_at   when the copy was last started, in milliseconds;
+      --   subtitle, audio, subtitle_at, audio_at
+      --                the languages last chosen while watching it and when, as the Android
+      --                app keeps them; this app does not fill them yet.
+      CREATE TABLE IF NOT EXISTS title_choices (
+        kind        TEXT    NOT NULL,
+        source_id   TEXT    NOT NULL,
+        item_id     INTEGER NOT NULL,
+        subtitle    TEXT,
+        audio       TEXT,
+        updated_at  INTEGER NOT NULL,
+        subtitle_at INTEGER NOT NULL DEFAULT 0,
+        audio_at    INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (kind, source_id, item_id)
+      );
+    `
+  },
+  {
+    version: 22,
+    description: 'the provider account each title choice was made on',
+    up: /* sql */ `
+      -- As for the history and the favourites (migrations 18 and 19): a connection can be
+      -- given another provider, whose title of the same number is another title. NULL until
+      -- noted (a playlist, or a choice made before this column).
+      ALTER TABLE title_choices ADD COLUMN hh_identity TEXT;
+    `
   }
 ]
 

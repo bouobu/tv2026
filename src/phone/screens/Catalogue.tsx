@@ -1,5 +1,6 @@
 /** « Films » et « Séries » : la grille d'affiches, ses filtres et son chargement continu. */
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react'
+import { versionsBadge } from '@shared/displayName'
 import type { CatalogItem } from '@shared/types/phoneApi'
 import { Spinner } from '@renderer/components/ui/Spinner'
 import { catalogues, isChosen, SORTS, type BrowseList } from '../lib/browse'
@@ -74,16 +75,31 @@ export function Catalogue({ kind }: { kind: 'movie' | 'series' }): ReactElement 
             className={TITLE_GRID}
             onNearEnd={list.more}
           >
-            {({ id, sourceId, sourceName, title, image, local, localEpisodes, lang, rating }) => (
+            {({
+              id,
+              sourceId,
+              sourceName,
+              title,
+              image,
+              local,
+              localEpisodes,
+              lang,
+              rating,
+              versionCount
+            }) => (
               <TitleCard
                 even
                 title={title}
                 image={image}
-                badge={local || localEpisodes ? 'Sur le PC' : sourceName}
+                badge={
+                  local || localEpisodes
+                    ? 'Sur le PC'
+                    : (versionsBadge({ versionCount }) ?? sourceName)
+                }
                 episodes={localEpisodes}
                 lang={lang}
                 rating={rating}
-                onOpen={() => push({ page: kind, id, sourceId })}
+                onOpen={() => push({ page: kind, id, sourceId, latest: true })}
               />
             )}
           </WindowedGrid>

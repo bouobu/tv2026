@@ -16,6 +16,18 @@ import { LANG_TAGS_VERSION, languageTagsFor } from '@shared/languages'
 import { getDb } from './db'
 import { nameRelevanceOrder, nameSearch } from './searchText'
 import { langClause } from './langFilter'
+import {
+  bestCopiesSql,
+  copiesByTitle,
+  copiesSql,
+  currentSourceOrder,
+  regroup,
+  regroupedSql,
+  bestCopies,
+  catalogueWritten,
+  versionsOfSql,
+  titleOrderSql
+} from './versionsRepo'
 
 interface CategoryRow {
   source_id: string
@@ -38,6 +50,12 @@ interface SeriesRow {
   genre: string | null
   lang_audio?: string | null
   lang_subfr?: number | null
+  tmdb_id?: number | null
+  group_key?: string
+  display_name?: string
+  version_label?: string
+  /** Copies of the title among the sources listed (list queries only). */
+  copies?: number
 }
 
 function normalizeSourceIds(sourceIds?: readonly string[]): string[] {
@@ -72,8 +90,57 @@ function mapSeries(r: SeriesRow): SeriesStream {
     plot: r.plot,
     genre: r.genre,
     langAudio: (r.lang_audio ?? null) as SeriesStream['langAudio'],
-    subFr: Boolean(r.lang_subfr)
+    subFr: Boolean(r.lang_subfr),
+    tmdbId: r.tmdb_id ?? null,
+    groupKey: r.group_key ?? '',
+    displayName: r.display_name ?? '',
+    versionLabel: r.version_label ?? '',
+    ...(r.copies === undefined ? {} : { versionCount: r.copies })
   }
+}
+
+/**
+ * One card per title: the listed series are the best copy of each title among the rows
+ * `where` keeps (see versionsRepo.bestCopiesSql), each with the number of copies its title
+ * has in the sources listed, in the order `order` gives. `where` names the columns of
+ * `series` bare.
+ */
+function titlesPage(
+  where: string,
+  whereParams: readonly (string | number)[],
+  ids: readonly string[],
+  order: string,
+  orderParams: readonly (string | number)[],
+  offset: number,
+  pageSize: number
+): { items: SeriesStream[]; total: number } {
+  const db = getDb()
+  const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
+  const best = bestCopies(
+    db,
+    'series',
+    bestCopiesSql('series', 'series', '', where),
+    [main, ...whereParams],
+    'series',
+    order,
+    orderParams
+  )
+  const rows = db
+    .prepare(
+      `SELECT series.*
+       FROM temp.${best.name} b
+       CROSS JOIN series ON series.source_id = b.source_id AND series.series_id = b.id
+       WHERE b.place > ? AND b.place <= ?
+       ORDER BY b.place`
+    )
+    .all(offset, offset + pageSize) as SeriesRow[]
+  const titles = rows.map((r) => r.group_key ?? '')
+  const copies = copiesByTitle(db, 'series', titles, ids)
+  const items = rows.map((r) => ({
+    ...mapSeries(r),
+    versionCount: Math.max(1, copies.get(r.group_key ?? '')?.length ?? 1)
+  }))
+  return { items, total: best.total }
 }
 
 // --- categories ---
@@ -130,14 +197,15 @@ export function upsertSeries(series: SeriesStream[], sourceId = DEFAULT_SOURCE_I
   const stmt = db.prepare(
     `INSERT INTO series
        (source_id, series_id, name, cover, rating, category_id, year, last_modified, plot, genre, updated_at,
-        lang_audio, lang_subfr, lang_v)
+        lang_audio, lang_subfr, lang_v, tmdb_id)
      VALUES
        (@sourceId, @seriesId, @name, @cover, @rating, @categoryId, @year, @lastModified, @plot, @genre, @now,
-        @langAudio, @langSubFr, @langV)
+        @langAudio, @langSubFr, @langV, @tmdbId)
      ON CONFLICT(source_id, series_id) DO UPDATE SET
        lang_audio    = excluded.lang_audio,
        lang_subfr    = excluded.lang_subfr,
        lang_v        = excluded.lang_v,
+       tmdb_id       = excluded.tmdb_id,
        name          = excluded.name,
        cover         = excluded.cover,
        rating        = excluded.rating,
@@ -146,7 +214,8 @@ export function upsertSeries(series: SeriesStream[], sourceId = DEFAULT_SOURCE_I
        last_modified = excluded.last_modified,
        plot          = excluded.plot,
        genre         = excluded.genre,
-       updated_at    = excluded.updated_at`
+       updated_at    = excluded.updated_at,
+       ${regroupedSql('series')}`
   )
   const tx = db.transaction((items: SeriesStream[]) => {
     // Category names per source: FK check (unknown category → NULL) and the
@@ -182,32 +251,45 @@ export function upsertSeries(series: SeriesStream[], sourceId = DEFAULT_SOURCE_I
         lastModified: s.lastModified,
         plot: s.plot,
         genre: s.genre,
+        tmdbId: s.tmdbId ?? null,
         now
       })
     }
   })
   tx(series)
+  catalogueWritten('series')
+  regroup(getDb, 'series')
 }
 
 const SORT_COLUMNS: Record<NonNullable<ListSeriesRequest['sortBy']>, string> = {
-  name: 'name COLLATE NOCASE',
-  lastModified: 'last_modified',
-  rating: 'rating',
-  year: 'year'
+  name: titleOrderSql('series'),
+  lastModified: 'series.last_modified',
+  rating: 'series.rating',
+  year: 'series.year'
 }
+const NAME_ORDER = 'series.name COLLATE NOCASE'
+
+function sortColumn(sortBy: ListSeriesRequest['sortBy']): string {
+  const key = sortBy ?? 'name'
+  return Object.hasOwn(SORT_COLUMNS, key) ? SORT_COLUMNS[key] : NAME_ORDER
+}
+
+/**
+ * Between two titles the sort does not tell apart: a fixed order, so that two pages never
+ * show the same card.
+ */
+const SAME_PLACE = 'series.name COLLATE NOCASE, series.source_id, series.series_id'
 
 export function listSeries(
   req: ListSeriesRequest,
   sourceIds?: readonly string[]
 ): Page<SeriesStream> {
-  const db = getDb()
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
   if (ids.length === 0) return { items: [], page, pageSize, total: 0 }
   const offset = (page - 1) * pageSize
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 'name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const clauses = [sourceInClause('source_id', ids)]
@@ -223,22 +305,16 @@ export function listSeries(
   }
   const where = `WHERE ${clauses.join(' AND ')}`
 
-  const total = (
-    db.prepare(`SELECT COUNT(*) AS n FROM series ${where}`).get(...params) as { n: number }
-  ).n
+  const order = `${sortCol} ${dir}, ${SAME_PLACE}`
+  const { items, total } = titlesPage(where, params, ids, order, [], offset, pageSize)
 
-  const rows = db
-    .prepare(`SELECT * FROM series ${where} ORDER BY ${sortCol} ${dir} LIMIT ? OFFSET ?`)
-    .all(...params, pageSize, offset) as SeriesRow[]
-
-  return { items: rows.map(mapSeries), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 export function searchSeries(
   req: SearchSeriesRequest,
   sourceIds?: readonly string[]
 ): Page<SeriesStream> {
-  const db = getDb()
   const page = Math.max(1, req.page)
   const pageSize = Math.min(200, Math.max(1, req.pageSize))
   const ids = normalizeSourceIds(sourceIds)
@@ -247,8 +323,7 @@ export function searchSeries(
   // Accent-insensitive, words in any order (see searchText.ts).
   const match = nameSearch('name', req.query)
   if (!match) return { items: [], page, pageSize, total: 0 }
-  const sortKey = req.sortBy ?? 'name'
-  const sortCol = Object.hasOwn(SORT_COLUMNS, sortKey) ? SORT_COLUMNS[sortKey] : 'name COLLATE NOCASE'
+  const sortCol = sortColumn(req.sortBy)
   const dir = req.sortDir === 'desc' ? 'DESC' : 'ASC'
 
   const lang = langClause(req.lang, 'lang_audio', 'lang_subfr')
@@ -259,24 +334,22 @@ export function searchSeries(
   if (req.categoryId) baseParams.push(req.categoryId)
   baseParams.push(...lang.params)
 
-  const total = (
-    db
-      .prepare(`SELECT COUNT(*) AS n FROM series WHERE ${srcClause} AND ${match.clause} ${catClause}`)
-      .get(...baseParams) as { n: number }
-  ).n
-
-  const rel = nameRelevanceOrder('name', req.query)
+  const rel = nameRelevanceOrder('series.name', req.query)
   const orderClause = rel ? `${rel.expr}, ${sortCol} ${dir}` : `${sortCol} ${dir}`
-  const rows = db
-    .prepare(
-      `SELECT * FROM series
-       WHERE ${srcClause} AND ${match.clause} ${catClause}
-       ORDER BY ${orderClause}
-       LIMIT ? OFFSET ?`
-    )
-    .all(...baseParams, ...(rel?.params ?? []), pageSize, offset) as SeriesRow[]
+  const where = `WHERE ${srcClause} AND ${match.clause} ${catClause}`
+  const relParams = rel?.params ?? []
+  // A title is found by any of its copies; the card is the best copy among those found.
+  const { items, total } = titlesPage(
+    where,
+    baseParams,
+    ids,
+    `${orderClause}, ${SAME_PLACE}`,
+    relParams,
+    offset,
+    pageSize
+  )
 
-  return { items: rows.map(mapSeries), page, pageSize, total }
+  return { items, page, pageSize, total }
 }
 
 export function getSeries(seriesId: number, sourceId = DEFAULT_SOURCE_ID): SeriesStream | null {
@@ -284,6 +357,28 @@ export function getSeries(seriesId: number, sourceId = DEFAULT_SOURCE_ID): Serie
     .prepare('SELECT * FROM series WHERE source_id = ? AND series_id = ?')
     .get(sourceId, seriesId) as SeriesRow | undefined
   return row ? mapSeries(row) : null
+}
+
+/**
+ * The copies of a series' title among the sources shown, the best first: what its page
+ * offers under « Version ». The series itself is always one of them.
+ */
+export function listVersions(
+  seriesId: number,
+  sourceId = DEFAULT_SOURCE_ID,
+  sourceIds?: readonly string[]
+): SeriesStream[] {
+  const shown = normalizeSourceIds(sourceIds)
+  const ids = shown.length > 0 ? shown : [sourceId]
+  const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
+  const rows = getDb()
+    .prepare(
+      `SELECT series.*, ${copiesSql('series', 'series', ids.length)} AS copies
+       FROM series
+       ${versionsOfSql('series', 'series', ids.length)}`
+    )
+    .all(...ids, sourceId, seriesId, ...ids, sourceId, seriesId, main) as SeriesRow[]
+  return rows.map(mapSeries)
 }
 
 // --- info cache ---
@@ -405,4 +500,5 @@ export function clearAll(sourceId?: string): void {
       db.prepare('DELETE FROM series_categories').run()
     }
   })()
+  catalogueWritten('series')
 }

@@ -1,0 +1,84 @@
+{
+  "keys": [
+    {
+      "kind": "M",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 0,
+      "key": "M|a1b2c3d4e5f6a1b2c3d4e5f6|0"
+    },
+    {
+      "kind": "M",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 98765,
+      "key": "M|a1b2c3d4e5f6a1b2c3d4e5f6|98765"
+    },
+    {
+      "kind": "E",
+      "identity": "0123456789abcdef01234567",
+      "id": 1099511627775,
+      "key": "E|0123456789abcdef01234567|1099511627775"
+    }
+  ],
+  "progress": [
+    {
+      "pos": 754000,
+      "dur": 5400000,
+      "title": "Le Film",
+      "at": 1767000000000,
+      "ext": "",
+      "sub": null,
+      "parent": null,
+      "image": null,
+      "fin": false,
+      "text": "{\"pos\":754000,\"dur\":5400000,\"title\":\"Le Film\",\"at\":1767000000000}"
+    },
+    {
+      "pos": 1200500,
+      "dur": 2700123,
+      "title": "La Série \"bis\" \\ é€ 😀",
+      "at": 1767000000001,
+      "ext": "mkv",
+      "sub": "S1 É3 · Le titre\td’un épisode",
+      "parent": "a1b2c3d4e5f6a1b2c3d4e5f6|4521",
+      "image": "https://img.example/p.jpg?a=1&b=</script>",
+      "fin": false,
+      "text": "{\"pos\":1200500,\"dur\":2700123,\"title\":\"La Série \\\"bis\\\" \\\\ é€ 😀\",\"at\":1767000000001,\"ext\":\"mkv\",\"sub\":\"S1 É3 · Le titre\\td’un épisode\",\"parent\":\"a1b2c3d4e5f6a1b2c3d4e5f6|4521\",\"image\":\"https://img.example/p.jpg?a=1&b=</script>\"}"
+    },
+    {
+      "pos": 5400000,
+      "dur": 5400000,
+      "title": "Fini",
+      "at": 1767000000002,
+      "ext": "mp4",
+      "sub": null,
+      "parent": null,
+      "image": null,
+      "fin": true,
+      "text": "{\"pos\":5400000,\"dur\":5400000,\"title\":\"Fini\",\"at\":1767000000002,\"ext\":\"mp4\",\"fin\":true}"
+    },
+    {
+      "pos": 0,
+      "dur": 0,
+      "title": "La Série",
+      "at": 1767000000003,
+      "ext": "mkv",
+      "sub": "S1 É4 · Suite",
+      "parent": "a1b2c3d4e5f6a1b2c3d4e5f6|4521",
+      "image": null,
+      "fin": false,
+      "text": "{\"pos\":0,\"dur\":0,\"title\":\"La Série\",\"at\":1767000000003,\"ext\":\"mkv\",\"sub\":\"S1 É4 · Suite\",\"parent\":\"a1b2c3d4e5f6a1b2c3d4e5f6|4521\"}"
+    }
+  ],
+  "watched": [
+    {
+      "at": 1767000000000,
+      "parent": null,
+      "text": "{\"at\":1767000000000}"
+    },
+    {
+      "at": 1767000000001,
+      "parent": "a1b2c3d4e5f6a1b2c3d4e5f6|4521",
+      "text": "{\"at\":1767000000001,\"parent\":\"a1b2c3d4e5f6a1b2c3d4e5f6|4521\"}"
+    }
+  ]
+}

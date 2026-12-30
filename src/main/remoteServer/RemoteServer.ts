@@ -19,6 +19,9 @@ import { extname } from 'path'
 import type { LockHolder, LockToken } from '../lock/ConnectionLock'
 import { scrubSecrets } from '../log/scrub'
 import { normalizeForSearch } from '../store/searchText'
+import { titleOf, versionTexts } from '@shared/displayName'
+import { filmOffline } from '@shared/titleMarks'
+import type { TitleVersion } from '@shared/types/phoneApi'
 import type { StreamTarget } from '../m3u/m3uService'
 import {
   DEFAULT_SOURCE_ID,
@@ -129,6 +132,7 @@ import { pickLanUrls } from './network'
 import { renderQrSvg } from './qrSvg'
 import { cleanRating, sanitizeRemoteImage } from './sanitize'
 import { syncTvHistory, toTvProgress } from './tvSync'
+import { StartedTitles, type TitleWatched } from '../household/startedTitles'
 
 const MAX_BODY_BYTES = 32 * 1024
 const SSE_HEARTBEAT_MS = 25_000
@@ -224,6 +228,17 @@ const IDLE_TIZEN_PLAYER: TizenTvPlayerState = {
 export type RemoteRefreshTarget = RefreshTarget
 export type RemoteRefreshState = RefreshState
 export type RemoteConnectionInfo = PhoneConnection
+
+/** Les copies d'un titre, la meilleure d'abord, et celle qu'ouvre sa carte (regardée en dernier, sinon téléchargée). */
+export interface TitleCopies {
+  versions: {
+    id: number
+    sourceId: string
+    versionLabel?: string
+    containerExtension?: string | null
+  }[]
+  toOpen: { id: number; sourceId: string } | null
+}
 
 export interface RemoteServerDeps {
   platform: NodeJS.Platform
@@ -367,6 +382,17 @@ export interface RemoteServerDeps {
     sourceId?: string
   ) => WatchProgress | null
   saveProgress?: (entry: Omit<WatchProgress, 'updatedAt'> & { updatedAt?: number }) => void
+  /** A phone or a TV watched it through this PC (« Ma liste », `household/startedTitles.ts`). */
+  titleWatched?: TitleWatched
+  /** Les copies du titre parmi ces sources, et celle qu'ouvre sa carte. */
+  titleVersions?: (
+    kind: 'movie' | 'series',
+    itemId: number,
+    sourceId: string,
+    sourceIds?: readonly string[]
+  ) => TitleCopies
+  /** Une TV ou un téléphone lance cette copie : elle devient la version de son titre. */
+  titlePlayed?: (kind: 'movie' | 'series', sourceId: string, itemId: number) => void
 
   // --- Actions ---
   listActiveDownloads?: () => Array<{
@@ -652,6 +678,8 @@ export class RemoteServer {
   private readonly activeProxyStreams = new Set<symbol>()
   private activeProxyEntries = new Set<ActiveProxyEntry>()
 
+  /** What phones and TVs watch through this PC, for « Ma liste ». */
+  private readonly startedTitles = new StartedTitles()
   /** On-demand ffmpeg HLS session manager (built-in iPhone Safari / Tizen fallback player). */
   private hlsManager: HlsTranscodeManager
   /** Disk-backed read-ahead buffer for remote VOD streaming (Samsung TV). */
@@ -1815,6 +1843,66 @@ export class RemoteServer {
       return deps.getMasterConnectionId?.()
     }
 
+    /**
+     * La copie que montre une fiche : celle demandée ou, avec `latest=1` (une carte de
+     * grille), celle du titre regardée en dernier, sinon téléchargée. Et les versions à proposer.
+     */
+    const openTitle = (
+      kind: 'movie' | 'series',
+      id: number,
+      sourceId: string | undefined
+    ): { id: number; sourceId: string | undefined; versions: TitleVersion[] } => {
+      const asked = sourceId ?? masterId
+      let title: TitleCopies | undefined
+      try {
+        title = deps.titleVersions?.(kind, id, asked, resolveScopeIds(url.searchParams.get('source')))
+      } catch (e) {
+        deps.log('warn', `Versions du titre (télécommande) : ${scrubSecrets((e as Error).message)}`)
+      }
+      if (!title) return { id, sourceId, versions: [] }
+      const toOpen = url.searchParams.get('latest') === '1' ? title.toOpen : null
+      const shown = toOpen ?? { id, sourceId: asked }
+      if (title.versions.length < 2) return { ...shown, versions: [] }
+      const several = new Set(title.versions.map((v) => v.sourceId)).size > 1
+      const labels = versionTexts(title.versions, (v) =>
+        several ? (connNameById.get(v.sourceId) ?? null) : null
+      )
+      return {
+        ...shown,
+        versions: title.versions.map((v, i) => ({
+          id: v.id,
+          sourceId: v.sourceId,
+          label: labels[i]!,
+          current: v.id === shown.id && v.sourceId === shown.sourceId
+        }))
+      }
+    }
+    /** Une lecture commence sur la TV ou le téléphone. */
+    const noteStarted = (
+      { type, id, seriesId }: { type: unknown; id: number; seriesId?: number },
+      sourceId: string | undefined
+    ): void => {
+      if (!deps.titlePlayed) return
+      try {
+        if (type === 'movie') deps.titlePlayed('movie', sourceId ?? masterId, id)
+        else if (type === 'episode' && seriesId) {
+          deps.titlePlayed('series', sourceId ?? masterId, seriesId)
+        } else if (type === 'library') {
+          // Un fichier dont la source n'est pas connue ne désigne aucune copie.
+          const file = deps.getLibraryItem(id)
+          if (!file?.sourceId) return
+          if (file.kind === 'movie' && file.streamId != null) {
+            deps.titlePlayed('movie', file.sourceId, file.streamId)
+          } else if (file.kind === 'episode' && file.seriesId != null) {
+            deps.titlePlayed('series', file.sourceId, file.seriesId)
+          }
+        }
+      } catch (e) {
+        // Ne pas savoir la noter n'empêche pas de regarder.
+        deps.log('warn', `Version regardée non notée : ${scrubSecrets((e as Error).message)}`)
+      }
+    }
+
     // GET /api/state
     if (method === 'GET' && path === '/api/state') {
       const pcSt = deps.player.getStatus()
@@ -2299,15 +2387,16 @@ export class RemoteServer {
             id: m.streamId,
             sourceId: m.sourceId,
             sourceName: childSourceName(m.sourceId),
-            title: displayName(m.name),
+            title: titleOf(m),
             categoryId: m.categoryId,
             categoryName: catNames.get(categoryKey(m.sourceId, m.categoryId)) ?? '',
             image: img(m.streamIcon),
             rating: cleanRating(m.rating),
             year: m.year,
             ext: m.containerExtension,
-            local: completed.has(m.streamId),
-            lang: languageBadgeLabel({ audio: m.langAudio ?? null, subFr: Boolean(m.subFr) })
+            local: filmOffline(m, completed),
+            lang: languageBadgeLabel({ audio: m.langAudio ?? null, subFr: Boolean(m.subFr) }),
+            versionCount: m.versionCount
           }))
         } satisfies BrowseResponse)
         return
@@ -2372,7 +2461,7 @@ export class RemoteServer {
               id: s.seriesId,
               sourceId: s.sourceId,
               sourceName: childSourceName(s.sourceId),
-              title: displayName(s.name),
+              title: titleOf(s),
               categoryId: s.categoryId,
               categoryName: catNames.get(categoryKey(s.sourceId, s.categoryId)) ?? '',
               image: img(s.cover),
@@ -2381,7 +2470,8 @@ export class RemoteServer {
               plot: s.plot,
               local: localEpisodes > 0,
               localEpisodes,
-              lang: languageBadgeLabel({ audio: s.langAudio ?? null, subFr: Boolean(s.subFr) })
+              lang: languageBadgeLabel({ audio: s.langAudio ?? null, subFr: Boolean(s.subFr) }),
+              versionCount: s.versionCount
             }
           })
         } satisfies BrowseResponse)
@@ -2590,12 +2680,13 @@ export class RemoteServer {
               id: m.streamId,
               sourceId: m.sourceId,
               sourceName: childSourceName(m.sourceId),
-              title: displayName(m.name),
+              title: titleOf(m),
               image: img(m.streamIcon),
               rating: cleanRating(m.rating),
               year: m.year,
-              local: completed.has(m.streamId),
-              lang: languageBadgeLabel({ audio: m.langAudio ?? null, subFr: Boolean(m.subFr) })
+              local: filmOffline(m, completed),
+              lang: languageBadgeLabel({ audio: m.langAudio ?? null, subFr: Boolean(m.subFr) }),
+              versionCount: m.versionCount
             }))
           : []
       const series =
@@ -2606,13 +2697,14 @@ export class RemoteServer {
                 id: s.seriesId,
                 sourceId: s.sourceId,
                 sourceName: childSourceName(s.sourceId),
-                title: displayName(s.name),
+                title: titleOf(s),
                 image: img(s.cover),
                 rating: cleanRating(s.rating),
                 year: s.year,
                 local: localEpisodes > 0,
                 localEpisodes,
-                lang: languageBadgeLabel({ audio: s.langAudio ?? null, subFr: Boolean(s.subFr) })
+                lang: languageBadgeLabel({ audio: s.langAudio ?? null, subFr: Boolean(s.subFr) }),
+                versionCount: s.versionCount
               }
             })
           : []
@@ -2657,7 +2749,7 @@ export class RemoteServer {
           kind: r.kind,
           id: r.itemId,
           sourceId: r.sourceId,
-          title: displayName(r.name),
+          title: titleOf(r),
           image: img(r.image),
           reason: r.reason
         }))
@@ -2690,11 +2782,15 @@ export class RemoteServer {
 
     // GET /api/movie?id=...&sourceId=...
     if (method === 'GET' && path === '/api/movie') {
-      const id = Number(url.searchParams.get('id'))
-      const sourceId = cleanSourceId(url.searchParams.get('sourceId'))
-      if (!Number.isInteger(id) || id <= 0) {
+      const askedId = Number(url.searchParams.get('id'))
+      if (!Number.isInteger(askedId) || askedId <= 0) {
         throw { status: 400, message: 'Identifiant de film invalide.' } satisfies HttpError
       }
+      const { id, sourceId, versions } = openTitle(
+        'movie',
+        askedId,
+        cleanSourceId(url.searchParams.get('sourceId'))
+      )
       const stream = deps.getVodStream(id, sourceId)
       if (!stream) throw { status: 404, message: 'Film introuvable dans le catalogue.' } satisfies HttpError
       let info: VodInfo | null = null
@@ -2743,18 +2839,23 @@ export class RemoteServer {
         queued: isQueued,
         resumeSecs: resumeStart(prog) ?? 0,
         watched: Boolean(prog?.watched),
-        favorite: isFav
+        favorite: isFav,
+        versions
       } satisfies MovieDetail)
       return
     }
 
     // GET /api/series?id=...&sourceId=...
     if (method === 'GET' && path === '/api/series') {
-      const id = Number(url.searchParams.get('id'))
-      const sourceId = cleanSourceId(url.searchParams.get('sourceId'))
-      if (!Number.isInteger(id) || id <= 0) {
+      const askedId = Number(url.searchParams.get('id'))
+      if (!Number.isInteger(askedId) || askedId <= 0) {
         throw { status: 400, message: 'Identifiant de série invalide.' } satisfies HttpError
       }
+      const { id, sourceId, versions } = openTitle(
+        'series',
+        askedId,
+        cleanSourceId(url.searchParams.get('sourceId'))
+      )
       const info = await deps.getSeriesInfo(id, sourceId)
       // Une seule lecture : les lignes des épisodes de cette série, par source et id.
       const episodeIds = new Set(info.seasons.flatMap((s) => s.episodes.map((ep) => ep.episodeId)))
@@ -2800,6 +2901,7 @@ export class RemoteServer {
         genre: info.genre,
         plot: info.plot,
         favorite: isFav,
+        versions,
         seasons: info.seasons.map((s) => ({
           seasonNumber: s.seasonNumber,
           name: s.name,
@@ -2968,6 +3070,7 @@ export class RemoteServer {
         }
       }
       if (isTizen) {
+        noteStarted({ type, id, seriesId }, desc.sourceId ?? sourceId)
         this.tizenStopPendingUntil = 0
         this.lastTizenPayload = {
           type,
@@ -3201,6 +3304,8 @@ export class RemoteServer {
             durationSecs = prog?.durationSecs ?? null
           }
         }
+        // Une TV l'a déjà dit en demandant son lien.
+        if (client !== 'tizen') noteStarted({ type, id, seriesId }, desc.sourceId ?? sourceId)
         this.hlsMediaKey = `${type}:${id}`
         this.hlsPositionSecs = startSecs > 0 ? startSecs : null
         this.hlsDurationSecs = durationSecs
@@ -3262,6 +3367,22 @@ export class RemoteServer {
       }
       // What was stored, for the copy the TV keeps (a library file has no provider id there).
       let saved: WatchProgress | null = null
+      const listed = (
+        kind: 'movie' | 'series',
+        playedId: number,
+        titleId: number | null | undefined,
+        source: string | undefined,
+        libraryId?: number
+      ): void => {
+        if (!deps.titleWatched || titleId == null || !source) return
+        const began = this.startedTitles.report(kind, source, playedId, positionSecs)
+        if (began === null) return
+        try {
+          deps.titleWatched(kind, source, titleId, began, libraryId)
+        } catch {
+          // The list never gets in the way of what is being watched.
+        }
+      }
       if (deps.saveProgress) {
         const sourceId = cleanSourceId(body.sourceId)
         const watched = durationSecs !== null && durationSecs > 60 && positionSecs / durationSecs >= 0.92
@@ -3280,7 +3401,18 @@ export class RemoteServer {
               durationSecs,
               watched
             })
-            saved = deps.getProgress(entry.kind === 'episode' ? 'series' : 'movie', entry.streamId)
+            listed(
+              entry.kind === 'episode' ? 'series' : 'movie',
+              entry.streamId,
+              entry.kind === 'episode' ? entry.seriesId : entry.streamId,
+              entry.sourceId,
+              entry.id
+            )
+            saved = deps.getProgress(
+              entry.kind === 'episode' ? 'series' : 'movie',
+              entry.streamId,
+              entry.sourceId
+            )
           }
         } else if (type === 'movie') {
           const m = deps.getVodStream(id, sourceId)
@@ -3297,6 +3429,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
+            listed('movie', m.streamId, m.streamId, m.sourceId ?? sourceId)
             saved = deps.getProgress('movie', m.streamId, m.sourceId ?? sourceId)
           }
         } else {
@@ -3321,6 +3454,7 @@ export class RemoteServer {
               durationSecs,
               watched
             })
+            listed('series', id, seriesId, series.sourceId ?? sourceId)
             saved = deps.getProgress('series', id, series.sourceId ?? sourceId)
           }
         }
@@ -3421,10 +3555,12 @@ export class RemoteServer {
       if ((kind !== 'movie' && kind !== 'series' && kind !== 'live') || !Number.isInteger(id) || id <= 0) {
         throw { status: 400, message: 'Favori invalide.' } satisfies HttpError
       }
+      // La TV ne garde chez elle que les favoris du fournisseur principal.
+      const shared = (sourceId ?? masterId) === masterId
       if (!favorite) {
         deps.removeFavorite(kind, id, sourceId)
         deps.emit(EventChannels.FAVORITES_CHANGED, {})
-        sendJson(res, 200, { ok: true, favorite: false })
+        sendJson(res, 200, { ok: true, favorite: false, shared })
         return
       }
       if (kind === 'movie') {
@@ -3465,7 +3601,7 @@ export class RemoteServer {
         })
       }
       deps.emit(EventChannels.FAVORITES_CHANGED, {})
-      sendJson(res, 200, { ok: true, favorite: true })
+      sendJson(res, 200, { ok: true, favorite: true, shared })
       return
     }
 

@@ -32,9 +32,18 @@ import {
   REMOTE_SERVER_MIN_PORT
 } from '@shared/index'
 import { remoteServer } from '../remoteServer/RemoteServer'
+import {
+  firstCatalogueState,
+  household,
+  householdChanged,
+  householdProgressChanged
+} from '../household/service'
+import { SyncError } from '../household/wire'
 import type {
   AppSettings,
   ConnectionTestResult,
+  HouseholdStatus,
+  Result,
   LibraryRefreshResult,
   M3uConfigInput,
   PlayMediaKind,
@@ -66,7 +75,10 @@ import {
   recoRepo,
   downloadsRepo,
   remindersRepo,
-  libraryRepo
+  libraryRepo,
+  titleChoicesRepo,
+  versionsRepo,
+  getDb
 } from '../store'
 import { reminderScheduler } from '../reminders/ReminderScheduler'
 import { recordingController } from '../player/RecordingController'
@@ -281,7 +293,13 @@ export const handlers: IpcHandlers = {
     }
   },
 
-  [InvokeChannels.CONNECTIONS_LIST]: () => ok(connectionsStore.listConnectionProfiles()),
+  [InvokeChannels.CONNECTIONS_LIST]: () =>
+    ok(
+      connectionsStore.listConnectionProfiles().map((c) => {
+        const catalogueLoad = firstCatalogueState(c.id)
+        return catalogueLoad ? { ...c, catalogueLoad } : c
+      })
+    ),
 
   [InvokeChannels.CONNECTIONS_SAVE]: (req) => {
     assert(isObject(req), 'request must be an object')
@@ -354,6 +372,7 @@ export const handlers: IpcHandlers = {
     if (saved.isMaster && saved.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: saved.sourceType })
     }
+    householdChanged()
     return ok(saved)
   },
 
@@ -366,6 +385,7 @@ export const handlers: IpcHandlers = {
     if (master && master.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: master.sourceType })
     }
+    householdChanged()
     return ok(profiles)
   },
 
@@ -377,6 +397,7 @@ export const handlers: IpcHandlers = {
     if (master && master.sourceType !== settingsRepo.getSettings().sourceType) {
       settingsRepo.setSettings({ sourceType: master.sourceType })
     }
+    householdChanged()
     return ok(updated)
   },
 
@@ -406,11 +427,13 @@ export const handlers: IpcHandlers = {
       )
     }
     credentials.setCredentials(creds)
+    householdChanged()
     return ok(credentials.getCredentialsStatus())
   },
 
   [InvokeChannels.CREDENTIALS_CLEAR]: () => {
     credentials.clearCredentials()
+    householdChanged()
     return ok(credentials.getCredentialsStatus())
   },
 
@@ -706,11 +729,13 @@ export const handlers: IpcHandlers = {
       )
     }
     tmdbKey.setTmdbKey(key)
+    householdChanged()
     return ok(tmdbKey.getTmdbKeyStatus())
   },
 
   [InvokeChannels.TMDB_CLEAR_KEY]: () => {
     tmdbKey.clearTmdbKey()
+    householdChanged()
     return ok(tmdbKey.getTmdbKeyStatus())
   },
 
@@ -747,6 +772,18 @@ export const handlers: IpcHandlers = {
     } catch (e) {
       return fromXtreamError(e)
     }
+  },
+
+  [InvokeChannels.CATALOG_VERSIONS]: (req) => {
+    assert(isObject(req), 'request must be an object')
+    const sourceId = resolveRequestSourceId(req)
+    const versions = catalogRepo.listVersions(
+      requireInt(req, 'streamId'),
+      sourceId,
+      resolveRequestSourceIds(req)
+    )
+    const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.streamId }))
+    return ok({ versions, toOpen: titleChoicesRepo.versionToOpen('movie', copies) })
   },
 
   [InvokeChannels.CATALOG_ANALYZE_FILE]: async (req) => {
@@ -795,10 +832,23 @@ export const handlers: IpcHandlers = {
     const force = Boolean((req as { force?: unknown }).force)
     const sourceId = resolveRequestSourceId(req)
     try {
-      return ok(await refreshCatalog(force, sourceId))
+      const refresh = (): ReturnType<typeof refreshCatalog> => refreshCatalog(force, sourceId)
+      return ok(
+        await (optionalBoolean(req, 'groupLater') ? versionsRepo.groupingLater(refresh) : refresh())
+      )
     } catch (e) {
       return fromXtreamError(e)
     }
+  },
+
+  [InvokeChannels.CATALOG_GROUPING_NEEDED]: () => {
+    const updating = versionsRepo.updateUnderWay()
+    return ok({ needed: updating || versionsRepo.ungrouped(getDb()).length > 0, updating })
+  },
+
+  [InvokeChannels.CATALOG_GROUP]: async () => {
+    await versionsRepo.groupPending(getDb)
+    return ok({ ok: true as const })
   },
 
   // ---------------- series (cache reads + provider refresh/getInfo) ----------------
@@ -820,6 +870,18 @@ export const handlers: IpcHandlers = {
         resolveRequestSourceIds(req)
       )
     )
+  },
+
+  [InvokeChannels.SERIES_VERSIONS]: (req) => {
+    assert(isObject(req), 'request must be an object')
+    const sourceId = resolveRequestSourceId(req)
+    const versions = seriesRepo.listVersions(
+      requireInt(req, 'seriesId'),
+      sourceId,
+      resolveRequestSourceIds(req)
+    )
+    const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.seriesId }))
+    return ok({ versions, toOpen: titleChoicesRepo.versionToOpen('series', copies) })
   },
 
   [InvokeChannels.SERIES_GET_INFO]: async (req) => {
@@ -872,7 +934,10 @@ export const handlers: IpcHandlers = {
     const force = Boolean((req as { force?: unknown }).force)
     const sourceId = resolveRequestSourceId(req)
     try {
-      return ok(await refreshSeries(force, sourceId))
+      const refresh = (): ReturnType<typeof refreshSeries> => refreshSeries(force, sourceId)
+      return ok(
+        await (optionalBoolean(req, 'groupLater') ? versionsRepo.groupingLater(refresh) : refresh())
+      )
     } catch (e) {
       return fromXtreamError(e)
     }
@@ -1035,11 +1100,14 @@ export const handlers: IpcHandlers = {
 
   [InvokeChannels.PROGRESS_CLEAR]: (req) => {
     assert(isObject(req), 'request must be an object')
+    // « Retirer de la reprise » : what is « Vu » stays « Vu ».
     progressRepo.removeProgress(
       requireProgressKind(req),
       requireInt(req, 'itemId'),
-      resolveRequestSourceId(req)
+      resolveRequestSourceId(req),
+      { resumeOnly: true }
     )
+    householdProgressChanged()
     return ok({ ok: true as const })
   },
 
@@ -1049,7 +1117,8 @@ export const handlers: IpcHandlers = {
     const itemId = requireInt(req, 'itemId')
     const sourceId = resolveRequestSourceId(req)
     if (optionalBoolean(req, 'watched') === false) {
-      progressRepo.removeProgress(kind, itemId, sourceId)
+      // A resume point another device of the household made since stays.
+      progressRepo.removeProgress(kind, itemId, sourceId, { markOnly: true })
     } else {
       progressRepo.saveProgress({
         sourceId,
@@ -1064,6 +1133,7 @@ export const handlers: IpcHandlers = {
         seriesId: optionalNumber(req, 'seriesId') ?? null
       })
     }
+    householdProgressChanged()
     return ok({ ok: true as const })
   },
 
@@ -1469,6 +1539,7 @@ export const handlers: IpcHandlers = {
         return err('NOT_FOUND', 'Fichier introuvable : il a peut-être été déplacé ou supprimé.')
       }
       playReq.filePath = filePath
+      playReq.libraryId = entry!.id
       // Its progress is saved under the source the file comes from; an unknown one stays
       // unknown (never the Master), as `fileProgress` reads it back.
       playReq.sourceId = entry!.sourceId
@@ -1596,6 +1667,45 @@ export const handlers: IpcHandlers = {
       'invalid remote device'
     )
     return ok(remoteServer.stopRemoteActivity(req.device))
+  },
+
+  // ---------------- « Appareils de la maison » ----------------
+  [InvokeChannels.HOUSEHOLD_STATUS]: () => ok(household().status()),
+  [InvokeChannels.HOUSEHOLD_START_PAIRING]: () =>
+    householdCall(() => {
+      household().startPairing()
+    }),
+  [InvokeChannels.HOUSEHOLD_CANCEL_PAIRING]: () => householdCall(() => household().cancelPairing()),
+  [InvokeChannels.HOUSEHOLD_JOIN]: (req) => {
+    assert(isObject(req), 'invalid request')
+    const code = requireString(req, 'code', 16)
+    return householdCall(async () => {
+      await household().join(code)
+    })
+  },
+  [InvokeChannels.HOUSEHOLD_LEAVE]: () => householdCall(() => household().leave()),
+  [InvokeChannels.HOUSEHOLD_FORGET]: (req) => {
+    assert(isObject(req), 'invalid request')
+    const peerId = requireString(req, 'peerId', 128)
+    return householdCall(() => household().forget(peerId))
+  },
+  [InvokeChannels.HOUSEHOLD_SYNC_NOW]: () =>
+    householdCall(async () => {
+      await household().syncNow()
+    })
+}
+
+/**
+ * Runs one « Appareils de la maison » action and answers with the new status. A refusal
+ * meant for the person (wrong code, no device found…) keeps its own wording.
+ */
+async function householdCall(action: () => void | Promise<void>): Promise<Result<HouseholdStatus>> {
+  try {
+    await action()
+    return ok(household().status())
+  } catch (e) {
+    if (e instanceof SyncError) return err('INVALID_INPUT', e.message)
+    throw e
   }
 }
 

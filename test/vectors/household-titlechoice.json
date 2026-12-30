@@ -1,0 +1,74 @@
+{
+  "choices": [
+    {
+      "kind": "movie",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 0,
+      "key": "V|a1b2c3d4e5f6a1b2c3d4e5f6|0",
+      "subtitle": null,
+      "audio": null,
+      "updatedAt": 0,
+      "subtitleAt": 0,
+      "audioAt": 0,
+      "text": "{\"at\":0}"
+    },
+    {
+      "kind": "movie",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 4521,
+      "key": "V|a1b2c3d4e5f6a1b2c3d4e5f6|4521",
+      "subtitle": null,
+      "audio": null,
+      "updatedAt": 1767000000000,
+      "subtitleAt": 0,
+      "audioAt": 0,
+      "text": "{\"at\":1767000000000}"
+    },
+    {
+      "kind": "series",
+      "identity": "0123456789abcdef01234567",
+      "id": 1099511627775,
+      "key": "S|0123456789abcdef01234567|1099511627775",
+      "subtitle": "off",
+      "audio": null,
+      "updatedAt": 1767000000000,
+      "subtitleAt": 1767000000001,
+      "audioAt": 0,
+      "text": "{\"sub\":\"off\",\"at\":1767000000000,\"subAt\":1767000000001}"
+    },
+    {
+      "kind": "series",
+      "identity": "a1b2c3d4e5f6a1b2c3d4e5f6",
+      "id": 7,
+      "key": "S|a1b2c3d4e5f6a1b2c3d4e5f6|7",
+      "subtitle": "fr",
+      "audio": "en",
+      "updatedAt": 1767000000000,
+      "subtitleAt": 5,
+      "audioAt": 6,
+      "text": "{\"sub\":\"fr\",\"audio\":\"en\",\"at\":1767000000000,\"subAt\":5,\"audioAt\":6}"
+    }
+  ],
+  "merges": [
+    {
+      "here": "{\"sub\":\"fr\",\"audio\":\"en\",\"at\":10,\"subAt\":30,\"audioAt\":5}",
+      "remote": "{\"sub\":\"off\",\"audio\":\"fr\",\"at\":20,\"subAt\":25,\"audioAt\":6}",
+      "merged": "{\"sub\":\"fr\",\"audio\":\"fr\",\"at\":20,\"subAt\":30,\"audioAt\":6}"
+    },
+    {
+      "here": "{\"sub\":\"fr\",\"audio\":\"en\",\"at\":9,\"subAt\":7,\"audioAt\":7}",
+      "remote": "{\"sub\":\"de\",\"audio\":\"it\",\"at\":9,\"subAt\":7,\"audioAt\":7}",
+      "merged": "{\"sub\":\"de\",\"audio\":\"it\",\"at\":9,\"subAt\":7,\"audioAt\":7}"
+    },
+    {
+      "here": "{\"audio\":\"fr\",\"at\":9,\"audioAt\":9}",
+      "remote": "{\"at\":12}",
+      "merged": "{\"audio\":\"fr\",\"at\":12,\"audioAt\":9}"
+    },
+    {
+      "here": "{\"at\":15}",
+      "remote": "{\"audio\":\"en\",\"at\":12,\"audioAt\":12}",
+      "merged": "{\"audio\":\"en\",\"at\":15,\"audioAt\":12}"
+    }
+  ]
+}

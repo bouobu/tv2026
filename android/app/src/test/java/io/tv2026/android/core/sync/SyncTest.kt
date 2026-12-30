@@ -9,7 +9,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,7 +22,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /** In-memory sync_records. */
-private class FakeSyncDao : SyncDao() {
+internal class FakeSyncDao : SyncDao() {
     val rows = linkedMapOf<Pair<String, String>, SyncRecordEntity>()
     val progress = linkedMapOf<Pair<MediaKind, Long>, ProgressEntity>()
     val watched = linkedMapOf<Pair<MediaKind, Long>, WatchedEntity>()
@@ -209,8 +212,10 @@ class SyncTest {
             // A second serve() keeps the same server.
             assertEquals(port, nodeA.serve(scope, 0))
             nodeA.startPairing("111111", 60_000)
-            // Two waves of 4 at once (the server takes 4 connections at a time).
+            // Two waves of 4 at once (the server takes 4 connections at a time, and frees a
+            // place just after its answer: the next wave would be dropped without a try).
             val wrong = (0 until 2).flatMap { wave ->
+                nodeA.awaitFreePlaces()
                 (0 until 4).map { i ->
                     scope.async { runCatching { nodeB.pair("127.0.0.1", port, "2222%d%d".format(wave, i)) }.exceptionOrNull() }
                 }.awaitAll()
@@ -218,12 +223,19 @@ class SyncTest {
             assertTrue(wrong.all { it is SyncException })
             assertEquals(1, closed.get())
             // Even the right code is refused now.
+            nodeA.awaitFreePlaces()
             val e = runCatching { nodeB.pair("127.0.0.1", port, "111111") }.exceptionOrNull()
             assertTrue(e is PairException && !e.guessed)
             assertNull(b.store.h)
         } finally {
             nodeA.stop(); scope.cancel()
         }
+    }
+
+    /** Waits until the server has all its places free. */
+    private suspend fun SyncNode.awaitFreePlaces() {
+        val slots = SyncNode::class.java.getDeclaredField("slots").apply { isAccessible = true }.get(this) as Semaphore
+        withTimeout(10_000) { while (slots.availablePermits < 4) delay(5) }
     }
 
     /**
@@ -332,6 +344,235 @@ class SyncTest {
         // A readable one for the same key still goes in afterwards.
         tv.merge(listOf(SyncRecord(SyncTypes.TITLE_CHOICE, "S|acc|712", "{\"sub\":\"fr\",\"at\":60}", 60, "phone")))
         assertEquals(listOf("fr"), got.map { it.subtitle })
+    }
+
+    @Test fun waitingRecord_isNotOverwrittenByTheOlderLocalValue() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["k"] = "10 min"
+        a.engine.scan(); exchange(a, b)
+        // A moves on; B can't apply it for now.
+        a.progress.data["k"] = "50 min"
+        a.engine.scan()
+        b.progress.blocked += "k"
+        exchange(a, b)
+        assertEquals("10 min", b.progress.data["k"])
+        assertTrue(b.dao.rows[SyncTypes.PROGRESS to "k"]!!.pending)
+
+        // B's scans leave the waiting record alone, and A keeps its change.
+        assertFalse(b.engine.scan())
+        assertFalse(b.engine.scan())
+        exchange(b, a)
+        assertEquals("50 min", a.progress.data["k"])
+        assertEquals("a", b.dao.rows[SyncTypes.PROGRESS to "k"]!!.origin)
+
+        // Once B can apply it, it does.
+        b.progress.blocked -= "k"
+        b.engine.retryPending()
+        assertEquals("50 min", b.progress.data["k"])
+        assertFalse(b.engine.scan())
+    }
+
+    @Test fun waitingRemoval_doesNotBringTheValueBack() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["k"] = "10 min"
+        a.engine.scan(); exchange(a, b)
+        a.progress.data.remove("k")
+        a.engine.scan()
+        b.progress.blocked += "k"
+        exchange(a, b)
+        assertEquals("not removed yet", "10 min", b.progress.data["k"])
+
+        assertFalse(b.engine.scan())
+        exchange(b, a)
+        assertFalse("stays removed", "k" in a.progress.data)
+        assertNull(b.dao.rows[SyncTypes.PROGRESS to "k"]!!.value)
+    }
+
+    @Test fun changesMadeHereWhileARecordWaits_areStillRecorded() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["changed"] = "10 min"; a.progress.data["removed"] = "10 min"
+        a.engine.scan(); exchange(a, b)
+        a.progress.data["changed"] = "50 min"; a.progress.data["removed"] = "50 min"; a.progress.data["new"] = "50 min"
+        a.engine.scan()
+        b.progress.blocked += listOf("changed", "removed", "new")
+        exchange(a, b)
+        assertFalse("nothing of its own yet", b.engine.scan())
+
+        // The person goes on using B.
+        b.progress.data["changed"] = "70 min"
+        b.progress.data.remove("removed")
+        b.progress.data["new"] = "5 min"
+        assertTrue(b.engine.scan())
+        val row = { k: String -> b.dao.rows[SyncTypes.PROGRESS to k]!! }
+        assertEquals("70 min" to "b", row("changed").let { it.value to it.origin })
+        assertEquals(null to "b", row("removed").let { it.value to it.origin })
+        assertEquals("5 min" to "b", row("new").let { it.value to it.origin })
+        assertFalse(row("changed").pending)
+        // Later than what waited, so they win on A too.
+        exchange(b, a)
+        assertEquals("70 min", a.progress.data["changed"])
+        assertFalse("removed" in a.progress.data)
+        assertEquals("5 min", a.progress.data["new"])
+        assertFalse(b.engine.scan())
+    }
+
+    @Test fun startingPoint_isTakenWhenTheRecordArrives_notAtTheNextLook() = runBlocking {
+        val a = Device("a"); val b = Device("b")
+        a.progress.data["changed"] = "10 min"; a.progress.data["removed"] = "10 min"
+        a.engine.scan(); exchange(a, b)
+        a.progress.data["changed"] = "50 min"; a.progress.data["removed"] = "50 min"; a.progress.data["new"] = "50 min"
+        a.engine.scan()
+        b.progress.blocked += listOf("changed", "removed", "new")
+        exchange(a, b)
+
+        // The person changes B right away, before B has looked at its own data again.
+        b.progress.data["changed"] = "70 min"
+        b.progress.data.remove("removed")
+        b.progress.data["new"] = "5 min"
+        assertTrue(b.engine.scan())
+        val row = { k: String -> b.dao.rows[SyncTypes.PROGRESS to k]!! }
+        assertEquals("70 min" to "b", row("changed").let { it.value to it.origin })
+        assertEquals(null to "b", row("removed").let { it.value to it.origin })
+        assertEquals("5 min" to "b", row("new").let { it.value to it.origin })
+        exchange(b, a)
+        assertEquals("70 min", a.progress.data["changed"])
+        assertFalse("removed" in a.progress.data)
+        assertEquals("5 min", a.progress.data["new"])
+    }
+
+    @Test fun providerSetUpHere_isSentOnlyInAFormEveryDeviceKeeps() = runBlocking {
+        val account = { url: String -> ProviderSource.Account("Maison", url, "u", "p") }
+        val saved = mutableMapOf(
+            "typed-with-capitals" to account("Http://Panel.example:8080"),
+            "secure" to account("HTTPS://panel.example"),
+            "plain" to account("http://panel.example"),
+            // Works on this device; no other could keep it.
+            "underscore" to account("http://my_panel.example"),
+            "no-scheme" to account("panel.example"),
+        )
+        val source = ProviderSource(list = { saved.map { it.value.copy(identity = it.key) } }, save = { _, _ -> }, remove = { })
+        val sent = source.snapshot()
+        assertEquals(setOf("typed-with-capitals", "secure", "plain"), sent.keys)
+        assertEquals("""{"name":"Maison","baseUrl":"http://Panel.example:8080","username":"u","password":"p"}""", sent.getValue("typed-with-capitals").value)
+        assertEquals("""{"name":"Maison","baseUrl":"https://panel.example","username":"u","password":"p"}""", sent.getValue("secure").value)
+        // Everything sent is something the check on arrival accepts.
+        for (v in sent.values) assertTrue(ProviderSource.validUrl(SyncJson.decodeFromString(ProviderSource.Account.serializer(), v.value).baseUrl))
+        assertEquals("http://x", ProviderSource.lowerScheme("HTTP://x"))
+        assertEquals("https://X/Path", ProviderSource.lowerScheme("hTTps://X/Path"))
+        assertEquals("ftp://x", ProviderSource.lowerScheme("ftp://x"))
+    }
+
+    @Test fun providerTheHouseholdHas_changedToAnAddressOthersRefuse_isNeverSentAsARemoval() = runBlocking {
+        val account = { url: String -> ProviderSource.Account("Maison", url, "u", "p") }
+        val saved = mutableMapOf("shared" to account("http://panel.example:8080"), "other" to account("http://two.example"))
+        val dao = FakeSyncDao()
+        var clock = 1000L
+        lateinit var engine: SyncEngine
+        val source = ProviderSource(
+            list = { saved.map { it.value.copy(identity = it.key) } },
+            save = { identity, a -> saved[identity] = a },
+            remove = { saved.remove(it) },
+            held = { engine.heldValue(SyncTypes.PROVIDER, it) },
+        )
+        engine = SyncEngine(dao, listOf(source), { "box" }, { clock++ })
+        assertTrue(engine.scan())
+        val before = engine.since(0).first.single { it.key == "shared" }
+
+        // Changed here to a host no other device reads: it still works on this one.
+        saved["shared"] = account("http://my_panel.example:8080")
+        assertFalse("neither a change nor a removal", engine.scan())
+        assertEquals(before, engine.since(0).first.single { it.key == "shared" })
+        // Never shared and unreadable: still left out, as before.
+        saved["new"] = account("http://my_other.example")
+        assertFalse(engine.scan())
+        assertTrue(engine.since(0).first.none { it.key == "new" })
+
+        // Corrected: the change travels. A newer value from the household still applies.
+        saved["shared"] = account("http://panel.example:9090")
+        assertTrue(engine.scan())
+        assertTrue(engine.since(0).first.single { it.key == "shared" }.value!!.contains(":9090"))
+        saved["shared"] = account("http://my_panel.example")
+        engine.merge(listOf(SyncRecord(SyncTypes.PROVIDER, "shared", """{"name":"Maison","baseUrl":"http://panel.example","username":"u","password":"q"}""", clock + 50, "tv")))
+        assertEquals("q", saved.getValue("shared").password)
+
+        // Really removed here: that one does travel.
+        saved.remove("other")
+        assertTrue(engine.scan())
+        assertNull(engine.since(0).first.single { it.key == "other" }.value)
+        assertTrue(engine.since(0).first.filter { it.key != "other" }.none { it.value == null })
+    }
+
+    @Test fun providerTypedOnTwoDevices_withAHostOthersCannotRead_staysOnBoth() = runBlocking {
+        // An earlier version sent every provider: each device where the person typed this one
+        // by hand has held its own record of it ever since.
+        val text = """{"name":"Maison","baseUrl":"http://my_panel.example","username":"u","password":"p"}"""
+        class Dev(val id: String, at: Long) {
+            val saved = mutableMapOf("same" to ProviderSource.Account("Maison", "http://my_panel.example", "u", "p"))
+            val dao = FakeSyncDao()
+            lateinit var engine: SyncEngine
+            val source = ProviderSource(
+                list = { saved.map { it.value.copy(identity = it.key) } },
+                save = { identity, a -> saved[identity] = a },
+                remove = { saved.remove(it) },
+                held = { engine.heldValue(SyncTypes.PROVIDER, it) },
+            )
+            var clock = 1000L
+            init {
+                engine = SyncEngine(dao, listOf(source), { id }, { clock++ })
+                runBlocking { dao.put(SyncRecord(SyncTypes.PROVIDER, "same", text, at, id), false) }
+            }
+        }
+        val box = Dev("box", 10)
+        val phone = Dev("phone", 20)
+        assertFalse("no removal recorded on the first", box.engine.scan())
+        assertFalse("nor on the second", phone.engine.scan())
+        phone.engine.merge(box.engine.since(0).first)
+        box.engine.merge(phone.engine.since(0).first)
+        assertFalse(box.engine.scan())
+        assertFalse(phone.engine.scan())
+        for (d in listOf(box, phone)) {
+            assertEquals("still set up on ${d.id}", setOf("same"), d.saved.keys)
+            assertTrue(d.engine.since(0).first.none { it.value == null })
+        }
+    }
+
+    @Test fun providerWithARefusedAddress_isNotKept_andNeverSentBackAsARemoval() = runBlocking {
+        val saved = mutableMapOf<String, ProviderSource.Account>()
+        val source = ProviderSource(
+            list = { saved.map { it.value.copy(identity = it.key) } },
+            save = { identity, a -> saved[identity] = a },
+            remove = { saved.remove(it) },
+        )
+        val dao = FakeSyncDao()
+        var clock = 1000L
+        val engine = SyncEngine(dao, listOf(source), { "box" }, { clock++ })
+        val account = { url: String -> """{"name":"Maison","baseUrl":"$url","username":"u","password":"p"}""" }
+        engine.merge(listOf(
+            SyncRecord(SyncTypes.PROVIDER, "refused", account("ftp://panel.example"), 50, "pc"),
+            SyncRecord(SyncTypes.PROVIDER, "kept", account("http://panel.example:8080"), 50, "pc"),
+        ))
+        assertEquals(setOf("kept"), saved.keys)
+        assertEquals("the refused one is not held at all", listOf("kept"), dao.rows.values.map { it.key })
+        assertFalse("and nothing is sent back about it", engine.scan())
+        assertTrue(engine.since(0).first.none { it.value == null })
+    }
+
+    @Test fun settingThisVersionDoesNotKnow_waits_andIsNeverSentBackAsARemoval() = runBlocking {
+        // What SyncManager.writeSetting answers for a key it has no name for: false.
+        val known = mutableMapOf<String, String>()
+        val source = SettingSource(read = { known.toMap() }, write = { key, value ->
+            if (key != "frenchOnly") false else { if (value == null) known.remove(key) else known[key] = value; true }
+        })
+        val dao = FakeSyncDao()
+        var clock = 1000L
+        val engine = SyncEngine(dao, listOf(source), { "box" }, { clock++ })
+        engine.merge(listOf(
+            SyncRecord(SyncTypes.SETTING, "someFutureSetting", "on", 50, "pc"),
+            SyncRecord(SyncTypes.SETTING, "frenchOnly", "1", 50, "pc"),
+        ))
+        assertTrue(dao.rows[SyncTypes.SETTING to "someFutureSetting"]!!.pending)
+        assertFalse(engine.scan())
+        assertEquals("still as the PC sent it", "on" to "pc", dao.rows[SyncTypes.SETTING to "someFutureSetting"]!!.let { it.value to it.origin })
     }
 }
 
