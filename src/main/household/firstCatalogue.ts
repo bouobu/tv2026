@@ -9,6 +9,9 @@
  * (`connectionsStore.connectionsOwedCatalogue`): the app closed in the middle goes on at
  * its next start, with the parts still missing.
  *
+ * The copies of each title are grouped once per provider, after its films and its series and
+ * before its channels: the app answers nothing for the few seconds it takes, and says so.
+ *
  * A part that fails is said, and tried again at the next start, when the account is
  * received again, or by « Actualiser ». Only a provider that could not be reached at all (the
  * app starting before the Wi-Fi) is tried again by itself, later and later, a few times. Not
@@ -35,6 +38,8 @@ export interface FirstCatalogueHost {
   /** The parts this connection has nothing of. */
   missing(id: string): CataloguePart[]
   load(part: CataloguePart, id: string): Promise<unknown>
+  /** Groups the copies of each title fetched since the last time. Never fails. */
+  group(): Promise<void>
   /** What the screens show of an error. */
   problem(e: unknown): { code: string; message: string }
   /** The provider could not be reached: neither a refusal nor an error it answered with. */
@@ -53,6 +58,9 @@ export interface FirstCatalogueHost {
 
 /** How long after the last provider received: the rest of the exchange goes first. */
 const SETTLE_MS = 2_000
+
+/** For the window to show that the titles are being grouped, before the app stops answering. */
+const SHOWN_MS = 500
 
 /** A provider that could not be reached: after 5 minutes, then 10, 20, 40, 80 and 160. */
 const RETRY_MS = 5 * 60_000
@@ -152,12 +160,26 @@ export class FirstCatalogues {
     const parts = this.host.missing(o.id)
     const lacking: CataloguePart[] = []
     let unreachable = true
+    let ungrouped = false
+    const group = async (): Promise<void> => {
+      if (!ungrouped) return
+      ungrouped = false
+      this.show(o.id, { state: 'grouping' })
+      await new Promise((resolve) => setTimeout(resolve, SHOWN_MS))
+      // Closed meanwhile: the next start groups them.
+      if (signal.aborted) return
+      await this.host.group()
+      this.host.refreshed()
+    }
     for (const part of parts) {
       this.show(o.id, { state: 'loading' })
       await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
       if (signal.aborted) return
       // Removed, or replaced by another account, during the wait: nothing is asked for it.
       if (!this.host.holds(o)) return this.gone(o)
+      // The guide that comes with the channels can take minutes.
+      if (part === 'live') await group()
+      if (signal.aborted) return
       // Fetched by the person meanwhile.
       if (!this.host.missing(o.id).includes(part)) continue
       this.show(o.id, { state: 'loading' })
@@ -179,11 +201,19 @@ export class FirstCatalogues {
         return this.gone(o)
       }
       if (loaded) this.host.refreshed()
+      ungrouped ||= loaded && part !== 'live'
       // The same account refused three times in a row can get it blocked.
       if (failure && this.refused(failure.e)) {
         lacking.push(...parts.slice(parts.indexOf(part) + 1))
         break
       }
+    }
+    // Its channels were there already, or are not asked for after a refusal.
+    if (ungrouped) {
+      await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
+      await group()
+      if (signal.aborted) return
+      if (!this.host.holds(o)) return this.gone(o)
     }
     if (failure) {
       this.failed(o.id, failure.e, lacking)

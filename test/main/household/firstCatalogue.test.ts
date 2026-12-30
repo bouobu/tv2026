@@ -24,6 +24,9 @@ class Home {
   most = 0
   screens = 0
   cleared: string[] = []
+  /** How many requests had been made when the titles were grouped. */
+  grouped: number[] = []
+  grouping: () => void = () => undefined
   states: string[] = []
   fail: (key: string) => Error | null = () => null
   during: (key: string) => void = () => undefined
@@ -58,6 +61,10 @@ class Home {
           const e = this.fail(key)
           if (e) throw e
           this.parts(id).add(part)
+        },
+        group: async () => {
+          this.grouped.push(this.asked.length)
+          this.grouping()
         },
         problem: (e) => ({ code: (e as Error).name, message: (e as Error).message }),
         noAnswer: (e) => (e as Error).message === 'unreachable',
@@ -101,14 +108,75 @@ describe('the first catalogue of a provider received', () => {
     await settle()
     expect(home.asked).toEqual(['a films', 'a series', 'a live', 'b films', 'b series', 'b live'])
     expect(home.most).toBe(1)
-    expect(home.screens, 'the lists are read again after each part').toBe(6)
+    expect(home.screens, 'the lists are read again after each part and grouping').toBe(8)
+    expect(home.grouped, 'once each, after the films and the series').toEqual([2, 5])
     expect(home.owedIds.size).toBe(0)
-    expect(home.states).toEqual(['a loading', 'b none', 'a none', 'b loading', 'b none'])
+    expect(home.states).toEqual([
+      'a loading',
+      'b none',
+      'a grouping',
+      'a loading',
+      'a none',
+      'b loading',
+      'b grouping',
+      'b loading',
+      'b none'
+    ])
     // Nothing more, whatever is looked at again.
     it.look()
     it.received('a')
     await settle()
     expect(home.asked).toHaveLength(6)
+  })
+
+  it('says it groups the titles half a second before it does', async () => {
+    const home = new Home()
+    const it = home.start()
+    home.receive('a')
+    it.received('a')
+    let said = 0
+    home.grouping = () => (said = Date.now() - said)
+    while (it.state('a')?.state !== 'grouping') await vi.advanceTimersByTimeAsync(10)
+    said = Date.now()
+    await settle()
+    expect(home.grouped).toEqual([2])
+    expect(said).toBeGreaterThanOrEqual(480)
+  })
+
+  it('groups what came when the channels are not asked for, after what plays', async () => {
+    const home = new Home()
+    const it = home.start()
+    // The channels were there already.
+    home.receive('a')
+    home.parts('a').add('live')
+    // The second request is refused: the channels are not asked for.
+    home.receive('b')
+    home.fail = (key) => (key === 'b series' ? named('AUTH_FAILED') : null)
+    const free: string[] = []
+    home.free = async (id) => void free.push(`${id} ${home.grouped.length}`)
+    it.received('a')
+    await settle()
+    expect(home.asked).toEqual(['a films', 'a series', 'b films', 'b series'])
+    expect(home.grouped).toEqual([2, 4])
+    expect(free).toEqual(['a 0', 'a 0', 'a 0', 'b 1', 'b 1', 'b 1'])
+    expect(it.state('a')).toBeUndefined()
+    expect(it.state('b')?.state).toBe('failed')
+  })
+
+  it('groups nothing when no title came, nor once the app closes', async () => {
+    const home = new Home()
+    home.receive('a')
+    home.fail = (key) => (key === 'a live' ? null : named('NETWORK_ERROR'))
+    home.start().received('a')
+    await settle()
+    expect(home.grouped).toEqual([])
+    home.fail = () => null
+    const it = home.start()
+    it.received('a')
+    while (it.state('a')?.state !== 'grouping') await vi.advanceTimersByTimeAsync(10)
+    it.close()
+    await settle()
+    expect(home.grouped).toEqual([])
   })
 
   it('fetches one received while another is being fetched', async () => {

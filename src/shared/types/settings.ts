@@ -53,6 +53,8 @@ export type CatalogueLoad =
   | { state: 'loading' }
   /** Something plays, or the provider has no connection free. */
   | { state: 'waiting' }
+  /** The copies of its titles are being grouped: the app answers nothing for some seconds. */
+  | { state: 'grouping' }
   | { state: 'failed'; error: { code: string; message: string } }
 
 /** Non-secret IPTV connection profile (Master or Child) safe to expose to renderer & remote. */

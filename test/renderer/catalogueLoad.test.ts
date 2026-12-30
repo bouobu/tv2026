@@ -6,8 +6,10 @@ import type { CatalogueLoad, IptvConnectionProfile } from '@shared/index'
 import {
   catalogueLine,
   catalogueNews,
-  emptyCatalogue
+  emptyCatalogue,
+  groupingNow
 } from '../../src/renderer/src/lib/catalogueLoad'
+import { GROUPING_TEXT } from '../../src/renderer/src/lib/catalogueGrouping'
 
 const connection = (
   id: string,
@@ -25,6 +27,7 @@ const connection = (
   }) as IptvConnectionProfile
 
 const loading: CatalogueLoad = { state: 'loading' }
+const grouping: CatalogueLoad = { state: 'grouping' }
 const waiting: CatalogueLoad = { state: 'waiting' }
 const failed: CatalogueLoad = {
   state: 'failed',
@@ -48,6 +51,17 @@ describe('the first catalogue of a provider, on the screens', () => {
     })
   })
 
+  it('says it groups the titles, on every screen, with the words of an update', () => {
+    expect(groupingNow([connection('a'), connection('b', grouping)])).toBe(GROUPING_TEXT)
+    expect(groupingNow([connection('a', loading), connection('b')])).toBeNull()
+    expect(catalogueLine(grouping)).toBe(GROUPING_TEXT)
+    // The channels come next.
+    expect(emptyCatalogue([connection('a', grouping)], 'master')?.title).toBe(
+      'Chargement du catalogue…'
+    )
+    expect(catalogueNews([connection('a', grouping)], [connection('a')])).toHaveLength(1)
+  })
+
   it('says the reason in French under the connection', () => {
     expect(catalogueLine(failed)).toContain('Impossible de joindre le serveur')
     expect(catalogueLine(failed)).toContain('« Actualiser »')
@@ -62,6 +76,7 @@ describe('the first catalogue of a provider, on the screens', () => {
     expect(source('App.tsx')).toMatch(
       /of catalogueNews\(knownConnections\.current, connections\)\) \{\s+showToast\(n\.message, n\.tone/
     )
+    expect(source('App.tsx')).toMatch(/\{grouping \?\? groupingNow\(connections\)\}\s+<\/p>/)
     for (const f of ['catalog/CatalogScreen', 'series/SeriesScreen', 'live/LiveScreen']) {
       expect(source(`features/${f}.tsx`), f).toMatch(/title=\{loading\?\.title/)
     }

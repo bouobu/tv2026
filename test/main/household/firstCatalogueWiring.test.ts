@@ -115,8 +115,9 @@ let channels = [channel]
 
 const connections = await import('@main/secrets/connectionsStore')
 const { connectionLockPool } = await import('@main/lock/ConnectionLock')
-const { initDatabase, closeDatabase } = await import('@main/store/db')
-const { catalogRepo, householdFavouritesRepo, liveRepo, seriesRepo } = await import('@main/store')
+const { initDatabase, closeDatabase, getDb } = await import('@main/store/db')
+const { catalogRepo, householdFavouritesRepo, liveRepo, seriesRepo, versionsRepo } =
+  await import('@main/store')
 const { clearAllCatalogCaches } = await import('@main/m3u/m3uService')
 const { startHousehold, stopHousehold, firstCatalogueState } =
   await import('@main/household/service')
@@ -175,12 +176,60 @@ describe('the first catalogue, as the app wires it', () => {
     expect(asked).toEqual([...all(ONE), ...all(TWO)])
     expect(rows(connection(ONE))).toEqual([1, 1, 1])
     expect(rows(connection(TWO))).toEqual([1, 1, 1])
-    expect(emitted.filter((c) => c === EventChannels.REMOTE_WEB_CATALOG_REFRESHED)).toHaveLength(6)
+    expect(emitted.filter((c) => c === EventChannels.REMOTE_WEB_CATALOG_REFRESHED)).toHaveLength(8)
     // Nothing is fetched again at the next start.
     stopHousehold()
     start()
     await settle()
     expect(asked).toHaveLength(6)
+  })
+
+  it('shows one card for the film two received providers have', async () => {
+    const cards = (): string[] =>
+      catalogRepo
+        .listStreams({ page: 0, pageSize: 10, categoryId: null, sortBy: 'name', sortDir: 'asc' }, [
+          connection(ONE),
+          connection(TWO)
+        ])
+        .items.map((f) => f.name)
+    start()
+    receive(ONE)
+    receive(TWO)
+    await settle()
+    expect(rows(connection(TWO))).toEqual([1, 1, 1])
+    expect(cards()).toHaveLength(1)
+    expect(versionsRepo.ungrouped(getDb())).toEqual([])
+  })
+
+  it('groups the titles once per provider, and says so', async () => {
+    const regrouped = vi.spyOn(versionsRepo, 'groupPending')
+    start()
+    receive(ONE)
+    receive(TWO)
+    let left: string[] | null = null
+    for (let i = 0; i < 600; i++) {
+      await vi.advanceTimersByTimeAsync(100)
+      if (firstCatalogueState(connection(ONE))?.state === 'grouping') {
+        left ??= versionsRepo.ungrouped(getDb())
+      }
+    }
+    expect(regrouped).toHaveBeenCalledTimes(2)
+    expect(left, 'both left for that moment').toEqual(['vod_streams', 'series'])
+    regrouped.mockRestore()
+  })
+
+  it('does not wait for the end of « Tout mettre à jour » to go on', async () => {
+    let end = (): void => undefined
+    const update = versionsRepo.groupingLater(() => new Promise<void>((r) => (end = r)))
+    start()
+    receive(ONE)
+    await settle()
+    expect(rows(connection(ONE))).toEqual([1, 1, 1])
+    expect(versionsRepo.ungrouped(getDb())).not.toEqual([])
+    end()
+    await settle()
+    await update
+    expect(versionsRepo.ungrouped(getDb())).toEqual([])
   })
 
   it('catches up a PC linked by an earlier version, whose two catalogues are empty', async () => {

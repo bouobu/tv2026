@@ -21,7 +21,7 @@ import { updateCatalogues } from './lib/updateCatalogues'
 import { groupCatalogueOnce, painted } from './lib/catalogueGrouping'
 import { useChangelogStatus } from './lib/changelog'
 import { ToastProvider, useToast } from './lib/toast'
-import { catalogueNews } from './lib/catalogueLoad'
+import { catalogueNews, groupingNow } from './lib/catalogueLoad'
 import { ConnectionsProvider, useConnections } from './lib/connections'
 import { FavoritesProvider, useFavorites } from './lib/favorites'
 import { RemindersProvider, useReminders } from './lib/reminders'
@@ -709,9 +709,9 @@ function AppShell(): ReactElement {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RemoteActivityBar />
-          {grouping && (
+          {(grouping ?? groupingNow(connections)) && (
             <p role="status" className="bg-surface-overlay px-8 py-2 text-sm text-gray-200">
-              {grouping}
+              {grouping ?? groupingNow(connections)}
             </p>
           )}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
