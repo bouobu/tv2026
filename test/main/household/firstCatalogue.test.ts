@@ -60,6 +60,7 @@ class Home {
           this.parts(id).add(part)
         },
         problem: (e) => ({ code: (e as Error).name, message: (e as Error).message }),
+        noAnswer: (e) => (e as Error).message === 'unreachable',
         holds: (o) => this.accounts.get(o.id) === o.identity,
         clear: (id) => {
           this.cleared.push(id)
@@ -82,6 +83,8 @@ class Home {
 }
 
 const named = (name: string): Error => Object.assign(new Error('non'), { name })
+const unreachable = (): Error => Object.assign(new Error('unreachable'), { name: 'NETWORK_ERROR' })
+const MINUTE = 60_000
 const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(5_000)
 
 beforeEach(() => void vi.useFakeTimers())
@@ -170,6 +173,93 @@ describe('the first catalogue of a provider received', () => {
     expect(home.asked.slice(asked)).toEqual(['a series'])
     expect(it.state('a')).toBeUndefined()
     expect(home.owedIds.size).toBe(0)
+  })
+
+  it('tries again by itself a provider that could not be reached, later and later, six times', async () => {
+    const home = new Home()
+    const it = home.start()
+    home.receive('a')
+    home.fail = unreachable
+    it.look()
+    await settle()
+    const tries = (): number => home.asked.filter((k) => k === 'a films').length
+    expect(tries()).toBe(1)
+    let n = 1
+    for (const minutes of [5, 10, 20, 40, 80, 160]) {
+      await vi.advanceTimersByTimeAsync(minutes * MINUTE - 10_000)
+      expect(tries(), `not before ${minutes} minutes`).toBe(n)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(tries(), `after ${minutes} minutes`).toBe(++n)
+    }
+    await vi.advanceTimersByTimeAsync(24 * 60 * MINUTE)
+    expect(tries(), 'then no more').toBe(7)
+    expect(it.state('a')?.state).toBe('failed')
+  })
+
+  it('fetches what is missing once the network is back, and stops there', async () => {
+    const home = new Home()
+    const it = home.start()
+    home.receive('a')
+    home.fail = (key) => (key === 'a films' ? null : unreachable())
+    it.look()
+    await settle()
+    home.fail = () => null
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    expect(home.asked.slice(3)).toEqual(['a series', 'a live'])
+    expect(it.state('a')).toBeUndefined()
+    expect(home.owedIds.size).toBe(0)
+    // A later failure of the same provider starts from the beginning again.
+    home.receive('a')
+    home.has.delete('a')
+    home.fail = unreachable
+    it.received('a')
+    await settle()
+    const asked = home.asked.length
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    expect(home.asked.length).toBeGreaterThan(asked)
+  })
+
+  it('does not try again by itself after a refusal or an error answered, even once', async () => {
+    for (const answers of [
+      { 'a films': named('AUTH_FAILED') },
+      { 'a films': unreachable(), 'a series': named('AUTH_FAILED') },
+      { 'a films': unreachable(), 'a series': named('NETWORK_ERROR') },
+      { 'a films': named('UNKNOWN'), 'a live': unreachable() }
+    ] as Record<string, Error>[]) {
+      const home = new Home()
+      const it = home.start()
+      home.receive('a')
+      home.fail = (key) => answers[key] ?? null
+      it.look()
+      await settle()
+      const asked = home.asked.length
+      const refused = Object.values(answers).some((e) => e.name === 'AUTH_FAILED')
+      if (refused) {
+        expect(it.state('a')).toMatchObject({ error: { code: 'AUTH_FAILED' } })
+        expect(home.asked, 'nothing asked after the refusal').not.toContain('a live')
+      }
+      await vi.advanceTimersByTimeAsync(24 * 60 * MINUTE)
+      expect(home.asked, Object.keys(answers).join()).toHaveLength(asked)
+      it.close()
+    }
+  })
+
+  it('leaves no try behind for a provider received again, nor once the app closes', async () => {
+    const home = new Home()
+    const it = home.start()
+    home.receive('a')
+    home.fail = unreachable
+    it.look()
+    await settle()
+    await vi.advanceTimersByTimeAsync(4 * MINUTE)
+    it.received('a')
+    await settle()
+    const asked = home.asked.length
+    // The first one's five minutes are over: only those of the second count.
+    await vi.advanceTimersByTimeAsync(2 * MINUTE)
+    expect(home.asked).toHaveLength(asked)
+    it.close()
+    expect(vi.getTimerCount(), 'nothing left to come').toBe(0)
   })
 
   it('does not insist with a provider that refuses the account', async () => {

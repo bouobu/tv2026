@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { EventChannels, type LiveStream, type SeriesStream, type VodStream } from '@shared/index'
 import type { SyncSource } from '@main/household/engine'
 import { encodeAccount, identityOf } from '@main/household/accounts'
+import { liveFavKey } from '@main/household/liveFavourites'
+import { SyncTypes } from '@main/household/records'
 import { XtreamError } from '@main/xtream/errors'
 
 const dir = mkdtempSync(join(tmpdir(), 'tv2026-first-catalogue-'))
@@ -17,6 +19,10 @@ let sources: SyncSource[] = []
 /** What is asked of the providers, by address, in order. */
 const asked: string[] = []
 let refuses: string | null = null
+/** That provider cannot be reached at all, rather than answering with an error. */
+let unreachable = false
+/** What waits for the channels, as the manager tries it again. */
+let waiting: () => void = () => undefined
 let during: (what: string) => void = () => undefined
 
 vi.mock('electron', () => ({
@@ -36,6 +42,9 @@ vi.mock('@main/household/manager', () => ({
     }
     start(): void {}
     refresh(): void {}
+    async retryWaiting(): Promise<void> {
+      waiting()
+    }
     requestScan(): void {}
     status(): { member: boolean } {
       return household
@@ -50,7 +59,9 @@ vi.mock('@main/xtream/index', async (original) => ({
     const answer = async <T>(what: string, rows: T[]): Promise<T[]> => {
       asked.push(`${host} ${what}`)
       during(`${host} ${what}`)
-      if (refuses === host) throw new XtreamError('NETWORK_ERROR', 'no answer')
+      if (refuses === host) {
+        throw new XtreamError('NETWORK_ERROR', 'no answer', undefined, unreachable)
+      }
       return rows
     }
     return {
@@ -58,8 +69,8 @@ vi.mock('@main/xtream/index', async (original) => ({
       getSeriesCategories: async () => [],
       getLiveCategories: async () => [],
       getVodStreams: () => answer('films', [film]),
-      getSeries: () => answer('series', [show]),
-      getLiveStreams: () => answer('channels', [channel]),
+      getSeries: () => answer('series', shows),
+      getLiveStreams: () => answer('channels', channels),
       buildXmltvUrl: () => {
         throw new Error('no guide')
       },
@@ -99,10 +110,13 @@ const channel: LiveStream = {
   hasArchive: false
 }
 
+let shows = [show]
+let channels = [channel]
+
 const connections = await import('@main/secrets/connectionsStore')
 const { connectionLockPool } = await import('@main/lock/ConnectionLock')
 const { initDatabase, closeDatabase } = await import('@main/store/db')
-const { catalogRepo, liveRepo, seriesRepo } = await import('@main/store')
+const { catalogRepo, liveFavouritesRepo, liveRepo, seriesRepo } = await import('@main/store')
 const { clearAllCatalogCaches } = await import('@main/m3u/m3uService')
 const { startHousehold, stopHousehold, firstCatalogueState } =
   await import('@main/household/service')
@@ -135,6 +149,10 @@ beforeEach(() => {
   household.member = true
   asked.length = 0
   refuses = null
+  unreachable = false
+  waiting = () => undefined
+  shows = [show]
+  channels = [channel]
   during = () => undefined
 })
 afterEach(() => {
@@ -173,6 +191,54 @@ describe('the first catalogue, as the app wires it', () => {
     await settle()
     expect(asked).toEqual([...all(ONE), ...all(TWO)])
     expect(rows(connection(TWO))).toEqual([1, 1, 1])
+  })
+
+  it('does not ask again at each start a provider that has no series', async () => {
+    shows = []
+    start()
+    receive(ONE)
+    await settle()
+    expect(rows(connection(ONE))).toEqual([1, 0, 1])
+    expect(asked).toHaveLength(3)
+    stopHousehold()
+    start()
+    await settle()
+    expect(asked).toHaveLength(3)
+  })
+
+  it('shows the favourite channels received before the channels as soon as these are in', async () => {
+    channels = [1, 2, 3, 4, 5, 6].map((streamId) => ({ ...channel, streamId }))
+    start()
+    receive(ONE)
+    const source = sources.find((s) => s.type === SyncTypes.LIVE_FAVORITE)!
+    const received = (): unknown[] =>
+      channels.map((c, pos) =>
+        source.apply(liveFavKey(id(ONE), c.streamId), `{"pos":${pos},"at":1000}`)
+      )
+    expect(received(), 'they wait').toEqual([false, false, false, false, false, false])
+    waiting = () => void received()
+    const favourites = (): number[] =>
+      liveFavouritesRepo.householdLiveFavourites.all().map((f) => f.itemId)
+    expect(favourites()).toEqual([])
+    await settle()
+    expect(favourites().sort()).toEqual([1, 2, 3, 4, 5, 6])
+    expect(emitted).toContain(EventChannels.FAVORITES_CHANGED)
+  })
+
+  it('tries again after five minutes a provider not reached, not one that answered an error', async () => {
+    for (const reached of [false, true]) {
+      unreachable = !reached
+      refuses = ONE.baseUrl
+      start()
+      receive(ONE)
+      await settle()
+      const before = asked.length
+      refuses = null
+      await vi.advanceTimersByTimeAsync(6 * 60_000)
+      expect(asked.length - before, reached ? 'an error' : 'not reached').toBe(reached ? 0 : 3)
+      stopHousehold()
+      clearAllCatalogCaches()
+    }
   })
 
   it('asks nothing by itself out of a household', async () => {

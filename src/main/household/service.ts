@@ -85,6 +85,7 @@ function firstCatalogues(emit: Emit): FirstCatalogues {
       code: e instanceof XtreamError ? toErrorCode(e.kind) : 'UNKNOWN',
       message: e instanceof XtreamError ? e.message : ''
     }),
+    noAnswer: (e) => e instanceof XtreamError && e.noAnswer,
     holds: ({ id, identity }) => {
       try {
         return connectionsStore.householdIdentities().some(([c, i]) => c === id && i === identity)
@@ -144,6 +145,8 @@ export function startHousehold(emit: Emit): void {
   }
   // A channel starred or un-starred here (on this PC, from the phone or a TV): told at once.
   favoritesRepo.onLiveFavouriteWritten(() => manager?.requestScan())
+  // Its favourites may have come before a provider's channels: they go in with them.
+  liveRepo.onChannelsWritten(() => void manager?.retryWaiting())
   favouritesShown = gathered(() => emit(EventChannels.FAVORITES_CHANGED, {}), SHOWN_MS)
   // Out of a household an account corrected in place (its address, its user name) is known
   // by another identity: what was watched on it follows, as an edit in a household keeps it.
@@ -238,6 +241,7 @@ export function stopHousehold(): void {
   connectionsStore.onAccountEdited(null)
   favoritesRepo.onLiveFavouriteWritten(null)
   favoritesRepo.onLiveFavouriteAccount(null)
+  liveRepo.onChannelsWritten(null)
   favouritesShown?.cancel()
   favouritesShown = null
   removals.onRemovalDated(null)

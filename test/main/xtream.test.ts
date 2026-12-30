@@ -62,6 +62,39 @@ describe('maskUrl', () => {
   })
 })
 
+describe('a list refused or not answered', () => {
+  const lists = ['getVodCategories', 'getVodStreams', 'getSeriesCategories', 'getSeries'] as const
+  const live = ['getLiveCategories', 'getLiveStreams'] as const
+  const failure = async (list: (typeof lists)[number] | (typeof live)[number]): Promise<unknown> =>
+    new XtreamClient(creds)[list]().then(
+      () => null,
+      (e: unknown) => e
+    )
+
+  it('takes HTTP 200 with auth 0 for a refusal, on every list', async () => {
+    for (const auth of ['0', '"0"']) {
+      requestMock.mockResolvedValue(fakeRes(200, `{"user_info":{"auth":${auth}}}`))
+      for (const list of [...lists, ...live]) {
+        expect(await failure(list), list).toMatchObject({ kind: 'AUTH_FAILED', noAnswer: false })
+      }
+    }
+    requestMock.mockResolvedValue(fakeRes(200, '{"user_info":{"auth":1}}'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'MALFORMED' })
+    requestMock.mockResolvedValue(fakeRes(200, '{}'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'MALFORMED' })
+  })
+
+  it('tells a provider not reached from one that answers with an error', async () => {
+    requestMock.mockRejectedValue(new Error('ENOTFOUND'))
+    expect(await failure('getVodStreams')).toMatchObject({ kind: 'NETWORK_ERROR', noAnswer: true })
+    for (const status of [429, 500, 503]) {
+      requestMock.mockResolvedValue(fakeRes(status, ''))
+      const e = await failure('getVodStreams')
+      expect(e).toMatchObject({ kind: 'NETWORK_ERROR', noAnswer: false })
+    }
+  })
+})
+
 describe('XtreamClient constructor', () => {
   it('throws NO_CREDENTIALS when fields are missing', () => {
     const attempt = () =>

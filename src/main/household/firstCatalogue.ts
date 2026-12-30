@@ -10,8 +10,9 @@
  * its next start, with the parts still missing.
  *
  * A part that fails is said, and tried again at the next start, when the account is
- * received again, or by « Actualiser ». Not in a loop: a provider refusing this PC must not
- * be asked again and again.
+ * received again, or by « Actualiser ». Only a provider that could not be reached at all (the
+ * app starting before the Wi-Fi) is tried again by itself, later and later, a few times. Not
+ * one that refuses this PC or answers with an error: it must not be asked again and again.
  */
 
 import type { CatalogueLoad } from '@shared/index'
@@ -36,6 +37,8 @@ export interface FirstCatalogueHost {
   load(part: CataloguePart, id: string): Promise<unknown>
   /** What the screens show of an error. */
   problem(e: unknown): { code: string; message: string }
+  /** The provider could not be reached: neither a refusal nor an error it answered with. */
+  noAnswer(e: unknown): boolean
   /** That connection still holds that account. */
   holds(owed: OwedCatalogue): boolean
   /** Removes what was fetched for an account that left meanwhile. */
@@ -51,12 +54,18 @@ export interface FirstCatalogueHost {
 /** How long after the last provider received: the rest of the exchange goes first. */
 const SETTLE_MS = 2_000
 
+/** A provider that could not be reached: after 5 minutes, then 10, 20, 40, 80 and 160. */
+const RETRY_MS = 5 * 60_000
+const MAX_RETRIES = 6
+
 export class FirstCatalogues {
   private readonly states = new Map<string, CatalogueLoad>()
   /** What could not be fetched, of the connections that failed. */
   private readonly lacking = new Map<string, CataloguePart[]>()
   /** Tried since the app started or the account was last received. */
   private readonly tried = new Set<string>()
+  /** Of the providers that could not be reached: how many times, and when again. */
+  private readonly retries = new Map<string, { count: number; timer: NodeJS.Timeout }>()
   private readonly stop = new AbortController()
   private timer: NodeJS.Timeout | null = null
   private running = false
@@ -69,6 +78,7 @@ export class FirstCatalogues {
 
   /** The account of this connection was just received (or received again, corrected). */
   received(id: string): void {
+    this.noRetry(id)
     this.tried.delete(id)
     this.look()
   }
@@ -100,6 +110,7 @@ export class FirstCatalogues {
     this.stop.abort()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    for (const id of [...this.retries.keys()]) this.noRetry(id)
   }
 
   private async run(): Promise<void> {
@@ -140,6 +151,7 @@ export class FirstCatalogues {
     let failure: { e: unknown } | null = null
     const parts = this.host.missing(o.id)
     const lacking: CataloguePart[] = []
+    let unreachable = true
     for (const part of parts) {
       this.show(o.id, { state: 'loading' })
       await this.host.free(o.id, () => this.show(o.id, { state: 'waiting' }), signal)
@@ -154,7 +166,10 @@ export class FirstCatalogues {
         await this.host.load(part, o.id)
         loaded = true
       } catch (e) {
+        // Said first: it is what the person must correct.
+        if (this.refused(e)) failure = { e }
         failure ??= { e }
+        unreachable &&= this.host.noAnswer(e)
         lacking.push(part)
       }
       if (signal.aborted) return
@@ -165,12 +180,16 @@ export class FirstCatalogues {
       }
       if (loaded) this.host.refreshed()
       // The same account refused three times in a row can get it blocked.
-      if (failure && this.host.problem(failure.e).code === 'AUTH_FAILED') {
+      if (failure && this.refused(failure.e)) {
         lacking.push(...parts.slice(parts.indexOf(part) + 1))
         break
       }
     }
-    if (failure) return this.failed(o.id, failure.e, lacking)
+    if (failure) {
+      this.failed(o.id, failure.e, lacking)
+      if (unreachable) this.retryLater(o.id)
+      return
+    }
     // Received again meanwhile, perhaps after a removal that cleared what was fetched before
     // it: still owed, and looked at again for what is missing.
     if (!this.tried.has(o.id)) {
@@ -179,6 +198,31 @@ export class FirstCatalogues {
     }
     this.host.loaded(o.id)
     this.show(o.id, null)
+  }
+
+  private refused(e: unknown): boolean {
+    return this.host.problem(e).code === 'AUTH_FAILED'
+  }
+
+  private retryLater(id: string): void {
+    // Received again meanwhile: about to be tried anyway.
+    if (!this.tried.has(id)) return
+    const count = this.retries.get(id)?.count ?? 0
+    if (count >= MAX_RETRIES) return
+    const timer = setTimeout(
+      () => {
+        this.tried.delete(id)
+        this.look()
+      },
+      RETRY_MS * 2 ** count
+    )
+    timer.unref?.()
+    this.retries.set(id, { count: count + 1, timer })
+  }
+
+  private noRetry(id: string): void {
+    clearTimeout(this.retries.get(id)?.timer)
+    this.retries.delete(id)
   }
 
   private gone(o: OwedCatalogue): void {

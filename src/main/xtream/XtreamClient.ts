@@ -130,6 +130,17 @@ function buildApiUrl(
   return u.toString()
 }
 
+/**
+ * What came instead of a list. Some panels answer a refused account with HTTP 200 and the
+ * account's own details (`auth: 0`): a refusal like a 401, not an answer to ask for again.
+ */
+function notAList(raw: unknown, action: string): XtreamError {
+  const auth = (raw as Partial<RawAccountResponse> | null)?.user_info?.auth
+  return auth !== undefined && Number(auth) === 0
+    ? new XtreamError('AUTH_FAILED', 'Authentication failed (invalid username or password).')
+    : new XtreamError('MALFORMED', `${action} did not return an array.`)
+}
+
 export class XtreamClient {
   private readonly creds: XtreamCredentials
   private readonly baseUrl: string
@@ -174,7 +185,8 @@ export class XtreamClient {
       throw new XtreamError(
         'NETWORK_ERROR',
         'Could not reach the IPTV provider. Check your connection and base URL.',
-        `${(e as Error)?.name}: ${(e as Error)?.message} @ ${maskUrl(url)}`
+        `${(e as Error)?.name}: ${(e as Error)?.message} @ ${maskUrl(url)}`,
+        true
       )
     }
 
@@ -244,7 +256,7 @@ export class XtreamClient {
   async getVodCategories(): Promise<VodCategory[]> {
     const raw = await this.apiGet<RawVodCategory[]>({ action: 'get_vod_categories' })
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_vod_categories did not return an array.')
+      throw notAList(raw, 'get_vod_categories')
     }
     return raw.map((c) => this.mapCategory(c))
   }
@@ -260,7 +272,7 @@ export class XtreamClient {
     if (categoryId) params.category_id = categoryId
     const raw = await this.apiGet<RawVodStream[]>(params)
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_vod_streams did not return an array.')
+      throw notAList(raw, 'get_vod_streams')
     }
     const out: VodStream[] = []
     for (const s of raw) {
@@ -291,7 +303,7 @@ export class XtreamClient {
   async getSeriesCategories(): Promise<SeriesCategory[]> {
     const raw = await this.apiGet<RawSeriesCategory[]>({ action: 'get_series_categories' })
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_series_categories did not return an array.')
+      throw notAList(raw, 'get_series_categories')
     }
     return raw.map((c) => ({
       categoryId: String(c.category_id),
@@ -306,7 +318,7 @@ export class XtreamClient {
     if (categoryId) params.category_id = categoryId
     const raw = await this.apiGet<RawSeries[]>(params)
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_series did not return an array.')
+      throw notAList(raw, 'get_series')
     }
     const out: SeriesStream[] = []
     for (const s of raw) {
@@ -334,7 +346,7 @@ export class XtreamClient {
   async getLiveCategories(): Promise<LiveCategory[]> {
     const raw = await this.apiGet<RawLiveCategory[]>({ action: 'get_live_categories' })
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_live_categories did not return an array.')
+      throw notAList(raw, 'get_live_categories')
     }
     return raw.map((c) => ({
       categoryId: String(c.category_id),
@@ -349,7 +361,7 @@ export class XtreamClient {
     if (categoryId) params.category_id = categoryId
     const raw = await this.apiGet<RawLiveStream[]>(params)
     if (!Array.isArray(raw)) {
-      throw new XtreamError('MALFORMED', 'get_live_streams did not return an array.')
+      throw notAList(raw, 'get_live_streams')
     }
     const out: LiveStream[] = []
     for (const s of raw) {
