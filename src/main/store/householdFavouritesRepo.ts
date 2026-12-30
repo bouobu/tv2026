@@ -153,8 +153,8 @@ export const householdMyList: MyListStore = {
       if (here && (here.hh_identity === null || here.hh_identity === row.identity)) {
         note(row.kind, row.sourceId, row.itemId, row.hh, row.identity)
         // Starred again elsewhere, perhaps since it was watched here: its date decides whether
-        // a viewing takes it off (`takeWatchedOff`).
-        db.prepare(`UPDATE favorites SET added_at = ? WHERE ${AT}`).run(
+        // a viewing takes it off (`takeWatchedOff`). Never back: one put here since stays.
+        db.prepare(`UPDATE favorites SET added_at = MAX(added_at, ?) WHERE ${AT}`).run(
           row.addedAt,
           row.sourceId,
           row.kind,

@@ -53,7 +53,9 @@ describe('favourite films and series, as the household sync sees them', () => {
     initDatabase()
   })
   beforeEach(() => {
-    getDb().exec('DELETE FROM favorites; DELETE FROM vod_streams; DELETE FROM series; DELETE FROM library_items')
+    getDb().exec(
+      'DELETE FROM favorites; DELETE FROM vod_streams; DELETE FROM series; DELETE FROM library_items'
+    )
     favorites.onFavouriteWritten(null)
     favorites.onFavouriteAccount(() => ACC)
   })
@@ -360,7 +362,10 @@ describe('favourite films and series, as the household sync sees them', () => {
         plot: null,
         genre: null
       })
-      seriesRepo.upsertSeries([show(1, 'FR - Dark (2017)'), show(2, 'VOSTFR - Dark (2017)')], 'default')
+      seriesRepo.upsertSeries(
+        [show(1, 'FR - Dark (2017)'), show(2, 'VOSTFR - Dark (2017)')],
+        'default'
+      )
       seriesRepo.upsertSeries([show(3, 'FR - Lupin (2021)')], 'default')
       // Films of the same numbers, copies of each other: nothing to do with the series.
       catalogRepo.upsertStreams(
@@ -398,7 +403,11 @@ describe('favourite films and series, as the household sync sees them', () => {
       catalogRepo.upsertStreams([film(7, 'FR - Dune (2021)', 2021)], 'default')
       expect(from(file({})), 'the film of the account before').toBe(0)
       expect(from(999), 'no such file').toBe(0)
-      expect(from(file({ title: 'Dune (2021)' }))).toBe(1)
+      expect(from(file({ title: 'dune (2021)' }))).toBe(1)
+      // By the clean title of the grouped catalogue too.
+      getDb().exec("UPDATE vod_streams SET display_name = 'Dune' WHERE stream_id = 7")
+      star('movie', 7, 100)
+      expect(from(file({ title: 'Dune' }))).toBe(1)
       seriesRepo.upsertSeries(
         [
           {
@@ -430,6 +439,16 @@ describe('favourite films and series, as the household sync sees them', () => {
       )
       expect(watched('movie', 'default', 7, 4000)).toBe(0)
       expect(watched('movie', 'default', 7, 6000)).toBe(1)
+    })
+
+    it('keeps one starred here during the playback, when an older star is received', () => {
+      star('movie', 7, 5000)
+      const accounts = { identities: (): [string, string][] => [['default', ACC]] }
+      new MyListSource(store, accounts).apply(
+        `V|${ACC}|7`,
+        encodeMyList({ title: 'Titre 7', image: null, at: 100 })
+      )
+      expect(watched('movie', 'default', 7, 4000)).toBe(0)
     })
 
     it('keeps one starred after the playback began', () => {
