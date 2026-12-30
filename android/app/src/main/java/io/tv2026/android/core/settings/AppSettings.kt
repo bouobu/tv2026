@@ -73,9 +73,11 @@ class AppSettings(context: Context) {
     /** Films and Séries: only titles with a French copy (switch in the filter). */
     val frenchOnly: StateFlow<Boolean> = _frenchOnly.asStateFlow()
 
-    fun setFrenchOnly(value: Boolean) {
-        prefs.edit().putBoolean(K_FRENCH_ONLY, value).commit()
+    /** False when it could not be written (the household's value then waits, see SyncManager). */
+    fun setFrenchOnly(value: Boolean): Boolean {
+        val kept = prefs.edit().putBoolean(K_FRENCH_ONLY, value).commit()
         _frenchOnly.value = value
+        return kept
     }
 
     private val _autoUpdateHours = MutableStateFlow(prefs.getInt(K_AUTO_UPDATE, 12))

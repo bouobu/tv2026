@@ -85,7 +85,7 @@ private class App(val disk: Disk, val keys: Keys, val dao: FakeSyncDao) {
             save = { identity, a ->
                 store.save(store.idOf(identity) ?: store.newId(), a.name, XtreamCredentials(a.baseUrl, a.username, a.password), identity)
             },
-            remove = { identity -> store.idOf(identity)?.let(store::remove) },
+            remove = { identity -> store.removeAll(identity) },
             held = { engine.heldValue(SyncTypes.PROVIDER, it) },
             present = { store.identities() },
         )
@@ -156,6 +156,62 @@ class ProviderStoreTest {
         app.store.save(1, "Le même", XtreamCredentials("http://one.example", "user", "again"))
         app.keys.lost += "one"
         assertEquals(1, app.store.idOf(app.store.identity(0)!!))
+    }
+
+    /** What an earlier version left: the same account twice, the first one hidden. */
+    private fun twins() = app().apply {
+        store.save(0, "Un", account("one"))
+        store.save(1, "Un", XtreamCredentials("http://one.example", "user", "again"))
+        runBlocking { engine.scan() }
+        keys.lost += "one"
+        assertEquals(listOf(1), store.list().map { it.id })
+    }
+
+    @Test fun removingTheOneShown_takesItsHiddenCopy_andIsToldEverywhere() = runBlocking {
+        val app = twins()
+        val gone = app.store.identity(1)!!
+        assertEquals(setOf(0, 1), app.store.remove(1).toSet())
+        assertTrue(app.engine.scan())
+        assertEquals(listOf(gone), app.removals())
+        app.keys.lost.clear()
+        assertFalse("readable again: it doesn't come back", app.restarted().engine.scan())
+        assertEquals(emptyList<ProviderInfo>(), app.restarted().store.list())
+    }
+
+    @Test fun removedElsewhere_leavesNoHiddenCopyToComeBack() = runBlocking {
+        val app = twins()
+        app.engine.merge(listOf(SyncRecord(SyncTypes.PROVIDER, app.store.identity(1)!!, null, 99_000, "tv")))
+        app.keys.lost.clear()
+        assertEquals(emptyList<ProviderInfo>(), app.store.list())
+        assertFalse(app.engine.scan())
+    }
+
+    @Test fun ofTwoShown_removingOneKeepsTheOther() = runBlocking {
+        val app = twins()
+        app.keys.lost.clear()
+        assertEquals(listOf(0), app.store.remove(0))
+        assertEquals(listOf(1), app.store.list().map { it.id })
+        assertFalse(app.engine.scan())
+    }
+
+    @Test fun passwordThatCannotBeOpened_staysRegistered_soItsDownloadsStay() {
+        val app = app()
+        app.store.save(0, "Un", account("one"))
+        app.store.save(1, "Deux", account("two"))
+        app.keys.lost += "two"
+        assertEquals(setOf(0, 1), app.store.registered())
+        app.store.remove(1)
+        assertEquals(setOf(0), app.store.registered())
+    }
+
+    @Test fun updateFromTheSingleProviderVersion_whileThePasswordCannotBeOpened_keepsIt() {
+        val disk = Disk()
+        disk.files["credentials"] = mapOf("baseUrl" to "http://one.example", "username" to "user", "passwordEnc" to "sealed:one")
+        val keys = Keys(mutableSetOf("one"))
+        val app = App(disk, keys, FakeSyncDao())
+        assertEquals(emptyList<ProviderInfo>(), app.store.list())
+        keys.lost.clear()
+        assertEquals("it was not written down as absent", listOf(0), app.store.list().map { it.id })
     }
 
     @Test fun appStoppedRightAfterReceiving_keepsWhatItReceived() = runBlocking {

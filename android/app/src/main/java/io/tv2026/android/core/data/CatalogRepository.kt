@@ -71,6 +71,10 @@ class CatalogRepository(
     private val _providers = MutableStateFlow(providerStore.list())
     val providers: StateFlow<List<ProviderInfo>> = _providers.asStateFlow()
 
+    private val _registered = MutableStateFlow(providerStore.registered())
+    /** The ids set up here, even when a password can't be opened: one that leaves was removed. */
+    val registered: StateFlow<Set<Int>> = _registered.asStateFlow()
+
     private val _credentials = MutableStateFlow(status())
     /** At least one provider set up (start page, automatic updates). */
     val credentials: StateFlow<CredentialsStatus> = _credentials.asStateFlow()
@@ -79,6 +83,7 @@ class CatalogRepository(
 
     private fun changed() {
         _providers.value = providerStore.list()
+        _registered.value = providerStore.registered()
         _credentials.value = status()
     }
 
@@ -109,11 +114,13 @@ class CatalogRepository(
     }
 
     /** Forgets a provider and removes its titles and channels from the catalogue. */
-    suspend fun removeProvider(id: Int) {
-        providerStore.remove(id)
+    suspend fun removeProvider(id: Int) = removed(providerStore.remove(id))
+
+    private suspend fun removed(ids: List<Int>) {
+        if (ids.isEmpty()) return
         changed()
         withContext(Dispatchers.Default) {
-            writes.withLock { dao.deleteProvider(id) }
+            writes.withLock { for (id in ids) dao.deleteProvider(id) }
             regroup(force = true)
         }
         // Again once its rows are gone: what follows the providers reads the catalogue as it is now.
@@ -142,9 +149,7 @@ class CatalogRepository(
         return existing == null
     }
 
-    suspend fun removeSyncedProvider(identity: String) {
-        providerStore.idOf(identity)?.let { removeProvider(it) }
-    }
+    suspend fun removeSyncedProvider(identity: String) = removed(providerStore.removeAll(identity))
 
     /** [identity] null: none chosen. False when that provider isn't set up here. */
     suspend fun applySyncedMain(identity: String?): Boolean {

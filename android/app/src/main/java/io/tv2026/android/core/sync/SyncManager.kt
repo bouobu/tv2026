@@ -197,7 +197,7 @@ class SyncManager(
     }
 
     private suspend fun writeSetting(key: String, value: String?): Boolean = when (key) {
-        "frenchOnly" -> { settings.setFrenchOnly(value == "1"); true }
+        "frenchOnly" -> { settings.setFrenchOnly(value == "1") }
         "tmdbKey" -> { if (value == null) tmdbKey.clear() else if (tmdbKey.get() != value) tmdbKey.set(value); true }
         "main" -> catalog.applySyncedMain(value)
         // A setting this version doesn't know (a newer app, another kind of device): kept

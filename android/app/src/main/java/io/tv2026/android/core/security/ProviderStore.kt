@@ -42,7 +42,8 @@ class ProviderStore internal constructor(private val open: (String) -> SharedPre
     init {
         // Earlier versions: one provider, in the "credentials" preferences.
         if (!meta.contains(K_IDS)) {
-            val legacy = credentials(0) != null
+            // There, not readable: a Keystore that doesn't answer now would lose it for good.
+            val legacy = prefs(0).getString(K_PASSWORD, null) != null
             meta.edit()
                 .putString(K_IDS, if (legacy) "0" else "")
                 .putInt(K_NEXT, if (legacy) 1 else 0)
@@ -50,6 +51,9 @@ class ProviderStore internal constructor(private val open: (String) -> SharedPre
                 .apply()
         }
     }
+
+    /** Every provider set up here, those whose password can't be opened just now included. */
+    fun registered(): Set<Int> = ids().toSet()
 
     private fun ids(): List<Int> = meta.getString(K_IDS, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
 
@@ -106,10 +110,27 @@ class ProviderStore internal constructor(private val open: (String) -> SharedPre
 
     private fun written(edit: SharedPreferences.Editor) = check(edit.commit()) { "Enregistrement impossible sur cet appareil." }
 
-    fun remove(id: Int) {
+    /**
+     * Forgets a provider the person removes. An earlier version could add an account received
+     * a second time when its password could not be opened: that hidden copy goes with it, else
+     * the account would still be here for the household. Returns the ids that left.
+     */
+    fun remove(id: Int): List<Int> {
+        val same = identity(id)
+        return forget(ids().filter { it == id || (same != null && identity(it) == same && credentials(it) == null) })
+    }
+
+    /** Forgets an account the household removed: every copy of it. Returns the ids that left. */
+    fun removeAll(identity: String): List<Int> = forget(ids().filter { identity(it) == identity })
+
+    private fun forget(gone: List<Int>): List<Int> {
+        if (gone.isEmpty()) return gone
         // The list first: stopped in between, a provider removed is not one whose password is lost.
-        written(meta.edit().putString(K_IDS, (ids() - id).joinToString(",")).remove(name(id)).remove(expiry(id)).remove(ident(id)))
-        prefs(id).edit().clear().apply()
+        written(meta.edit().putString(K_IDS, (ids() - gone.toSet()).joinToString(",")).apply {
+            for (id in gone) remove(name(id)).remove(expiry(id)).remove(ident(id))
+        })
+        for (id in gone) prefs(id).edit().clear().apply()
+        return gone
     }
 
     /** Remembers the subscription end the provider reported ([epochSecs] null: unlimited). */
