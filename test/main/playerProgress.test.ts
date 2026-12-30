@@ -356,7 +356,8 @@ describe('PlayerController — watch progress', () => {
   it('keeps it too when the reload ends without a single position', async () => {
     await player.play(MOVIE)
     const ipc = h.ipcs[0]
-    playing(ipc, 3000)
+    playing(ipc, 2900)
+    for (let p = 2901; p <= 3000; p++) tick(ipc, p)
     ipc.emit('property-change', { name: 'eof-reached', data: true })
     await vi.advanceTimersByTimeAsync(60_000)
     ipc.emit('property-change', { name: 'eof-reached', data: true })
