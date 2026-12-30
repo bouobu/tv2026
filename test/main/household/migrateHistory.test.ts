@@ -1,8 +1,9 @@
 /**
- * The database every user already has, opened by this version: what they watched, their
- * « Vu » marks and their favourites must come through the app's own migration code, and
- * the player must be able to save on top of them. From the last released schema (16), and
- * from the first schema of the household sync (17), which test databases already have.
+ * A database that already has history, opened by this version: what was watched, the
+ * « Vu » marks and the favourites must come through the app's own migration code, and
+ * the player must be able to save on top of them. From the first two schemas of the household
+ * sync (16 and 17), which test databases already have; `migrateReleased.test.ts` starts from
+ * the published version's (15).
  * Needs the real database.
  */
 import { mkdtempSync, rmSync } from 'fs'
