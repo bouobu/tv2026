@@ -250,10 +250,66 @@ class ProviderStoreTest {
         assertFalse(again.engine.scan())
     }
 
+    /** After a refused write the memory has the new value: the second try must still write. */
+    @Test fun storageFull_thenASecondTryWithoutRestart_isOnTheDisk() = runBlocking {
+        val app = app()
+        app.store.save(0, "Un", account("one"))
+        app.store.save(1, "Deux", account("two"))
+        app.engine.scan()
+        val gone = app.store.identity(1)!!
+        app.disk.full = true
+        app.engine.merge(listOf(SyncRecord(SyncTypes.PROVIDER, gone, null, 9_000_000, "tv")))
+        app.engine.retryPending()
+        assertTrue("still waiting", app.dao.rows.values.any { it.pending })
+        app.disk.full = false
+        app.engine.retryPending()
+        assertFalse(app.dao.rows.values.any { it.pending })
+
+        val again = app.restarted()
+        assertEquals(listOf(0), again.store.registered().toList())
+        assertFalse("nothing is sent back", again.engine.scan())
+    }
+
+    /** What leaves at the second try is still said: its titles go with it. */
+    @Test fun removalRefusedByTheStorage_isSaidOnceDone() {
+        val app = app()
+        app.store.save(0, "Un", account("one"))
+        app.store.save(1, "Deux", account("two"))
+        val gone = app.store.identity(1)!!
+        app.disk.full = true
+        assertTrue(runCatching { app.store.removeAll(gone) }.isFailure)
+        app.disk.full = false
+        assertEquals(listOf(1), app.store.removeAll(gone))
+        assertEquals(emptyList<Int>(), app.store.removeAll(gone))
+    }
+
+    private fun source(file: String): String {
+        val path = "src/main/java/io/tv2026/android/$file"
+        return listOf(path, "android/app/$path").map(::File).first { it.exists() }.readText()
+    }
+
+    /** SyncManager can't run here: what keeps an unreadable password or key from being told as a removal. */
+    @Test fun protectionAgainstUnreadableSecrets_isWired() {
+        val sync = source("core/sync/SyncManager.kt")
+        assertTrue(sync.contains("present = { providerStore.identities() },"))
+        assertTrue(sync.contains("present = { if (tmdbKey.stored) listOf(\"tmdbKey\") else emptyList() },"))
+        val app = source("AppContainer.kt")
+        assertTrue(app.contains("var known = catalog.registered.value"))
+        assertTrue(app.contains("catalog.registered.collect { now ->"))
+    }
+
+    /** The same writes, of the other settings: without comparing with the memory. */
+    @Test fun receivedSettings_areAlwaysWritten() {
+        assertTrue(source("core/sync/SyncManager.kt").contains("if (value == null) tmdbKey.clear() else tmdbKey.set(value); true }"))
+        val main = source("core/data/CatalogRepository.kt").substringAfter("suspend fun applySyncedMain(").substringBefore("suspend fun testConnection")
+        assertFalse(main.contains("chosenMain()"))
+        assertTrue(main.contains("providerStore.clearMain()"))
+        assertTrue(main.contains("setMainProvider("))
+    }
+
     /** SyncManager can't run here: only that it passes on whether « Seulement en français » was written. */
     @Test fun frenchOnlyThatCannotBeWritten_isNotSaidApplied() {
-        val path = "src/main/java/io/tv2026/android/core/sync/SyncManager.kt"
-        val source = listOf(path, "android/app/$path").map(::File).first { it.exists() }.readText()
+        val source = source("core/sync/SyncManager.kt")
         assertTrue(Regex(""""frenchOnly" -> \{ settings\.setFrenchOnly\(value == "1"\) \}""").containsMatchIn(source))
     }
 

@@ -151,14 +151,17 @@ class CatalogRepository(
 
     suspend fun removeSyncedProvider(identity: String) = removed(providerStore.removeAll(identity))
 
-    /** [identity] null: none chosen. False when that provider isn't set up here. */
+    /**
+     * [identity] null: none chosen. False when that provider isn't set up here. Written even
+     * when it is already the one in memory: the disk may have refused it the first time.
+     */
     suspend fun applySyncedMain(identity: String?): Boolean {
         if (identity == null) {
-            if (providerStore.chosenMain() != null) { providerStore.clearMain(); changed() }
+            providerStore.clearMain()
+            changed()
             return true
         }
-        val id = providerStore.idOf(identity) ?: return false
-        if (providerStore.chosenMain() != id) setMainProvider(id)
+        setMainProvider(providerStore.idOf(identity) ?: return false)
         return true
     }
 

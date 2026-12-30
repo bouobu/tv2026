@@ -123,13 +123,21 @@ class ProviderStore internal constructor(private val open: (String) -> SharedPre
     /** Forgets an account the household removed: every copy of it. Returns the ids that left. */
     fun removeAll(identity: String): List<Int> = forget(ids().filter { identity(it) == identity })
 
-    private fun forget(gone: List<Int>): List<Int> {
-        if (gone.isEmpty()) return gone
+    /** Taken off the list in memory while the disk refused it (storage full): still to be forgotten. */
+    private val unforgotten = mutableSetOf<Int>()
+
+    @Synchronized
+    private fun forget(asked: List<Int>): List<Int> {
+        // Written even with nothing left to take off: a second try after a refused write finds
+        // the list in memory already without it, and the disk still with it.
+        val gone = (asked + unforgotten).distinct()
+        unforgotten += gone
         // The list first: stopped in between, a provider removed is not one whose password is lost.
         written(meta.edit().putString(K_IDS, (ids() - gone.toSet()).joinToString(",")).apply {
             for (id in gone) remove(name(id)).remove(expiry(id)).remove(ident(id))
         })
         for (id in gone) prefs(id).edit().clear().apply()
+        unforgotten.clear()
         return gone
     }
 
