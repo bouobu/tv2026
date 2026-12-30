@@ -417,6 +417,10 @@ export class SyncNode {
       } catch {
         throw new PairError(INVALID, true)
       }
+      // What this device has is recorded before it is in the household: from then on a device
+      // of the household may call, and what it sends is weighed against those records (the
+      // later of two resume points wins; nothing is removed for being absent from them yet).
+      await this.engine.scan().catch(() => false)
       // Never from one household into another: left first, knowingly.
       const now = this.store.household()
       if (now && now.id !== household.id) throw new PairError(OTHER_HOUSEHOLD, true)

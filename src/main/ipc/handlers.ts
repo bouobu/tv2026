@@ -32,7 +32,7 @@ import {
   REMOTE_SERVER_MIN_PORT
 } from '@shared/index'
 import { remoteServer } from '../remoteServer/RemoteServer'
-import { household, householdChanged } from '../household/service'
+import { household, householdChanged, householdProgressChanged } from '../household/service'
 import { SyncError } from '../household/wire'
 import type {
   AppSettings,
@@ -1046,11 +1046,14 @@ export const handlers: IpcHandlers = {
 
   [InvokeChannels.PROGRESS_CLEAR]: (req) => {
     assert(isObject(req), 'request must be an object')
+    // « Retirer de la reprise » : what is « Vu » stays « Vu ».
     progressRepo.removeProgress(
       requireProgressKind(req),
       requireInt(req, 'itemId'),
-      resolveRequestSourceId(req)
+      resolveRequestSourceId(req),
+      { resumeOnly: true }
     )
+    householdProgressChanged()
     return ok({ ok: true as const })
   },
 
@@ -1075,6 +1078,7 @@ export const handlers: IpcHandlers = {
         seriesId: optionalNumber(req, 'seriesId') ?? null
       })
     }
+    householdProgressChanged()
     return ok({ ok: true as const })
   },
 

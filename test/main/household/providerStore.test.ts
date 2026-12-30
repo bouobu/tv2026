@@ -91,6 +91,29 @@ describe('the providers of this PC, as the household sees them', () => {
     expect(store.listHouseholdAccounts()[0]!.identity).toBe(idOther)
   })
 
+  it('tells which connection stands for which provider, without opening a password', () => {
+    const salon = add('Salon', HOME, 'default')
+    const odd = add('Bizarre', { ...HOME, baseUrl: 'http://my_panel.example' })
+    store.saveConnectionProfile({
+      name: 'Liste',
+      sourceType: 'm3u',
+      m3u: { inputKind: 'file', location: '/lists/tv.m3u' }
+    })
+    // Before the providers were first looked at for the household: none is known to it.
+    expect(store.householdIdentities()).toEqual([])
+    store.listHouseholdAccounts()
+    // The one that is never sent has no films or episodes to share either.
+    expect(store.householdIdentities()).toEqual([[salon, idHome]])
+    expect(odd).not.toBe(salon)
+    // A password that won't open keeps the providers quiet, not what was watched on them.
+    keychain.opens = false
+    expect(() => store.listHouseholdAccounts()).toThrow()
+    expect(store.householdIdentities()).toEqual([[salon, idHome]])
+    // A file that can't be read: nothing is concluded.
+    writeFileSync(file, '{"connections":[{"id":"defa')
+    expect(() => store.householdIdentities()).toThrow()
+  })
+
   it('refuses to list while a password cannot be opened, rather than leave a provider out', () => {
     add('Salon', HOME)
     keychain.opens = false

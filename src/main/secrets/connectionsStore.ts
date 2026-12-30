@@ -713,6 +713,20 @@ export function listHouseholdAccounts(): HouseholdAccount[] {
 }
 
 /**
+ * Connection id and identity of the accounts the household may have (their identity was
+ * written down), in the order of the connections. No password is opened. Throws when the
+ * file can't be read: the films and episodes of an account left out would be read by the
+ * sync as removed by the person.
+ */
+export function householdIdentities(): [connection: string, identity: string][] {
+  const out: [string, string][] = []
+  for (const c of loadConnectionsForHousehold()) {
+    if (c.xtream && c.identity !== undefined) out.push([c.id, c.identity])
+  }
+  return out
+}
+
+/**
  * Saves a provider received from the household: over the account that has this identity,
  * else in a connection that is still empty, else as a new Child. null when it can't be kept
  * (no OS encryption).

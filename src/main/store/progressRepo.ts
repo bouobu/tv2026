@@ -6,6 +6,7 @@
 
 import { DEFAULT_SOURCE_ID, sameTitle, sourceProgress } from '@shared/index'
 import type { ProgressKind, WatchProgress } from '@shared/index'
+import { withoutResume, type MediaKind, type MediaRow, type MediaStore } from '../household/media'
 import { getDb } from './db'
 
 interface ProgressRow {
@@ -89,6 +90,8 @@ export function saveProgress(p: Omit<WatchProgress, 'updatedAt'> & { updatedAt?:
          SELECT rowid FROM watch_progress WHERE kind = 'live'
          ORDER BY updated_at DESC LIMIT ?)`
     ).run(RECENT_CHANNELS_KEPT)
+  } else {
+    written()
   }
 }
 
@@ -125,7 +128,13 @@ export function getProgress(
 export function removeProgress(
   kind: ProgressKind,
   itemId: number,
-  sourceId = DEFAULT_SOURCE_ID
+  sourceId = DEFAULT_SOURCE_ID,
+  /**
+   * « Retirer de la reprise »: only the resume point is meant. A row the household has as
+   * « Vu », started again here, goes back to « Vu » instead of being removed — removing it
+   * would un-mark it on every device (see `withoutResume`).
+   */
+  { resumeOnly = false }: { resumeOnly?: boolean } = {}
 ): void {
   const remove = (s: string): void => {
     getDb()
@@ -135,7 +144,127 @@ export function removeProgress(
   const own = storedRow(kind, itemId, sourceId)
   const twin = own?.fromFile ? storedRow(kind, itemId, DEFAULT_SOURCE_ID) : null
   getDb().transaction(() => {
-    remove(sourceId)
+    const row = resumeOnly && kind !== 'live' ? householdMedia.get(sourceId, kind, itemId) : null
+    const seen = row ? withoutResume(row) : null
+    if (seen) householdMedia.put(seen)
+    else remove(sourceId)
     if (own && twin && sameTitle(own, twin)) remove(DEFAULT_SOURCE_ID)
   })()
+  written()
+}
+
+// ------------------------------------------------------------------------------------------
+// « Appareils de la maison »
+
+let listener: (() => void) | null = null
+
+/**
+ * Called after the player or a screen changed a film or an episode (not a live channel):
+ * the household is told shortly after. One listener; null removes it.
+ */
+export function onProgressWritten(fn: (() => void) | null): void {
+  listener = fn
+}
+
+function written(): void {
+  try {
+    listener?.()
+  } catch {
+    // Telling the household never gets in the way of saving.
+  }
+}
+
+interface MediaDbRow extends Omit<ProgressRow, 'from_file' | 'kind'> {
+  kind: MediaKind
+  hh_progress: string | null
+  hh_progress_fp: string | null
+  hh_watched: string | null
+}
+
+function mapMedia(r: MediaDbRow): MediaRow {
+  return {
+    sourceId: r.source_id,
+    kind: r.kind,
+    itemId: r.item_id,
+    positionSecs: r.position_secs,
+    durationSecs: r.duration_secs,
+    watched: r.watched === 1,
+    updatedAt: r.updated_at,
+    name: r.name,
+    image: r.image,
+    ext: r.container_extension,
+    seriesId: r.series_id,
+    hhProgress: r.hh_progress,
+    hhProgressFp: r.hh_progress_fp,
+    hhWatched: r.hh_watched
+  }
+}
+
+/**
+ * The films and episodes as the household sync reads and writes them: every row (no limit:
+ * a row left out would be told to every device as removed), each field exactly as given.
+ * What it writes is not reported to `onProgressWritten`.
+ */
+export const householdMedia: MediaStore = {
+  batch<T>(work: () => T): T {
+    return getDb().transaction(work)()
+  },
+
+  all() {
+    const rows = getDb()
+      .prepare(`SELECT * FROM watch_progress WHERE kind IN ('movie', 'series')`)
+      .all() as MediaDbRow[]
+    return rows.map(mapMedia)
+  },
+
+  get(sourceId, kind, itemId) {
+    const row = getDb()
+      .prepare('SELECT * FROM watch_progress WHERE source_id = ? AND kind = ? AND item_id = ?')
+      .get(sourceId, kind, itemId) as MediaDbRow | undefined
+    return row ? mapMedia(row) : null
+  },
+
+  put(row) {
+    getDb()
+      .prepare(
+        `INSERT INTO watch_progress
+           (source_id, kind, item_id, position_secs, duration_secs, watched, updated_at,
+            name, image, container_extension, series_id, hh_progress, hh_progress_fp, hh_watched)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id, kind, item_id) DO UPDATE SET
+           position_secs = excluded.position_secs,
+           duration_secs = excluded.duration_secs,
+           watched = excluded.watched,
+           updated_at = excluded.updated_at,
+           name = excluded.name,
+           image = excluded.image,
+           container_extension = excluded.container_extension,
+           series_id = excluded.series_id,
+           hh_progress = excluded.hh_progress,
+           hh_progress_fp = excluded.hh_progress_fp,
+           hh_watched = excluded.hh_watched`
+      )
+      .run(
+        row.sourceId,
+        row.kind,
+        row.itemId,
+        row.positionSecs,
+        row.durationSecs,
+        row.watched ? 1 : 0,
+        row.updatedAt,
+        row.name,
+        row.image,
+        row.ext,
+        row.seriesId,
+        row.hhProgress,
+        row.hhProgressFp,
+        row.hhWatched
+      )
+  },
+
+  remove(sourceId, kind, itemId) {
+    getDb()
+      .prepare('DELETE FROM watch_progress WHERE source_id = ? AND kind = ? AND item_id = ?')
+      .run(sourceId, kind, itemId)
+  }
 }

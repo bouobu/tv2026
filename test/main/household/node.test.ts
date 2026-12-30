@@ -202,6 +202,27 @@ describe('household sync node', () => {
     )
   })
 
+  it('records what the joining device has before it is in the household', async () => {
+    const a = new Device('box')
+    const b = new Device('pc')
+    const nodeA = node(a)
+    const nodeB = node(b)
+    const port = await nodeA.serve(0)
+    nodeA.startPairing('111111', 60_000)
+    // Watched on the PC before it ever met the household, and never looked at by the sync.
+    b.progress.data.set('M|acc|1', 'watched here')
+    let recordedAtJoin: string[] | null = null
+    const join = b.store.join.bind(b.store)
+    b.store.join = (h) => {
+      recordedAtJoin = b.engine.since(0).records.map((r) => r.key)
+      join(h)
+    }
+    await nodeB.pair(HOST, port, '111111')
+    // From the moment it is in, a device of the household may send: an old removal or an
+    // older value must find the PC's own record to be weighed against.
+    expect(recordedAtJoin).toEqual(['M|acc|1'])
+  })
+
   it('moves more than one page, both ways', async () => {
     const a = new Device('box')
     const b = new Device('phone')

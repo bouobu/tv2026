@@ -628,7 +628,7 @@ export const MIGRATIONS: readonly Migration[] = [
   {
     version: 16,
     description:
-      '« Appareils de la maison »: the household\'s records held by this PC (never the ones carrying secrets)',
+      "« Appareils de la maison »: the household's records held by this PC (never the ones carrying secrets)",
     up: /* sql */ `
       -- One row per synced fact (a resume point, a « Vu », a favourite…), as on Android.
       -- value NULL = removed. seq = order of arrival here: a device asks for what came
@@ -646,6 +646,24 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (type, key)
       );
       CREATE INDEX IF NOT EXISTS idx_sync_records_seq ON sync_records(seq);
+    `
+  },
+  {
+    version: 17,
+    description:
+      '« Appareils de la maison »: each resume point and « Vu » remembers the household record it stands for',
+    up: /* sql */ `
+      -- The Android app keeps a resume point and a « Vu » mark apart, with fields this
+      -- table has no column for. Each row keeps the text of the record the household has
+      -- for it (see src/main/household/media.ts):
+      --   hh_progress     the resume point, as received or sent;
+      --   hh_progress_fp  "position|duration" of the row when that text was taken: while
+      --                   the row still stands there, the text is given back unchanged;
+      --   hh_watched      the « Vu » mark; it outlives the row being watched again.
+      -- All NULL for a PC that never joined a household.
+      ALTER TABLE watch_progress ADD COLUMN hh_progress TEXT;
+      ALTER TABLE watch_progress ADD COLUMN hh_progress_fp TEXT;
+      ALTER TABLE watch_progress ADD COLUMN hh_watched TEXT;
     `
   }
 ]

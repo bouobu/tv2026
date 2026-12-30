@@ -12,10 +12,12 @@ import { appLog } from '../log/logger'
 import { clearAllCatalogCaches } from '../m3u/m3uService'
 import * as connectionsStore from '../secrets/connectionsStore'
 import * as tmdbKey from '../secrets/tmdbKey'
-import { syncRecordsRepo } from '../store'
+import { progressRepo, syncRecordsRepo } from '../store'
 import { ProviderSource, SettingSource } from './accounts'
+import { ResumeSource, WatchedSource } from './media'
 import { BonjourDiscovery } from './discovery'
 import { HouseholdManager } from './manager'
+import { gathered, paced, type Gathered } from './pace'
 import { HouseholdState, SplitRecordStore, type Sealer } from './state'
 
 type Emit = <C extends keyof EventContract>(channel: C, payload: EventContract[C]) => void
@@ -47,10 +49,17 @@ export function startHousehold(emit: Emit): void {
     keychain,
     hostname() || 'PC'
   )
+  const accounts = { identities: () => connectionsStore.householdIdentities() }
+  // A film or an episode changed by the household: the screens read their lists again.
+  // Once per exchange, not once per record: each telling makes them read the whole list.
+  shown = gathered(() => emit(EventChannels.PROGRESS_CHANGED, {}), SHOWN_MS)
+  const progressShown = (): void => shown?.call()
+  progressRepo.onProgressWritten(() => playback.call())
   manager = new HouseholdManager({
     state,
     records: new SplitRecordStore(state.secretRecords, syncRecordsRepo.store),
-    // Kept in step so far: the providers, the TMDB key and the main provider.
+    // Kept in step so far: the providers, the TMDB key, the main provider, the resume
+    // points and the « Vu » marks of films and episodes.
     sources: [
       new ProviderSource({
         list: () => connectionsStore.listHouseholdAccounts(),
@@ -87,7 +96,10 @@ export function startHousehold(emit: Emit): void {
           if (done) emit(EventChannels.CONNECTIONS_CHANGED, {})
           return done
         }
-      })
+      }),
+      // After the providers: a resume point or a « Vu » refers to one of them.
+      new ResumeSource(progressRepo.householdMedia, accounts, progressShown),
+      new WatchedSource(progressRepo.householdMedia, accounts, progressShown)
     ],
     unshared: () => ({
       ...connectionsStore.unsharedAccounts(),
@@ -118,7 +130,28 @@ export function householdChanged(): void {
   manager?.refresh()
 }
 
+/** How often, at most, a film being watched is told to the household. */
+const PLAYBACK_MS = 60_000
+/** How long the screens wait for the rest of what a device is sending. */
+const SHOWN_MS = 250
+let shown: Gathered | null = null
+
+/**
+ * The player saves its position every few seconds: the household hears of it once a minute
+ * at most, and once more after the last save (where the person stopped).
+ */
+const playback = paced(() => manager?.requestScan(), PLAYBACK_MS)
+
+/** A film or an episode marked, un-marked or taken off the resume list by hand: told now. */
+export function householdProgressChanged(): void {
+  playback.now()
+}
+
 export function stopHousehold(): void {
+  progressRepo.onProgressWritten(null)
+  playback.cancel()
+  shown?.cancel()
+  shown = null
   const m = manager
   manager = null
   void m?.stop().catch(() => undefined)
