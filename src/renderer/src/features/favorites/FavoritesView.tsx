@@ -3,6 +3,7 @@ import { CardCaption } from '../../components/CardCaption'
 import { displayName } from '@shared/displayName'
 import type { FavoriteItem, FavoriteKind } from '@shared/index'
 import { useFavorites } from '../../lib/favorites'
+import { requestOf } from '../../lib/favouriteRequest'
 import {
   Badge,
   Button,
@@ -14,25 +15,6 @@ import {
   IconTv
 } from '../../components/ui'
 import { FavoriteButton } from './FavoriteButton'
-
-/** Build the AddFavoriteRequest snapshot from a stored favorite (for the toggle). */
-function reqOf(f: FavoriteItem): {
-  kind: FavoriteKind
-  itemId: number
-  name: string
-  image: string | null
-  containerExtension: string | null
-  categoryId: string | null
-} {
-  return {
-    kind: f.kind,
-    itemId: f.itemId,
-    name: f.name,
-    image: f.image,
-    containerExtension: f.containerExtension,
-    categoryId: f.categoryId
-  }
-}
 
 function OfflineBadge(): ReactElement {
   return (
@@ -81,7 +63,7 @@ export function FavoritesView({
         <div className="space-y-2">
           {items.map((f) => (
             <div
-              key={f.itemId}
+              key={`${f.sourceId ?? 'default'}:${f.itemId}`}
               className="flex items-center gap-3 rounded-lg border border-white/10 bg-surface-raised p-3"
             >
               {/* Logo + name: one click target that plays the channel. */}
@@ -126,7 +108,7 @@ export function FavoritesView({
               >
                 Regarder
               </Button>
-              <FavoriteButton req={reqOf(f)} variant="icon" />
+              <FavoriteButton req={requestOf(f)} variant="icon" />
             </div>
           ))}
         </div>
@@ -142,7 +124,10 @@ export function FavoritesView({
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}
       >
         {items.map((f) => (
-          <div key={f.itemId} className="group relative flex w-full min-w-0 flex-col">
+          <div
+            key={`${f.sourceId ?? 'default'}:${f.itemId}`}
+            className="group relative flex w-full min-w-0 flex-col"
+          >
             <FocusButton
               type="button"
               onClick={() => onActivate(f)}
@@ -161,7 +146,7 @@ export function FavoritesView({
             </FocusButton>
             {/* Unpin (top-right): on hover, or when the card is selected with the remote. */}
             <div className="absolute right-1 top-1 rounded-md bg-black/50 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 group-has-[[data-remote-focus=true]]:opacity-100">
-              <FavoriteButton req={reqOf(f)} variant="icon" />
+              <FavoriteButton req={requestOf(f)} variant="icon" />
             </div>
           </div>
         ))}
