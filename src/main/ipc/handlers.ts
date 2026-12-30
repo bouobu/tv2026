@@ -1063,7 +1063,8 @@ export const handlers: IpcHandlers = {
     const itemId = requireInt(req, 'itemId')
     const sourceId = resolveRequestSourceId(req)
     if (optionalBoolean(req, 'watched') === false) {
-      progressRepo.removeProgress(kind, itemId, sourceId)
+      // A resume point another device of the household made since stays.
+      progressRepo.removeProgress(kind, itemId, sourceId, { markOnly: true })
     } else {
       progressRepo.saveProgress({
         sourceId,

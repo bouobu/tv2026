@@ -57,7 +57,8 @@ export function paced(tell: () => void, ms: number, clock: () => number = Date.n
           told = clock()
           tell()
         },
-        Math.max(0, told + ms - clock())
+        // Never longer than `ms`, whatever the clock was set back to meanwhile.
+        Math.min(ms, Math.max(0, told + ms - clock()))
       )
       timer.unref?.()
     },

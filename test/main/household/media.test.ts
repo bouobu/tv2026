@@ -18,6 +18,7 @@ import {
   encodeWatched,
   mediaKey,
   parseMediaKey,
+  withoutMark,
   withoutResume,
   type MediaKind,
   type MediaRow,
@@ -335,6 +336,43 @@ describe('household resume points and « Vu » marks', () => {
     expect(await engine.scan()).toBe(false)
   })
 
+  it('does not put a position watched here since, and not yet looked at, back to an older record', async () => {
+    const { rows, records, engine } = device()
+    const box = (pos: number, at: number): string => encodeProgress({ ...PROGRESS[0]!, pos, at })
+    // The box pauses at 300 s; twenty seconds later this PC, further on, is at 640 s. The
+    // box's record arrives before this PC looked at its own row.
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 640, watched: false, updatedAt: 320_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, box(300_000, 300_000), 300_000)])
+    expect(rows.get('default', 'movie', 7)?.positionSecs).toBe(640)
+    expect(await engine.scan()).toBe(true)
+    const sent = records.get(SyncTypes.PROGRESS, FILM)!
+    expect(decodeProgress(sent.value!).pos).toBe(640_000)
+    expect(sent.origin).toBe('pc')
+    expect(sent.updatedAt, 'after the record it stands over').toBeGreaterThan(300_000)
+    // The same once the row carries a text of the household and was watched further.
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 700, watched: false, updatedAt: 400_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, box(350_000, 350_000), 9_000_000)])
+    expect(rows.get('default', 'movie', 7)?.positionSecs).toBe(700)
+    await engine.scan()
+    expect(decodeProgress(records.get(SyncTypes.PROGRESS, FILM)!.value!).pos).toBe(700_000)
+    // A record made after what was watched here is taken.
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 800, watched: false, updatedAt: 500_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, box(900_000, 600_000), 99_000_000)])
+    expect(rows.get('default', 'movie', 7)?.positionSecs).toBe(900)
+  })
+
+  it('still takes an older resume point for a film that is « Vu » here', async () => {
+    const { rows, records, engine } = device()
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 0, watched: true, updatedAt: 320_000 })
+    await engine.scan()
+    const text = encodeProgress({ ...PROGRESS[0]!, pos: 300_000, at: 300_000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, text, 9_000_000)])
+    // Left aside, the next look would tell it removed: a « Vu » row tells no resume point.
+    expect(await engine.scan()).toBe(false)
+    expect(held(records, SyncTypes.PROGRESS, FILM)).toBe(text)
+    expect(rows.get('default', 'movie', 7)?.watched).toBe(true)
+  })
+
   it('keeps the card of a next episode nobody started, and a finished film, as they came', async () => {
     const { rows, records, engine } = device()
     const next = encodeProgress(PROGRESS[3]!)
@@ -445,6 +483,87 @@ describe('household resume points and « Vu » marks', () => {
     expect(held(records, SyncTypes.WATCHED, FILM)).toBeNull()
     expect(held(records, SyncTypes.PROGRESS, EP)).toBeNull()
     expect(records.get(SyncTypes.WATCHED, FILM)?.origin).toBe('pc')
+  })
+
+  it('adds up two histories the first time they meet: nothing removed, the later position kept', async () => {
+    const pc = device()
+    const other = device()
+    pc.rows.save({ kind: 'movie', itemId: 7, positionSecs: 300, watched: false, updatedAt: 5000 })
+    pc.rows.save({ kind: 'movie', itemId: 8, positionSecs: 0, watched: true, updatedAt: 5000 })
+    other.rows.save({ kind: 'movie', itemId: 7, positionSecs: 900, watched: false, updatedAt: 7000 })
+    other.rows.save({ kind: 'movie', itemId: 9, positionSecs: 60, watched: false, updatedAt: 4000 })
+    other.rows.save({ kind: 'movie', itemId: 10, positionSecs: 0, watched: true, updatedAt: 4000 })
+    // Each looks at its own before entering, then they exchange everything.
+    await pc.engine.scan()
+    await other.engine.scan()
+    const all = (d: typeof pc): SyncRecord[] => [
+      ...d.records.all(SyncTypes.PROGRESS),
+      ...d.records.all(SyncTypes.WATCHED)
+    ]
+    const fromPc = all(pc)
+    await pc.engine.merge(all(other))
+    await other.engine.merge(fromPc)
+    await pc.engine.scan()
+    await other.engine.scan()
+    for (const d of [pc, other]) {
+      expect(all(d).filter((r) => r.value === null)).toEqual([])
+      const rows = d.rows.all().sort((a, b) => a.itemId - b.itemId)
+      expect(rows.map((r) => [r.itemId, r.positionSecs, r.watched])).toEqual([
+        [7, 900, false],
+        [8, 0, true],
+        [9, 60, false],
+        [10, 0, true]
+      ])
+    }
+  })
+
+  it('un-marks here without taking off the resume point another device made since', async () => {
+    const { rows, records, engine } = device()
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 0, watched: true })
+    await engine.scan()
+    // Watched again on the box to 300 s: this PC still shows « Vu ».
+    const text = encodeProgress({ ...PROGRESS[0]!, pos: 300_000, at: 8000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, FILM, text)])
+    const row = rows.get('default', 'movie', 7)!
+    expect(row.watched).toBe(true)
+    // « Marquer comme non vu » here.
+    const kept = withoutMark(row)
+    expect(kept).not.toBeNull()
+    rows.put(kept!)
+    expect(await engine.scan()).toBe(true)
+    expect(held(records, SyncTypes.WATCHED, FILM), 'the mark goes everywhere').toBeNull()
+    expect(held(records, SyncTypes.PROGRESS, FILM), 'the resume point stays').toBe(text)
+    expect(rows.get('default', 'movie', 7)).toMatchObject({ watched: false, positionSecs: 300 })
+    // With no resume point of the household, the row goes as before.
+    expect(withoutMark({ ...row, hhProgress: null, hhProgressFp: null })).toBeNull()
+  })
+
+  it('offers nothing to resume when a film played to its end elsewhere is un-marked, here or there', async () => {
+    const fin = encodeProgress({ ...PROGRESS[0]!, pos: 6_000_000, dur: 6_000_000, fin: true, at: 8000 })
+    const mark = encodeWatched({ at: 8000, parent: null })
+    for (const from of ['here', 'elsewhere']) {
+      const { rows, records, engine } = device()
+      // Finished on the box: its card at the end, and its mark.
+      await engine.merge([rec(SyncTypes.PROGRESS, FILM, fin), rec(SyncTypes.WATCHED, FILM, mark)])
+      expect(rows.get('default', 'movie', 7)).toMatchObject({ watched: true, positionSecs: 6000 })
+      if (from === 'here') {
+        rows.put(withoutMark(rows.get('default', 'movie', 7)!)!)
+        expect(await engine.scan(), from).toBe(true)
+      } else {
+        await engine.merge([rec(SyncTypes.WATCHED, FILM, null, 9500)])
+        expect(await engine.scan(), from).toBe(false)
+      }
+      // Not « Vu », and not a card at 100 %: opening it there would mark it again.
+      expect(rows.get('default', 'movie', 7), from).toMatchObject({
+        watched: false,
+        positionSecs: 0,
+        hhWatched: null
+      })
+      expect(held(records, SyncTypes.WATCHED, FILM), from).toBeNull()
+      // The box's card is given back as it came: nothing is sent about it.
+      expect(held(records, SyncTypes.PROGRESS, FILM), from).toBe(fin)
+      expect(records.get(SyncTypes.PROGRESS, FILM)?.origin, from).toBe('box')
+    }
   })
 
   it('keeps the « Vu » mark when the resume point is removed elsewhere', async () => {

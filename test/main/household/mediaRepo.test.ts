@@ -181,12 +181,39 @@ describe('watch_progress, as the household sync sees it', () => {
       hhProgressFp: null,
       hhWatched: '{"at":1}'
     })
-    // No mark: the row goes. And « Marquer comme non vu » always removes it.
+    // No mark: the row goes. And removing with no condition always removes it.
     repo.householdMedia.put(film({ itemId: 8 }))
     repo.removeProgress('movie', 8, 'default', { resumeOnly: true })
     expect(repo.householdMedia.get('default', 'movie', 8)).toBeNull()
     repo.removeProgress('movie', 7, 'default')
     expect(repo.householdMedia.all()).toEqual([])
+  })
+
+  it('un-marks a film without removing the resume point the household has for it', () => {
+    // « Vu » here, started again on another device.
+    repo.householdMedia.put(
+      film({
+        watched: true,
+        positionSecs: 300,
+        hhWatched: '{"at":1}',
+        hhProgress: 'x',
+        hhProgressFp: '300|5400'
+      })
+    )
+    repo.removeProgress('movie', 7, 'default', { markOnly: true })
+    expect(repo.householdMedia.get('default', 'movie', 7)).toMatchObject({
+      watched: false,
+      positionSecs: 300,
+      hhWatched: null,
+      hhProgress: 'x',
+      hhProgressFp: '300|5400'
+    })
+    // No resume point of the household: the row goes.
+    repo.householdMedia.put(
+      film({ itemId: 8, watched: true, hhWatched: '{"at":1}', hhProgress: null, hhProgressFp: null })
+    )
+    repo.removeProgress('movie', 8, 'default', { markOnly: true })
+    expect(repo.householdMedia.get('default', 'movie', 8)).toBeNull()
   })
 
   it('carries a resume point from the household to the table and back, unchanged', async () => {

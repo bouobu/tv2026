@@ -357,6 +357,17 @@ export class ResumeSource implements SyncSource {
     const v = decodeProgress(value)
     const seriesId = seriesOf(v.parent, k.identity, shared)
     if (seriesId === undefined) return false
+    if (
+      row !== null &&
+      !row.watched &&
+      (row.hhProgress === null || row.hhProgressFp !== standing(row)) &&
+      row.updatedAt > v.at
+    ) {
+      // Watched further here since this record was made, and not looked at yet (during a
+      // film that is once a minute): the row stays, and the next look tells its position
+      // after this record. Taken, the record would put every device back.
+      return true
+    }
     const label = k.kind === 'series' && v.sub !== null ? EPISODE_LABEL.exec(v.sub) : null
     const next: MediaRow = {
       sourceId,
@@ -429,8 +440,9 @@ export class WatchedSource implements SyncSource {
     if (value === null) {
       if (row === null) return true
       if (row.hhProgress !== null || (!row.watched && row.positionSecs > 0)) {
-        // Still being watched: only the mark goes.
-        this.store.put({ ...row, watched: false, hhWatched: null })
+        // Still being watched: only the mark goes (and a film played to its end elsewhere
+        // is not offered for resuming at its end).
+        this.store.put(withoutMark(row) ?? { ...row, watched: false, hhWatched: null })
       } else {
         this.store.remove(sourceId, k.kind, k.itemId)
       }
@@ -484,4 +496,23 @@ export class WatchedSource implements SyncSource {
 export function withoutResume(row: MediaRow): MediaRow | null {
   if (!row.watched && row.hhWatched === null) return null
   return { ...row, positionSecs: 0, watched: true, hhProgress: null, hhProgressFp: null }
+}
+
+/**
+ * « Marquer comme non vu », done by the person on this PC: the row to keep instead of
+ * removing it, when it carries a resume point of the household. This PC shows « Vu » or a
+ * resume point, not both: the person un-marking can't see that another device started the
+ * film again, and removing the row would take that resume point off every device. What
+ * `WatchedSource.apply` does when the un-mark comes from elsewhere. null: remove the row.
+ */
+export function withoutMark(row: MediaRow): MediaRow | null {
+  if (row.hhProgress === null) return null
+  const kept = { ...row, watched: false, hhWatched: null }
+  if (readable(row.hhProgress, decodeProgress)?.fin !== true) return kept
+  // The household's text is the card of a film played to its end (Android keeps one beside
+  // the mark), not a film started again: nothing to resume. The text stays, given back as
+  // it came, but the row stands at the start so that no screen offers to resume at the end
+  // (opening it there would finish it at once, and mark it again for the whole household).
+  const atStart = { ...kept, positionSecs: 0 }
+  return { ...atStart, hhProgressFp: standing(atStart) }
 }

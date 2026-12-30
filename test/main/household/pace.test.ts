@@ -68,4 +68,16 @@ describe('how often the household sync tells things', () => {
     vi.advanceTimersByTime(120_000)
     expect(told).toBe(2)
   })
+
+  it('never waits longer than its pace when the clock is set back', () => {
+    let told = 0
+    let clock = 10_000_000
+    const p = paced(() => told++, 60_000, () => clock)
+    p.now()
+    // The PC's clock goes back two hours.
+    clock -= 7_200_000
+    p.call()
+    vi.advanceTimersByTime(60_000)
+    expect(told).toBe(2)
+  })
 })

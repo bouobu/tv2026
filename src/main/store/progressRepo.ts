@@ -6,7 +6,13 @@
 
 import { DEFAULT_SOURCE_ID, sameTitle, sourceProgress } from '@shared/index'
 import type { ProgressKind, WatchProgress } from '@shared/index'
-import { withoutResume, type MediaKind, type MediaRow, type MediaStore } from '../household/media'
+import {
+  withoutMark,
+  withoutResume,
+  type MediaKind,
+  type MediaRow,
+  type MediaStore
+} from '../household/media'
 import { getDb } from './db'
 
 interface ProgressRow {
@@ -134,7 +140,16 @@ export function removeProgress(
    * « Vu », started again here, goes back to « Vu » instead of being removed — removing it
    * would un-mark it on every device (see `withoutResume`).
    */
-  { resumeOnly = false }: { resumeOnly?: boolean } = {}
+  {
+    resumeOnly = false,
+    /**
+     * « Marquer comme non vu »: only the mark is meant. A row that carries a resume point of
+     * the household (the film was started again on another device, which this PC doesn't
+     * show beside « Vu ») keeps it — removing the row would take it off every device (see
+     * `withoutMark`).
+     */
+    markOnly = false
+  }: { resumeOnly?: boolean; markOnly?: boolean } = {}
 ): void {
   const remove = (s: string): void => {
     getDb()
@@ -144,9 +159,12 @@ export function removeProgress(
   const own = storedRow(kind, itemId, sourceId)
   const twin = own?.fromFile ? storedRow(kind, itemId, DEFAULT_SOURCE_ID) : null
   getDb().transaction(() => {
-    const row = resumeOnly && kind !== 'live' ? householdMedia.get(sourceId, kind, itemId) : null
-    const seen = row ? withoutResume(row) : null
-    if (seen) householdMedia.put(seen)
+    const row =
+      (resumeOnly || markOnly) && kind !== 'live'
+        ? householdMedia.get(sourceId, kind, itemId)
+        : null
+    const kept = row ? (resumeOnly ? withoutResume(row) : withoutMark(row)) : null
+    if (kept) householdMedia.put(kept)
     else remove(sourceId)
     if (own && twin && sameTitle(own, twin)) remove(DEFAULT_SOURCE_ID)
   })()
