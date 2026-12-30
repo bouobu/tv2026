@@ -10,6 +10,7 @@
 import { EventChannels, progressUpdate } from '@shared/index'
 import type { EventEmitterFn, PlayRequest, ProgressKind } from '@shared/index'
 import * as progressRepo from '../store/progressRepo'
+import * as titleChoicesRepo from '../store/titleChoicesRepo'
 
 export interface PlaybackProgressSink {
   /** A playback was requested (used to remember recently watched channels). */
@@ -36,8 +37,7 @@ export type TitlePlayed = (kind: 'movie' | 'series', sourceId: string, itemId: n
 
 export function createProgressSink(
   emit: EventEmitterFn,
-  /** Not optional: without it the pages quietly stop opening on the copy watched last. */
-  titlePlayed: TitlePlayed | null
+  titlePlayed: TitlePlayed | null = titleChoicesRepo.played
 ): PlaybackProgressSink {
   const changed = (): void => emit(EventChannels.PROGRESS_CHANGED, {})
   const snapshot = (

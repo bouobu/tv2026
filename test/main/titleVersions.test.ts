@@ -186,13 +186,21 @@ describe('the page of a title', () => {
     ])
   })
 
-  it('falls back on the history for what was watched before versions existed', () => {
+  describe('between the choices noted and the history', () => {
+    const films: [string, number][] = [
+      ['default', 10],
+      ['default', 5]
+    ]
+    const series: [string, number][] = [
+      ['default', 1],
+      ['default', 2]
+    ]
     const seen = (
       kind: 'movie' | 'series',
       itemId: number,
-      seriesId: number | null,
-      at: number
-    ) => {
+      at: number,
+      more: Partial<Parameters<typeof progressRepo.saveProgress>[0]> = {}
+    ): void =>
       progressRepo.saveProgress({
         sourceId: 'default',
         kind,
@@ -200,38 +208,111 @@ describe('the page of a title', () => {
         name: 'x',
         image: null,
         containerExtension: null,
-        seriesId,
+        seriesId: null,
         positionSecs: 600,
         durationSecs: 6000,
-        watched: false
+        watched: false,
+        updatedAt: at,
+        ...more
       })
-      getDb()
-        .prepare('UPDATE watch_progress SET updated_at = ? WHERE kind = ? AND item_id = ?')
-        .run(at, kind, itemId)
+    /** « Marquer comme vu », as the app's own button writes it, now. */
+    const markSeen = async (
+      kind: 'movie' | 'series',
+      itemId: number,
+      seriesId?: number
+    ): Promise<void> => {
+      await handlers[InvokeChannels.PROGRESS_SET_WATCHED]({
+        kind,
+        itemId,
+        sourceId: 'default',
+        watched: true,
+        name: 'x',
+        ...(seriesId ? { seriesId } : {})
+      } as never)
     }
-    seen('movie', 10, null, 100)
-    seen('movie', 5, null, 200)
+
+    it('follows the history for what was watched before versions existed', () => {
+      seen('movie', 10, 100)
+      seen('movie', 5, 200)
+      expect(watched('movie', films)).toBe('default/5')
+      seen('series', 71, 300, { seriesId: 2 })
+      seen('series', 72, 200, { seriesId: 1 })
+      expect(watched('series', series)).toBe('default/2')
+    })
+
+    it('opens the copy watched here since an older choice came from another device', () => {
+      choices.played('movie', 'default', 10, 50)
+      seen('movie', 5, 200)
+      expect(watched('movie', films)).toBe('default/5')
+      choices.played('series', 'default', 1, 50)
+      seen('series', 71, 200, { seriesId: 2 })
+      expect(watched('series', series)).toBe('default/2')
+    })
+
+    it('takes the later of the two for a copy that has both', () => {
+      choices.played('movie', 'default', 10, 50)
+      choices.played('movie', 'default', 5, 200)
+      seen('movie', 10, 300)
+      expect(watched('movie', films)).toBe('default/10')
+      choices.played('movie', 'default', 5, 400)
+      expect(watched('movie', films)).toBe('default/5')
+    })
+
+    it('opens the copy chosen since the last viewing', () => {
+      seen('movie', 5, 200)
+      seen('series', 71, 200, { seriesId: 2 })
+      choices.played('movie', 'default', 10, 300)
+      choices.played('series', 'default', 1, 300)
+      expect(watched('movie', films)).toBe('default/10')
+      expect(watched('series', series)).toBe('default/1')
+    })
+
+    it('a copy started now is the one, though a viewing is dated by a clock ahead', () => {
+      seen('movie', 5, 9_000)
+      choices.played('movie', 'default', 10, 1_000)
+      expect(watched('movie', films)).toBe('default/10')
+    })
+
+    it('counts what the phone or a TV watched to the end, at the place it says', () => {
+      choices.played('movie', 'default', 10, 50)
+      seen('movie', 5, 200, { positionSecs: 5900, watched: true })
+      expect(watched('movie', films)).toBe('default/5')
+    })
+
+    it('does not take a « Vu » set by hand for a viewing', async () => {
+      choices.played('movie', 'default', 10, 50)
+      await markSeen('movie', 5)
+      expect(watched('movie', films)).toBe('default/10')
+      choices.played('series', 'default', 1, 50)
+      await markSeen('series', 71, 2)
+      expect(watched('series', series)).toBe('default/1')
+      // Nor on a copy watched before the choice, whose row it dates again.
+      getDb().prepare('DELETE FROM watch_progress').run()
+      seen('movie', 5, 20)
+      await markSeen('movie', 5)
+      expect(watched('movie', films)).toBe('default/10')
+    })
+
+    it('does not take it for one either when nothing else is known', async () => {
+      await markSeen('movie', 5)
+      expect(watched('movie', films)).toBeNull()
+      // Played to its end before versions existed: known to have been played.
+      seen('movie', 10, 100, { positionSecs: 0, watched: true })
+      expect(watched('movie', films)).toBe('default/10')
+    })
+  })
+
+  it('notes the copy the player starts, wired as the app wires it', async () => {
+    const { createProgressSink } = await import('../../src/main/player/progressTracker')
+    const sink = createProgressSink(() => undefined)
+    const play = { kind: 'stream', title: 'x', sourceId: 'default' } as const
+    sink.started({ ...play, mediaKind: 'movie', streamId: 5 } as never)
+    sink.started({ ...play, mediaKind: 'series', streamId: 71, seriesId: 2 } as never)
     expect(
-      watched('movie', [
-        ['default', 10],
-        ['default', 5]
-      ])
-    ).toBe('default/5')
-    seen('series', 71, 2, 300)
-    seen('series', 72, 1, 200)
-    expect(
-      watched('series', [
-        ['default', 1],
-        ['default', 2]
-      ])
-    ).toBe('default/2')
-    // Once a copy is started, it is the one.
-    choices.played('movie', 'default', 10, 50)
-    expect(
-      watched('movie', [
-        ['default', 10],
-        ['default', 5]
-      ])
-    ).toBe('default/10')
+      getDb().prepare('SELECT kind, source_id, item_id FROM title_choices ORDER BY kind').all()
+    ).toEqual([
+      { kind: 'movie', source_id: 'default', item_id: 5 },
+      { kind: 'series', source_id: 'default', item_id: 2 }
+    ])
   })
 })

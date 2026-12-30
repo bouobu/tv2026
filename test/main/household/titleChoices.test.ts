@@ -182,6 +182,15 @@ describe('the version last watched, in the household', () => {
     }
   })
 
+  it('tells each language in a text every device can write', async () => {
+    const { rows, records, engine } = device()
+    // Half a character, as a damaged track name can hold.
+    rows.play(5, 1000, { subtitle: 'fr\ud83d', subtitleAt: 1, audio: '\udc00en', audioAt: 1 })
+    await engine.scan()
+    const told = decodeChoice(held(records, `V|${ACC}|5`)!)
+    expect(told).toMatchObject({ subtitle: 'fr\ufffd', audio: '\ufffden' })
+  })
+
   it('tells the copy started here, dated by its latest choice, and nothing twice', async () => {
     const { rows, records, engine } = device()
     rows.play(5, 1000)

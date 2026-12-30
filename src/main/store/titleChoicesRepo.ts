@@ -59,13 +59,6 @@ export function stampAfter(rows: readonly TitleChoice[], now: number): number {
   return Math.max(now, last + 1)
 }
 
-/** The copy played last among `rows` (the first of them when two say the same moment). */
-export function lastPlayed(rows: readonly TitleChoice[]): TitleChoice | null {
-  let best: TitleChoice | null = null
-  for (const r of rows) if (best === null || r.updatedAt > best.updatedAt) best = r
-  return best
-}
-
 /** What is held for these copies, in their order. */
 export function rowsOf(kind: TitleKind, copies: readonly CopyRef[]): TitleChoice[] {
   const get = getDb().prepare(
@@ -79,29 +72,51 @@ export function rowsOf(kind: TitleKind, copies: readonly CopyRef[]): TitleChoice
   return out
 }
 
-/** When each of these copies was last watched, by the history (0: never). */
-function watchedAt(kind: TitleKind, copies: readonly CopyRef[]): number[] {
+/**
+ * When each of these copies was last watched, by the history (0: never).
+ *
+ * `dated`: only the rows whose date is that of a viewing. The history also dates a « Vu » set
+ * by hand, and always at position 0; a viewing leaves the place it reached. A film played to
+ * its end by this app's player is at 0 too: its start noted the copy itself (see [played]).
+ *
+ * `played`: any row of something once played, for a title nothing else is known of. A « Vu »
+ * set by hand on something never opened knows no duration.
+ */
+function watchedAt(
+  kind: TitleKind,
+  copies: readonly CopyRef[],
+  which: 'dated' | 'played'
+): number[] {
   const get = getDb().prepare(
     `SELECT MAX(updated_at) AS at FROM watch_progress
-     WHERE source_id = ? AND kind = ? AND ${kind === 'movie' ? 'item_id' : 'series_id'} = ?`
+     WHERE source_id = ? AND kind = ? AND ${kind === 'movie' ? 'item_id' : 'series_id'} = ?
+       AND ${which === 'dated' ? 'position_secs > 0' : 'duration_secs IS NOT NULL'}`
   )
   return copies.map((c) => (get.get(c.sourceId, kind, c.id) as { at: number | null }).at ?? 0)
 }
 
-/**
- * The version last watched among `copies` (those a page can show), or null. A title no copy
- * of which was started since versions exist: the copy the history saw last, so that a film
- * begun earlier is still found where it was left.
- */
-export function lastPlayedAmong(kind: TitleKind, copies: readonly CopyRef[]): CopyRef | null {
-  const last = lastPlayed(rowsOf(kind, copies))
-  if (last) return { sourceId: last.sourceId, id: last.itemId }
-  const at = watchedAt(kind, copies)
+/** The copy with the latest moment (the first of them when two say the same), or null. */
+function latest(copies: readonly CopyRef[], at: readonly number[]): CopyRef | null {
   let best = -1
   at.forEach((t, i) => {
     if (t > 0 && (best < 0 || t > at[best]!)) best = i
   })
   return best < 0 ? null : copies[best]!
+}
+
+/**
+ * The version last watched among `copies` (those a page can show), or null: the one whose
+ * latest moment, noted choice or history, is the last. A choice another device made long ago
+ * does not hide what was watched here since.
+ */
+export function lastPlayedAmong(kind: TitleKind, copies: readonly CopyRef[]): CopyRef | null {
+  const chosen = rowsOf(kind, copies)
+  const history = watchedAt(kind, copies, 'dated')
+  const at = copies.map((c, i) => {
+    const choice = chosen.find((r) => r.sourceId === c.sourceId && r.itemId === c.id)
+    return Math.max(choice?.updatedAt ?? 0, history[i]!)
+  })
+  return latest(copies, at) ?? latest(copies, watchedAt(kind, copies, 'played'))
 }
 
 let listener: (() => void) | null = null
@@ -135,7 +150,10 @@ export function played(kind: TitleKind, sourceId: string, itemId: number, now = 
   const db = getDb()
   const identity = accountOf(sourceId)
   db.transaction(() => {
-    const held = rowsOf(kind, copiesOf(db, TABLE[kind], sourceId, itemId))
+    const copies = copiesOf(db, TABLE[kind], sourceId, itemId)
+    const held = rowsOf(kind, copies)
+    // Nor does a viewing dated by a clock that ran ahead hide this one.
+    const after = Math.max(now, 1 + Math.max(...watchedAt(kind, copies, 'dated')))
     db.prepare(
       `DELETE FROM title_choices
        WHERE kind = ? AND source_id = ? AND item_id = ? AND hh_identity <> ?`
@@ -149,7 +167,7 @@ export function played(kind: TitleKind, sourceId: string, itemId: number, now = 
        ON CONFLICT(kind, source_id, item_id) DO UPDATE SET
          updated_at = excluded.updated_at,
          hh_identity = COALESCE(excluded.hh_identity, title_choices.hh_identity)`
-    ).run(kind, sourceId, itemId, stampAfter(held, now), identity)
+    ).run(kind, sourceId, itemId, stampAfter(held, after), identity)
   })()
   try {
     listener?.()
