@@ -16,6 +16,8 @@ const { initDatabase, closeDatabase, getDb } = await import('../../src/main/stor
 const catalogRepo = await import('../../src/main/store/catalogRepo')
 const seriesRepo = await import('../../src/main/store/seriesRepo')
 const recoRepo = await import('../../src/main/store/recoRepo')
+const favoritesRepo = await import('../../src/main/store/favoritesRepo')
+const progressRepo = await import('../../src/main/store/progressRepo')
 const versionsRepo = await import('../../src/main/store/versionsRepo')
 const { backfillLanguageTags } = await import('../../src/main/store/langBackfill')
 
@@ -61,7 +63,15 @@ describe('one card per title', () => {
 
   beforeEach(() => {
     const db = getDb()
-    for (const t of ['vod_streams', 'vod_categories', 'series', 'series_categories']) {
+    for (const t of [
+      'vod_streams',
+      'vod_categories',
+      'series',
+      'series_categories',
+      'watch_progress',
+      'favorites',
+      'reco_dismissed'
+    ]) {
       db.prepare(`DELETE FROM ${t}`).run()
     }
     // Written behind the repositories' back: the lists kept are no longer right.
@@ -335,5 +345,101 @@ describe('one card per title', () => {
     expect(recoRepo.similar({ kind: 'movie', itemId: 10 }, 'default').map((i) => i.itemId)).toEqual(
       [13, 12]
     )
+  })
+
+  describe('a title dismissed, started or pinned on one copy', () => {
+    const both = ['default', 'conn-b']
+    // Dune of 2021 has two copies on the main source and one on the other.
+    const ids = (kind: 'movie' | 'series'): string[] =>
+      recoRepo.forYou({ kind }, both).map((i) => `${i.sourceId}/${i.itemId}`)
+    // What was started or pinned also says which categories « Pour toi » picks from: whether
+    // a title is left out is asked of « Si tu aimes… », whose category is the open page's.
+    const nextTo = (kind: 'movie' | 'series', itemId: number): number[] =>
+      recoRepo.similar({ kind, itemId }, 'default').map((i) => i.itemId)
+    const saw = (kind: 'movie' | 'series', itemId: number, seriesId: number | null): void =>
+      progressRepo.saveProgress({
+        sourceId: 'conn-b',
+        kind,
+        itemId,
+        positionSecs: 600,
+        durationSecs: 6000,
+        watched: false,
+        name: 'x',
+        image: null,
+        containerExtension: null,
+        seriesId
+      })
+
+    it('suggests every title before that', () => {
+      expect(ids('movie').sort()).toEqual(['conn-b/20', 'default/10', 'default/12', 'default/13'])
+      expect(nextTo('movie', 13).sort()).toEqual([10, 12])
+    })
+
+    it('« Pas intéressé » on a lesser copy: no copy of the film is suggested', () => {
+      recoRepo.dismiss('movie', 11, 'default')
+      expect(ids('movie').sort()).toEqual(['conn-b/20', 'default/12', 'default/13'])
+      // Until it is reset.
+      recoRepo.resetDismissed()
+      expect(ids('movie')).toContain('default/10')
+    })
+
+    it('started, or pinned, at the other provider', () => {
+      saw('movie', 10, null)
+      expect(nextTo('movie', 13)).toEqual([12])
+      getDb().prepare('DELETE FROM watch_progress').run()
+      expect(nextTo('movie', 13).sort()).toEqual([10, 12])
+      favoritesRepo.addFavorite({
+        sourceId: 'conn-b',
+        kind: 'movie',
+        itemId: 10,
+        name: 'Dune (2021)',
+        image: null,
+        containerExtension: null,
+        categoryId: 'vost'
+      })
+      expect(nextTo('movie', 13)).toEqual([12])
+    })
+
+    it('leaves alone the film another provider has under the same number', () => {
+      // Number 20 is « Heat » on the other source only; here it is another film.
+      catalogRepo.upsertStreams([film(20, 'Alien (1979)')], 'default')
+      expect(nextTo('movie', 13).sort()).toEqual([10, 12, 20])
+      recoRepo.dismiss('movie', 20, 'conn-b')
+      expect(nextTo('movie', 13).sort()).toEqual([10, 12, 20])
+    })
+
+    it('leaves alone the series that has the number of a pinned or dismissed film', () => {
+      seriesRepo.upsertSeries([show(1, 'FR - Severance (2022)'), show(3, 'Dark (2017)')], 'default')
+      favoritesRepo.addFavorite({
+        sourceId: 'default',
+        kind: 'movie',
+        itemId: 1,
+        name: 'x',
+        image: null,
+        containerExtension: null,
+        categoryId: null
+      })
+      recoRepo.dismiss('movie', 1, 'default')
+      expect(nextTo('series', 3)).toEqual([1])
+    })
+
+    it('a film not grouped yet is left out for itself only', () => {
+      getDb().prepare(`UPDATE vod_streams SET group_key = ''`).run()
+      recoRepo.dismiss('movie', 11, 'default')
+      expect(ids('movie')).not.toContain('default/11')
+      expect(ids('movie')).toContain('default/10')
+    })
+
+    it('does the same for a series, by the series of the episode watched', () => {
+      seriesRepo.upsertSeries([show(1, 'FR - Severance (2022)'), show(3, 'Dark (2017)')], 'default')
+      seriesRepo.upsertSeries([show(7, 'Severance (2022) VOSTFR')], 'conn-b')
+      expect(nextTo('series', 3)).toEqual([1])
+      saw('series', 9001, 7)
+      expect(nextTo('series', 3)).toEqual([])
+      getDb().prepare('DELETE FROM watch_progress').run()
+      expect(nextTo('series', 3)).toEqual([1])
+      recoRepo.dismiss('series', 7, 'conn-b')
+      expect(nextTo('series', 3)).toEqual([])
+    })
   })
 })

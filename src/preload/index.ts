@@ -177,6 +177,10 @@ const api: RendererApi = {
       invoke(InvokeChannels.CATALOG_GET_INFO, { streamId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_GET_INFO>>
       >,
+    versions: (streamId, sourceId, sourceScope) =>
+      invoke(InvokeChannels.CATALOG_VERSIONS, { streamId, sourceId, sourceScope }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.CATALOG_VERSIONS>>
+      >,
     analyzeFile: (streamId, sourceId) =>
       invoke(InvokeChannels.CATALOG_ANALYZE_FILE, { streamId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.CATALOG_ANALYZE_FILE>>
@@ -210,6 +214,10 @@ const api: RendererApi = {
     getInfo: (seriesId, sourceId) =>
       invoke(InvokeChannels.SERIES_GET_INFO, { seriesId, sourceId }) as Promise<
         Result<IpcResponse<typeof InvokeChannels.SERIES_GET_INFO>>
+      >,
+    versions: (seriesId, sourceId, sourceScope) =>
+      invoke(InvokeChannels.SERIES_VERSIONS, { seriesId, sourceId, sourceScope }) as Promise<
+        Result<IpcResponse<typeof InvokeChannels.SERIES_VERSIONS>>
       >,
     episodeNeighbors: (seriesId, episodeId, sourceId) =>
       invoke(InvokeChannels.SERIES_EPISODE_NEIGHBORS, { seriesId, episodeId, sourceId }) as Promise<

@@ -32,6 +32,7 @@ import { initConnectionLocks, listConnectionProfiles } from './secrets/connectio
 import { downloadManager } from './downloads/DownloadManager'
 import { playerController } from './player/PlayerController'
 import { createProgressSink } from './player/progressTracker'
+import * as titleChoicesRepo from './store/titleChoicesRepo'
 import { addRecording, backfillLibraryOnce } from './library/libraryFeed'
 import { refreshLibraryCatalog } from './ipc/handlers'
 import { attachLibraryProbe, kickLibraryProbe, stopLibraryProbe } from './library/libraryProbe'
@@ -342,7 +343,7 @@ if (!gotLock) {
       }
     }
     playerController.attach(playerEmit)
-    playerController.attachProgress(createProgressSink(rawEmit))
+    playerController.attachProgress(createProgressSink(rawEmit, titleChoicesRepo.played))
     playerController.attachRecordingSink(addRecording)
 
     const launchFlags = parseLaunchFlags(process.argv)

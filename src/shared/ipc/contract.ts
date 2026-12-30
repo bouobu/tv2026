@@ -38,6 +38,7 @@ import type {
   RefreshCatalogResult,
   SearchRequest,
   VodCategory,
+  TitleVersions,
   VodInfo,
   FileCheckResult,
   VodStream
@@ -158,6 +159,10 @@ export interface IpcContract {
   [InvokeChannels.CATALOG_LIST_CATEGORIES]: { request: { sourceScope?: SourceScope } | void; response: VodCategory[] }
   [InvokeChannels.CATALOG_LIST_STREAMS]: { request: ListStreamsRequest; response: Page<VodStream> }
   [InvokeChannels.CATALOG_GET_INFO]: { request: { streamId: number; sourceId?: string }; response: VodInfo }
+  [InvokeChannels.CATALOG_VERSIONS]: {
+    request: { streamId: number; sourceId?: string; sourceScope?: SourceScope }
+    response: TitleVersions<VodStream>
+  }
   [InvokeChannels.CATALOG_CHECK_FILE]: {
     request: { streamId: number; manual?: boolean; sourceId?: string }
     response: FileCheckResult
@@ -173,6 +178,10 @@ export interface IpcContract {
   [InvokeChannels.SERIES_LIST_CATEGORIES]: { request: { sourceScope?: SourceScope } | void; response: SeriesCategory[] }
   [InvokeChannels.SERIES_LIST]: { request: ListSeriesRequest; response: Page<SeriesStream> }
   [InvokeChannels.SERIES_GET_INFO]: { request: { seriesId: number; sourceId?: string }; response: SeriesInfo }
+  [InvokeChannels.SERIES_VERSIONS]: {
+    request: { seriesId: number; sourceId?: string; sourceScope?: SourceScope }
+    response: TitleVersions<SeriesStream>
+  }
   [InvokeChannels.SERIES_EPISODE_NEIGHBORS]: {
     request: { seriesId: number; episodeId: number; sourceId?: string }
     response: EpisodeNeighbors

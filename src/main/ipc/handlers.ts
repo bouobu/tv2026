@@ -70,7 +70,8 @@ import {
   recoRepo,
   downloadsRepo,
   remindersRepo,
-  libraryRepo
+  libraryRepo,
+  titleChoicesRepo
 } from '../store'
 import { reminderScheduler } from '../reminders/ReminderScheduler'
 import { recordingController } from '../player/RecordingController'
@@ -760,6 +761,18 @@ export const handlers: IpcHandlers = {
     }
   },
 
+  [InvokeChannels.CATALOG_VERSIONS]: (req) => {
+    assert(isObject(req), 'request must be an object')
+    const sourceId = resolveRequestSourceId(req)
+    const versions = catalogRepo.listVersions(
+      requireInt(req, 'streamId'),
+      sourceId,
+      resolveRequestSourceIds(req)
+    )
+    const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.streamId }))
+    return ok({ versions, watched: titleChoicesRepo.lastPlayedAmong('movie', copies) })
+  },
+
   [InvokeChannels.CATALOG_ANALYZE_FILE]: async (req) => {
     assert(isObject(req), 'request must be an object')
     const streamId = requireInt(req, 'streamId')
@@ -831,6 +844,18 @@ export const handlers: IpcHandlers = {
         resolveRequestSourceIds(req)
       )
     )
+  },
+
+  [InvokeChannels.SERIES_VERSIONS]: (req) => {
+    assert(isObject(req), 'request must be an object')
+    const sourceId = resolveRequestSourceId(req)
+    const versions = seriesRepo.listVersions(
+      requireInt(req, 'seriesId'),
+      sourceId,
+      resolveRequestSourceIds(req)
+    )
+    const copies = versions.map((v) => ({ sourceId: v.sourceId ?? sourceId, id: v.seriesId }))
+    return ok({ versions, watched: titleChoicesRepo.lastPlayedAmong('series', copies) })
   },
 
   [InvokeChannels.SERIES_GET_INFO]: async (req) => {

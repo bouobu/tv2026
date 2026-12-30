@@ -33,6 +33,22 @@ describe('the player’s reports', () => {
     })
   })
 
+  it('names the copy that starts as its title’s version: a film, or the series of an episode', () => {
+    const versions: string[] = []
+    const s = createProgressSink(
+      () => undefined,
+      (kind, sourceId, itemId) => versions.push(`${kind}/${sourceId}/${itemId}`)
+    )
+    s.started(film({ sourceId: 'conn-b' }))
+    s.started(film({ sourceId: 'conn-b', mediaKind: 'series', streamId: 70, seriesId: 3 }))
+    expect(versions).toEqual(['movie/conn-b/7', 'series/conn-b/3'])
+    // Nothing to name: an episode without its series, a file from an unknown source, a channel.
+    s.started(film({ sourceId: 'conn-b', mediaKind: 'series', streamId: 70 }))
+    s.started(film())
+    s.started(film({ sourceId: 'conn-b', mediaKind: 'archive' }))
+    expect(versions).toHaveLength(2)
+  })
+
   it('saves nothing when a player left paused is closed: no new viewing', () => {
     const req = film()
     sink.started(req)

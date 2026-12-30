@@ -65,6 +65,15 @@ export interface VodStream {
 }
 
 /**
+ * The copies of a title its page offers under « Version », the best first, and the one last
+ * watched among them (null: none was played yet).
+ */
+export interface TitleVersions<T> {
+  versions: T[]
+  watched: { sourceId: string; id: number } | null
+}
+
+/**
  * Outcome of checking a movie file's real size before downloading
  * (1-byte Range request on the media endpoint, see main/quality/fileProbe).
  */

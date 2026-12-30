@@ -35,6 +35,7 @@ import type {
   RefreshCatalogResult,
   SearchRequest,
   VodCategory,
+  TitleVersions,
   VodInfo,
   FileCheckResult,
   VodStream
@@ -158,6 +159,12 @@ export interface CatalogApi {
   listCategories(sourceScope?: SourceScope): Promise<Result<VodCategory[]>>
   listStreams(req: ListStreamsRequest): Promise<Result<Page<VodStream>>>
   getInfo(streamId: number, sourceId?: string): Promise<Result<VodInfo>>
+  /** The copies of this film's title among the sources shown, and the one last watched. */
+  versions(
+    streamId: number,
+    sourceId?: string,
+    sourceScope?: SourceScope
+  ): Promise<Result<TitleVersions<VodStream>>>
   /**
    * Real file size + quality inputs. Served from the local cache when already
    * known; otherwise probes the provider unless the setting is off and
@@ -174,6 +181,12 @@ export interface SeriesApi {
   listCategories(sourceScope?: SourceScope): Promise<Result<SeriesCategory[]>>
   list(req: ListSeriesRequest): Promise<Result<Page<SeriesStream>>>
   getInfo(seriesId: number, sourceId?: string): Promise<Result<SeriesInfo>>
+  /** The copies of this series' title among the sources shown, and the one last watched. */
+  versions(
+    seriesId: number,
+    sourceId?: string,
+    sourceScope?: SourceScope
+  ): Promise<Result<TitleVersions<SeriesStream>>>
   /** Episodes before / after one episode (from the series info). */
   episodeNeighbors(
     seriesId: number,

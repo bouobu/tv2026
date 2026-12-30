@@ -404,7 +404,10 @@ export class PlayerController {
     try {
       this.progress?.started(req)
     } catch (e) {
-      appLog.warn('player', `Chaîne récente non enregistrée : ${describeError(e)}`)
+      appLog.warn(
+        'player',
+        `Début de lecture non enregistré (chaîne récente, version du titre) : ${describeError(e)}`
+      )
     }
     this.setState('loading', {
       source: req.kind,

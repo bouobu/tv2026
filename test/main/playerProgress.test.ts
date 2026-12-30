@@ -210,7 +210,7 @@ describe('PlayerController — watch progress', () => {
   it('saves a paused film at the pause, and nothing when the player is closed hours later', async () => {
     saved.length = 0
     const real = new PlayerController()
-    real.attachProgress(createProgressSink(() => undefined))
+    real.attachProgress(createProgressSink(() => undefined, null))
     try {
       await real.play(MOVIE)
       const ipc = h.ipcs.at(-1)!

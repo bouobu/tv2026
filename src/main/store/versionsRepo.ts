@@ -260,6 +260,56 @@ export function copiesSql(table: VersionsTable, alias: string, count: number): s
              WHERE v.group_key = ${alias}.group_key AND v.source_id IN (${marks})) END`
 }
 
+/**
+ * WHERE and ORDER BY listing, for the row (`source`, `id`) of `table` named `alias`, the
+ * copies of its title among `count` sources: what the title's page offers. In the order a
+ * grid chooses in (see bestCopiesSql), so the first is the grid's card. The row itself is
+ * always listed, even from a source not shown or not grouped yet: a page opened from the
+ * downloads or the history names a copy.
+ * Parameters: source, id, the sources, source, id, the main source.
+ */
+export function versionsOfSql(table: VersionsTable, alias: string, count: number): string {
+  const id = SHAPE[table].id
+  const a = alias
+  const marks = Array.from({ length: count }, () => '?').join(', ')
+  return `WHERE ((${a}.group_key != ''
+                  AND ${a}.group_key = (SELECT o.group_key FROM ${table} o
+                                        WHERE o.source_id = ? AND o.${id} = ?)
+                  AND ${a}.source_id IN (${marks}))
+                 OR (${a}.source_id = ? AND ${a}.${id} = ?))
+          ORDER BY ${a}.version_rank DESC, (${a}.source_id = ?) DESC, ${a}.source_id, ${a}.${id}`
+}
+
+/** One copy of a title: its source and its id there. */
+export interface CopyRef {
+  sourceId: string
+  id: number
+}
+
+/**
+ * Every copy of the title of (`sourceId`, `id`), over all the sources, itself included (even
+ * when the catalogue no longer has it, or has not grouped it).
+ */
+export function copiesOf(
+  conn: Database.Database,
+  table: VersionsTable,
+  sourceId: string,
+  id: number
+): CopyRef[] {
+  const col = SHAPE[table].id
+  const rows = conn
+    .prepare(
+      `SELECT t.source_id AS sourceId, t.${col} AS id FROM ${table} t
+       WHERE t.group_key != ''
+         AND t.group_key = (SELECT o.group_key FROM ${table} o
+                            WHERE o.source_id = ? AND o.${col} = ?)`
+    )
+    .all(sourceId, id) as CopyRef[]
+  return rows.some((r) => r.sourceId === sourceId && r.id === id)
+    ? rows
+    : [...rows, { sourceId, id }]
+}
+
 /** Sort by title: the clean title the copies share, not "FR - …" as the provider lists it. */
 export function titleOrderSql(alias: string): string {
   const a = alias ? `${alias}.` : ''

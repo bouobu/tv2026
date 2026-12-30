@@ -15,6 +15,7 @@ import { isActiveReminderStatus, resumeStart, relayCommand, isRelayState } from 
 import { api, describeError, unwrap } from './lib/ipc'
 import { DownloadsProvider, useDownloads } from './lib/downloads'
 import { useConnectionBusy } from './lib/connectionLock'
+import { latestOnly } from './lib/latestOnly'
 import { useChangelogStatus } from './lib/changelog'
 import { ToastProvider, useToast } from './lib/toast'
 import { ConnectionsProvider, useConnections } from './lib/connections'
@@ -49,7 +50,7 @@ import { SeriesDetail } from './features/series/SeriesDetail'
 import { LiveScreen } from './features/live/LiveScreen'
 import { DownloadsScreen } from './features/downloads/DownloadsScreen'
 import { LibraryScreen } from './features/library/LibraryScreen'
-import { displayName } from '@shared/displayName'
+import { copyToOpen, displayName } from '@shared/displayName'
 import { SettingsScreen } from './features/settings/SettingsScreen'
 import { ScheduledScreen } from './features/reminders/ScheduledScreen'
 import { ConflictDialog } from './features/reminders/ConflictDialog'
@@ -182,7 +183,7 @@ function AppShell(): ReactElement {
   const { items } = useDownloads()
   const busy = useConnectionBusy()
   const toast = useToast()
-  const { connections, reload: reloadConnections } = useConnections()
+  const { connections, scope, reload: reloadConnections } = useConnections()
   const { reload: reloadFavorites } = useFavorites()
   const { reminders } = useReminders()
   const progress = useProgress()
@@ -292,6 +293,44 @@ function AppShell(): ReactElement {
       })
     },
     [progress]
+  )
+
+  // A card stands for a title: its page opens on the version last watched, the card's own
+  // copy otherwise. Asked before opening, so that the provider is asked about one copy only.
+  // The last card clicked wins, and a late answer opens nothing over another screen, page,
+  // search or video chosen meanwhile.
+  const [opening] = useState(latestOnly)
+  useEffect(
+    () => opening.drop(),
+    [opening, route, selected, selectedSeries, globalQuery, playRequest]
+  )
+  const openMovie = useCallback(
+    (stream: VodStream) => {
+      const wanted = opening.ask()
+      const open = (s: VodStream): void => {
+        if (wanted()) setSelected(s)
+      }
+      if (stream.versionCount === 1) return open(stream)
+      api()
+        .catalog.versions(stream.streamId, stream.sourceId, scope)
+        .then((r) => open(copyToOpen(stream, r.ok ? r.data : null, (v) => v.streamId)))
+        .catch(() => open(stream))
+    },
+    [opening, scope]
+  )
+  const openSeries = useCallback(
+    (series: SeriesStream) => {
+      const wanted = opening.ask()
+      const open = (s: SeriesStream): void => {
+        if (wanted()) setSelectedSeries(s)
+      }
+      if (series.versionCount === 1) return open(series)
+      api()
+        .series.versions(series.seriesId, series.sourceId, scope)
+        .then((r) => open(copyToOpen(series, r.ok ? r.data : null, (v) => v.seriesId)))
+        .catch(() => open(series))
+    },
+    [opening, scope]
   )
 
   const handlePlay = useCallback(
@@ -692,8 +731,8 @@ function AppShell(): ReactElement {
                   // A catalogue refresh remounts it, like the other kept-alive screens.
                   key={catalogEpoch}
                   onResume={handleResume}
-                  onOpenMovie={setSelected}
-                  onOpenSeries={setSelectedSeries}
+                  onOpenMovie={openMovie}
+                  onOpenSeries={openSeries}
                   onPlayChannel={handlePlayChannel}
                   onSeeLive={() => navigate('live')}
                 />
@@ -704,8 +743,8 @@ function AppShell(): ReactElement {
                 <SearchScreen
                   query={globalQuery}
                   onQueryChange={setGlobalQuery}
-                  onSelectMovie={setSelected}
-                  onSelectSeries={setSelectedSeries}
+                  onSelectMovie={openMovie}
+                  onSelectSeries={openSeries}
                   onPlayChannel={handlePlayChannel}
                   onPlayArchive={handlePlayArchive}
                   onSeeAll={seeAll}
@@ -717,7 +756,7 @@ function AppShell(): ReactElement {
                 <CatalogScreen
                   key={`${catalogEpoch}:${seedFor('catalog')}`}
                   initialQuery={seedFor('catalog')}
-                  onSelectMovie={setSelected}
+                  onSelectMovie={openMovie}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />
@@ -728,7 +767,7 @@ function AppShell(): ReactElement {
                 <SeriesScreen
                   key={`${catalogEpoch}:${seedFor('series')}`}
                   initialQuery={seedFor('series')}
-                  onSelectSeries={setSelectedSeries}
+                  onSelectSeries={openSeries}
                   onResume={handleResume}
                   onGoToSettings={() => setRoute('settings')}
                 />
@@ -819,13 +858,17 @@ function AppShell(): ReactElement {
           stream={selected}
           onClose={() => setSelected(null)}
           onPlay={handlePlay}
-          onOpenMovie={setSelected}
+          onOpenMovie={openMovie}
+          onPickVersion={setSelected}
         />
       )}
 
       {selectedSeries && (
         <SeriesDetail
+          // Another version is a new page, as for a movie.
+          key={`${selectedSeries.sourceId ?? 'default'}:${selectedSeries.seriesId}`}
           series={selectedSeries}
+          onPickVersion={setSelectedSeries}
           onClose={() => setSelectedSeries(null)}
           onPlayEpisode={(episode, seriesName, fromStart) =>
             handlePlayEpisode(selectedSeries, episode, seriesName, fromStart)

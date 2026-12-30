@@ -24,6 +24,7 @@ import {
   regroupTable,
   bestCopies,
   catalogueWritten,
+  versionsOfSql,
   titleOrderSql
 } from './versionsRepo'
 
@@ -352,6 +353,28 @@ export function getSeries(seriesId: number, sourceId = DEFAULT_SOURCE_ID): Serie
     .prepare('SELECT * FROM series WHERE source_id = ? AND series_id = ?')
     .get(sourceId, seriesId) as SeriesRow | undefined
   return row ? mapSeries(row) : null
+}
+
+/**
+ * The copies of a series' title among the sources shown, the best first: what its page
+ * offers under « Version ». The series itself is always one of them.
+ */
+export function listVersions(
+  seriesId: number,
+  sourceId = DEFAULT_SOURCE_ID,
+  sourceIds?: readonly string[]
+): SeriesStream[] {
+  const shown = normalizeSourceIds(sourceIds)
+  const ids = shown.length > 0 ? shown : [sourceId]
+  const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
+  const rows = getDb()
+    .prepare(
+      `SELECT series.*, ${copiesSql('series', 'series', ids.length)} AS copies
+       FROM series
+       ${versionsOfSql('series', 'series', ids.length)}`
+    )
+    .all(...ids, sourceId, seriesId, ...ids, sourceId, seriesId, main) as SeriesRow[]
+  return rows.map(mapSeries)
 }
 
 // --- info cache ---

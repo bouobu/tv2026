@@ -733,6 +733,32 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE series ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 1;
       CREATE INDEX IF NOT EXISTS idx_series_group ON series(group_key);
     `
+  },
+  {
+    version: 21,
+    description:
+      'the version of a film or series last watched, one row per copy played (as the Android app keeps it)',
+    up: /* sql */ `
+      -- A title has several copies (migration 20); its page opens on the one watched last.
+      -- One row per copy played: the title's version is the copy with the latest
+      -- updated_at among its copies (see src/main/store/titleChoicesRepo.ts).
+      --   kind         'movie' (item_id = stream_id) or 'series' (item_id = series_id);
+      --   updated_at   when the copy was last started, in milliseconds;
+      --   subtitle, audio, subtitle_at, audio_at
+      --                the languages last chosen while watching it and when, as the Android
+      --                app keeps them; this app does not fill them yet.
+      CREATE TABLE IF NOT EXISTS title_choices (
+        kind        TEXT    NOT NULL,
+        source_id   TEXT    NOT NULL,
+        item_id     INTEGER NOT NULL,
+        subtitle    TEXT,
+        audio       TEXT,
+        updated_at  INTEGER NOT NULL,
+        subtitle_at INTEGER NOT NULL DEFAULT 0,
+        audio_at    INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (kind, source_id, item_id)
+      );
+    `
   }
 ]
 

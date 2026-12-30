@@ -31,7 +31,14 @@ const SAME_PLACE_SECS = 2
 /** A start lands on the key frame before the resume point: no further back than this. */
 const LANDING_BACK_SECS = 30
 
-export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
+/** A film or a series starts playing on one of its copies (see store/titleChoicesRepo.ts). */
+export type TitlePlayed = (kind: 'movie' | 'series', sourceId: string, itemId: number) => void
+
+export function createProgressSink(
+  emit: EventEmitterFn,
+  /** Not optional: without it the pages quietly stop opening on the copy watched last. */
+  titlePlayed: TitlePlayed | null
+): PlaybackProgressSink {
   const changed = (): void => emit(EventChannels.PROGRESS_CHANGED, {})
   const snapshot = (
     req: PlayRequest,
@@ -71,6 +78,13 @@ export function createProgressSink(emit: EventEmitterFn): PlaybackProgressSink {
         at: typeof req.startSecs === 'number' && req.startSecs > 0 ? req.startSecs : 0
       }
       landing = true
+      // The copy that starts is its title's version from now on: its page opens on it. An
+      // episode names its series; a file whose source is not known names nothing.
+      const kind = req.mediaKind ?? 'movie'
+      const copy = kind === 'movie' ? req.streamId : kind === 'series' ? req.seriesId : null
+      if (titlePlayed && copy != null && req.sourceId && (kind === 'movie' || kind === 'series')) {
+        titlePlayed(kind, req.sourceId, copy)
+      }
       if (req.mediaKind !== 'live' || req.streamId == null) return
       progressRepo.saveProgress({
         ...snapshot(req, 'live'),

@@ -203,21 +203,45 @@ export function onePerTitle<T extends Ranked>(rows: T[], main?: string): T[] {
   return out
 }
 
-/** Titles to leave out: started, pinned or dismissed (same source only). */
+/**
+ * The titles (group keys) of what was started, pinned or dismissed, whichever copy it was
+ * done on: « Pas intéressé » on the 4K copy is said of the film, not of that file. Read from
+ * the three small tables towards the catalogue (CROSS JOIN keeps that order), once a query.
+ */
+function touchedTitles(kind: RecoKind): string {
+  const [table, id, played] =
+    kind === 'movie'
+      ? ['vod_streams', 'stream_id', 'item_id']
+      : ['series', 'series_id', 'series_id']
+  return `
+    SELECT o.group_key
+      FROM (SELECT source_id, ${played} AS id FROM watch_progress WHERE kind = '${kind}'
+            UNION SELECT source_id, item_id FROM favorites WHERE kind = '${kind}'
+            UNION SELECT source_id, item_id FROM reco_dismissed WHERE kind = '${kind}') t
+     CROSS JOIN ${table} o
+     WHERE o.source_id = t.source_id AND o.${id} = t.id`
+}
+
+/**
+ * Titles to leave out: started, pinned or dismissed, on this copy or on another one. The
+ * copy itself is asked apart: a row not grouped yet ('') has no title to be known by.
+ */
 const EXCLUDE_MOVIES = `
   NOT EXISTS (SELECT 1 FROM watch_progress p
                WHERE p.source_id = v.source_id AND p.kind = 'movie' AND p.item_id = v.stream_id)
   AND NOT EXISTS (SELECT 1 FROM favorites f
                WHERE f.source_id = v.source_id AND f.kind = 'movie' AND f.item_id = v.stream_id)
   AND NOT EXISTS (SELECT 1 FROM reco_dismissed d
-               WHERE d.source_id = v.source_id AND d.kind = 'movie' AND d.item_id = v.stream_id)`
+               WHERE d.source_id = v.source_id AND d.kind = 'movie' AND d.item_id = v.stream_id)
+  AND (v.group_key = '' OR v.group_key NOT IN (${touchedTitles('movie')}))`
 const EXCLUDE_SERIES = `
   NOT EXISTS (SELECT 1 FROM watch_progress p
                WHERE p.source_id = s.source_id AND p.kind = 'series' AND p.series_id = s.series_id)
   AND NOT EXISTS (SELECT 1 FROM favorites f
                WHERE f.source_id = s.source_id AND f.kind = 'series' AND f.item_id = s.series_id)
   AND NOT EXISTS (SELECT 1 FROM reco_dismissed d
-               WHERE d.source_id = s.source_id AND d.kind = 'series' AND d.item_id = s.series_id)`
+               WHERE d.source_id = s.source_id AND d.kind = 'series' AND d.item_id = s.series_id)
+  AND (s.group_key = '' OR s.group_key NOT IN (${touchedTitles('series')}))`
 
 /*
  * ORDER BY uses the bare columns (no COALESCE) so SQLite can walk

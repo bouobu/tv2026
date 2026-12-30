@@ -509,7 +509,7 @@ describe('fichier de la Bibliothèque : la progression suit sa source', () => {
     const played = play.mock.calls[0]![0]
     play.mockRestore()
     master.mockRestore()
-    createProgressSink(vi.fn()).position({ ...played, mediaKind: 'series' }, 700, 1500, {
+    createProgressSink(vi.fn(), null).position({ ...played, mediaKind: 'series' }, 700, 1500, {
       ended: false,
       final: true
     })
@@ -530,7 +530,7 @@ describe('fichier de la Bibliothèque : la progression suit sa source', () => {
     // Une position d'avant (sans source) reste reprise tant que rien de plus récent n'existe.
     orphanRow('default', 300)
     expect(read()).toBe(300)
-    createProgressSink(vi.fn()).position(
+    createProgressSink(vi.fn(), null).position(
       {
         kind: 'local',
         mediaKind: 'series',

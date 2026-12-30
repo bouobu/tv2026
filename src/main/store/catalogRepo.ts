@@ -29,6 +29,7 @@ import {
   regroupTable,
   bestCopies,
   catalogueWritten,
+  versionsOfSql,
   titleOrderSql
 } from './versionsRepo'
 
@@ -362,6 +363,27 @@ export function getStream(streamId: number, sourceId = DEFAULT_SOURCE_ID): VodSt
     )
     .get(sourceId, streamId) as StreamRow | undefined
   return row ? mapStream(row) : null
+}
+
+/**
+ * The copies of a film's title among the sources shown, the best first: what its page
+ * offers under « Version ». The film itself is always one of them.
+ */
+export function listVersions(
+  streamId: number,
+  sourceId = DEFAULT_SOURCE_ID,
+  sourceIds?: readonly string[]
+): VodStream[] {
+  const shown = normalizeSourceIds(sourceIds)
+  const ids = shown.length > 0 ? shown : [sourceId]
+  const main = currentSourceOrder()[0] ?? DEFAULT_SOURCE_ID
+  const rows = getDb()
+    .prepare(
+      `${streamSelect(` ${copiesSql('vod_streams', 's', ids.length)} AS copies,`)}
+       ${versionsOfSql('vod_streams', 's', ids.length)}`
+    )
+    .all(...ids, sourceId, streamId, ...ids, sourceId, streamId, main) as StreamRow[]
+  return rows.map(mapStream)
 }
 
 export function searchStreams(

@@ -48,6 +48,7 @@ export const InvokeChannels = {
   CATALOG_LIST_CATEGORIES: 'catalog:listCategories',
   CATALOG_LIST_STREAMS: 'catalog:listStreams',
   CATALOG_GET_INFO: 'catalog:getInfo',
+  CATALOG_VERSIONS: 'catalog:versions', // the copies of a film's title, for its page
   CATALOG_CHECK_FILE: 'catalog:checkFile', // real file size via a 1-byte request (quality check)
   CATALOG_ANALYZE_FILE: 'catalog:analyzeFile', // real resolution + codec (mpv reads the first frame)
   CATALOG_SEARCH: 'catalog:search',
@@ -57,6 +58,7 @@ export const InvokeChannels = {
   SERIES_LIST_CATEGORIES: 'series:listCategories',
   SERIES_LIST: 'series:list',
   SERIES_GET_INFO: 'series:getInfo',
+  SERIES_VERSIONS: 'series:versions', // the copies of a series' title, for its page
   SERIES_EPISODE_NEIGHBORS: 'series:episodeNeighbors', // previous / next episode
 
   SERIES_SEARCH: 'series:search',
