@@ -129,6 +129,26 @@ describe('the providers of this PC, as the household sees them', () => {
     expect(store.listHouseholdAccounts()[0]!.identity).toBe(idOther)
   })
 
+  it('knows the account of a connection before any household looked at it: what is watched says its provider', () => {
+    // A PC on its own: nothing was ever listed for a household, no identity is written.
+    store.syncMasterXtreamFromLegacy(HOME)
+    expect(store.householdIdentities()).toEqual([])
+    expect(store.accountIdentity('default')).toBe(idHome)
+    // Disconnected, then another provider typed in the same connection.
+    store.syncMasterXtreamFromLegacy(null)
+    expect(store.accountIdentity('default')).toBeNull()
+    store.syncMasterXtreamFromLegacy(OTHER)
+    expect(store.accountIdentity('default')).toBe(idOther)
+    // Once written down, the identity stays whatever the address becomes.
+    store.listHouseholdAccounts()
+    add('Salon', { ...OTHER, baseUrl: 'http://new.example', password: '' }, 'default')
+    expect(store.accountIdentity('default')).toBe(idOther)
+    expect(store.accountIdentity('no-such-connection')).toBeNull()
+    // An unreadable file is said, not taken for « no account ».
+    writeFileSync(file, '{ not json')
+    expect(() => store.accountIdentity('default')).toThrow()
+  })
+
   it('tells which connection stands for which provider, without opening a password', () => {
     const salon = add('Salon', HOME, 'default')
     const odd = add('Bizarre', { ...HOME, baseUrl: 'http://my_panel.example' })

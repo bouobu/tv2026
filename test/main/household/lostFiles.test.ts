@@ -112,7 +112,8 @@ class Rows implements MediaStore {
       seriesId: null,
       hhProgress: null,
       hhProgressFp: null,
-      hhWatched: null
+      hhWatched: null,
+      hhIdentity: null
     })
   }
 }

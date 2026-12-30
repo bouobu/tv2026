@@ -40,6 +40,7 @@ const film = (over: Partial<MediaRow> = {}): MediaRow => ({
   hhProgress: '{"pos":754500}',
   hhProgressFp: '754.5|5400.123',
   hhWatched: null,
+  hhIdentity: ACC,
   ...over
 })
 
@@ -65,6 +66,7 @@ describe('watch_progress, as the household sync sees it', () => {
   beforeEach(() => {
     getDb().exec('DELETE FROM watch_progress')
     repo.onProgressWritten(null)
+    repo.onProgressAccount(null)
   })
 
   afterAll(() => {
@@ -187,6 +189,68 @@ describe('watch_progress, as the household sync sees it', () => {
     expect(repo.householdMedia.get('default', 'movie', 8)).toBeNull()
     repo.removeProgress('movie', 7, 'default')
     expect(repo.householdMedia.all()).toEqual([])
+  })
+
+  it('says which account a film was watched on, and starts anew a row another provider left', () => {
+    const OTHER = 'ffffffffffffffffffffffff'
+    let account: string | null = ACC
+    repo.onProgressAccount((sourceId) => (sourceId === 'default' ? account : null))
+    watch(7, 300)
+    expect(repo.householdMedia.get('default', 'movie', 7)?.hhIdentity).toBe(ACC)
+    // The household's texts of that film, then more of it watched: they stay.
+    repo.householdMedia.put(film({ hhWatched: '{"at":1}' }))
+    watch(7, 400)
+    expect(repo.householdMedia.get('default', 'movie', 7)).toMatchObject({
+      hhIdentity: ACC,
+      hhProgress: '{"pos":754500}',
+      hhWatched: '{"at":1}',
+      image: 'https://img.example/p.jpg'
+    })
+    // The account can't be read for a moment: the row keeps what it said.
+    account = null
+    watch(7, 450)
+    expect(repo.householdMedia.get('default', 'movie', 7)).toMatchObject({
+      hhIdentity: ACC,
+      hhWatched: '{"at":1}'
+    })
+    // The connection was given another provider; its film 7 is another film.
+    account = OTHER
+    watch(7, 90)
+    expect(repo.householdMedia.get('default', 'movie', 7)).toMatchObject({
+      positionSecs: 90,
+      hhIdentity: OTHER,
+      hhProgress: null,
+      hhProgressFp: null,
+      hhWatched: null,
+      image: null,
+      ext: null,
+      durationSecs: null
+    })
+    // A live channel says no account.
+    repo.saveProgress({
+      sourceId: 'default',
+      kind: 'live',
+      itemId: 3,
+      positionSecs: 0,
+      durationSecs: null,
+      watched: false,
+      name: 'Chaîne',
+      image: null,
+      containerExtension: null,
+      seriesId: null
+    })
+    expect(
+      getDb().prepare(`SELECT hh_identity FROM watch_progress WHERE kind = 'live'`).get()
+    ).toEqual({ hh_identity: null })
+    // A lookup that throws never gets in the way of saving.
+    repo.onProgressAccount(() => {
+      throw new Error('the connections file cannot be read')
+    })
+    watch(9, 120)
+    expect(repo.householdMedia.get('default', 'movie', 9)).toMatchObject({
+      positionSecs: 120,
+      hhIdentity: null
+    })
   })
 
   it('un-marks a film without removing the resume point the household has for it', () => {

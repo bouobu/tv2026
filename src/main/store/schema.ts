@@ -665,6 +665,20 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE watch_progress ADD COLUMN hh_progress_fp TEXT;
       ALTER TABLE watch_progress ADD COLUMN hh_watched TEXT;
     `
+  },
+  {
+    version: 18,
+    description:
+      '« Appareils de la maison »: each film and episode remembers the provider account it was watched on',
+    up: /* sql */ `
+      -- A row belongs to a connection, and a connection can be given another provider: what
+      -- was watched on the old one must not be told to the household under the new one.
+      -- hh_identity is the household identity of the account the row was watched on, written
+      -- when the player or a screen saves it (in a household or not). NULL for what was
+      -- watched before this column existed: such a row takes the account its connection has
+      -- the first time the household sync looks at it.
+      ALTER TABLE watch_progress ADD COLUMN hh_identity TEXT;
+    `
   }
 ]
 

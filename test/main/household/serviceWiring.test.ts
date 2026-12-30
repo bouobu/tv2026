@@ -18,6 +18,7 @@ interface Options {
 }
 const made: { options: Options; requestScan: ReturnType<typeof vi.fn> }[] = []
 let written: (() => void) | null = null
+let account: ((sourceId: string) => string | null) | null = null
 
 vi.mock('electron', () => ({
   app: { getPath: () => dir, getAppPath: () => dir, isPackaged: true },
@@ -45,6 +46,9 @@ vi.mock('@main/store', async (original) => ({
   progressRepo: {
     onProgressWritten: (fn: (() => void) | null) => {
       written = fn
+    },
+    onProgressAccount: (fn: ((sourceId: string) => string | null) | null) => {
+      account = fn
     },
     householdMedia: {
       all: () => [],
@@ -96,8 +100,14 @@ describe('the household as the app starts it', () => {
       vi.advanceTimersByTime(1000)
       expect(emitted.filter((c) => c === EventChannels.PROGRESS_CHANGED)).toHaveLength(1)
 
+      // A film saved by the player learns its provider account from the connections: none
+      // for a connection that has no account.
+      expect(account).not.toBeNull()
+      expect(account!('default')).toBeNull()
+
       stopHousehold()
       expect(written).toBeNull()
+      expect(account).toBeNull()
     } finally {
       vi.useRealTimers()
     }

@@ -744,6 +744,17 @@ export function householdIdentities(): [connection: string, identity: string][] 
 }
 
 /**
+ * The identity of the account a connection has now, written down or not: what the household
+ * would know it by. A PC that is in no household yet has none written, and what it watches
+ * must still say on which provider it was watched. null: no Xtream account there, or one
+ * whose address gives no identity. Throws when the file can't be read.
+ */
+export function accountIdentity(connectionId: string): string | null {
+  const c = loadConnectionsForHousehold().find((x) => x.id === connectionId)
+  return c ? identityFor(c) : null
+}
+
+/**
  * Saves a provider received from the household: over the account that has this identity,
  * else in a connection that is still empty, else as a new Child. null when it can't be kept
  * (no OS encryption).

@@ -47,6 +47,12 @@ export interface MediaRow {
   hhProgress: string | null
   hhProgressFp: string | null
   hhWatched: string | null
+  /**
+   * The provider account the row was watched on (its household identity), or null when
+   * nothing said so yet. A connection can be given another provider: its older rows are
+   * that other provider's films, and are not told under the new one.
+   */
+  hhIdentity: string | null
 }
 
 export interface MediaStore {
@@ -260,14 +266,37 @@ class Shared {
     }
   }
 
+  /**
+   * The account a row is told under: the one its connection has now, unless the row was
+   * watched on another (the connection was given another provider since) — then it is left
+   * out, as a row of no account is.
+   */
   identity(row: MediaRow): string | null {
     if (!Number.isInteger(row.itemId) || row.itemId < 0 || row.itemId > MAX_REMOTE_ID) return null
-    return this.ofConnection.get(row.sourceId) ?? null
+    const now = this.ofConnection.get(row.sourceId) ?? null
+    return row.hhIdentity === null || row.hhIdentity === now ? now : null
   }
 
   connection(identity: string): string | null {
     return this.ofIdentity.get(identity) ?? null
   }
+}
+
+/**
+ * A row told for the first time says which account it is told under from then on. One that
+ * said nothing (watched before this PC kept that, or while its account couldn't be read)
+ * takes the account its connection has at this look.
+ */
+function under(store: MediaStore, row: MediaRow, identity: string): MediaRow {
+  if (row.hhIdentity !== null) return row
+  const stamped = { ...row, hhIdentity: identity }
+  store.put(stamped)
+  return stamped
+}
+
+/** The row a record of `identity` may change: one left there by another provider is none. */
+function own(row: MediaRow | null, identity: string): MediaRow | null {
+  return row !== null && row.hhIdentity !== null && row.hhIdentity !== identity ? null : row
 }
 
 /**
@@ -306,9 +335,10 @@ export class ResumeSource implements SyncSource {
   private read(): Map<string, LocalValue> {
     const shared = new Shared(this.accounts)
     const out = new Map<string, LocalValue>()
-    for (const row of this.store.all()) {
-      const identity = shared.identity(row)
+    for (const stored of this.store.all()) {
+      const identity = shared.identity(stored)
       if (identity === null) continue
+      const row = under(this.store, stored, identity)
       const key = mediaKey(row.kind, identity, row.itemId)
       if (row.hhProgress !== null && row.hhProgressFp === standing(row)) {
         out.set(key, { value: row.hhProgress, updatedAt: row.updatedAt })
@@ -336,7 +366,7 @@ export class ResumeSource implements SyncSource {
     const shared = new Shared(this.accounts)
     const sourceId = shared.connection(k.identity)
     if (sourceId === null) return false
-    const row = this.store.get(sourceId, k.kind, k.itemId)
+    const row = own(this.store.get(sourceId, k.kind, k.itemId), k.identity)
     if (value === null) {
       if (row === null) return true
       if (row.watched || row.hhWatched !== null) {
@@ -385,7 +415,8 @@ export class ResumeSource implements SyncSource {
       seriesId: seriesId ?? row?.seriesId ?? null,
       hhProgress: value,
       hhProgressFp: null,
-      hhWatched: row?.hhWatched ?? null
+      hhWatched: row?.hhWatched ?? null,
+      hhIdentity: k.identity
     }
     next.hhProgressFp = standing(next)
     this.store.put(next)
@@ -411,9 +442,10 @@ export class WatchedSource implements SyncSource {
   private read(): Map<string, LocalValue> {
     const shared = new Shared(this.accounts)
     const out = new Map<string, LocalValue>()
-    for (const row of this.store.all()) {
-      const identity = shared.identity(row)
+    for (const stored of this.store.all()) {
+      const identity = shared.identity(stored)
       if (identity === null) continue
+      const row = under(this.store, stored, identity)
       const key = mediaKey(row.kind, identity, row.itemId)
       if (row.hhWatched !== null) {
         out.set(key, { value: row.hhWatched, updatedAt: row.updatedAt })
@@ -436,7 +468,7 @@ export class WatchedSource implements SyncSource {
     const shared = new Shared(this.accounts)
     const sourceId = shared.connection(k.identity)
     if (sourceId === null) return false
-    const row = this.store.get(sourceId, k.kind, k.itemId)
+    const row = own(this.store.get(sourceId, k.kind, k.itemId), k.identity)
     if (value === null) {
       if (row === null) return true
       if (row.hhProgress !== null || (!row.watched && row.positionSecs > 0)) {
@@ -468,10 +500,12 @@ export class WatchedSource implements SyncSource {
             seriesId,
             hhProgress: null,
             hhProgressFp: null,
-            hhWatched: value
+            hhWatched: value,
+            hhIdentity: k.identity
           }
         : {
             ...row,
+            hhIdentity: k.identity,
             // Shown as « Vu » unless it was started again here since. The position stays:
             // the resume point is another record, and moving it would send it as changed.
             watched:

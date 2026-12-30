@@ -143,6 +143,7 @@ class Rows implements MediaStore {
       hhProgress: old?.hhProgress ?? null,
       hhProgressFp: old?.hhProgressFp ?? null,
       hhWatched: old?.hhWatched ?? null,
+      hhIdentity: old?.hhIdentity ?? null,
       ...p
     })
   }
@@ -485,6 +486,39 @@ describe('household resume points and « Vu » marks', () => {
     expect(records.get(SyncTypes.WATCHED, FILM)?.origin).toBe('pc')
   })
 
+  it('does not tell under a new provider what was watched on the one its connection had before', async () => {
+    const NEW = 'ffffffffffffffffffffffff'
+    const { rows, accounts, records, engine } = device()
+    rows.save({ kind: 'movie', itemId: 7, positionSecs: 300, watched: false })
+    rows.save({ kind: 'movie', itemId: 8, positionSecs: 0, watched: true })
+    await engine.scan()
+    // Told once, each row says which account it was watched on.
+    expect(rows.all().map((r) => r.hhIdentity)).toEqual([ACC, ACC])
+    // « Effacer », then another provider typed in the same connection.
+    accounts.list = [['default', NEW]]
+    await engine.scan()
+    const keys = [...records.all(SyncTypes.PROGRESS), ...records.all(SyncTypes.WATCHED)]
+    expect(keys.filter((r) => r.key.includes(NEW)), 'nothing under the new provider').toEqual([])
+    expect(rows.all().map((r) => r.hhIdentity), 'the rows stay the old provider’s').toEqual([
+      ACC,
+      ACC
+    ])
+    // The new provider's own film 7, started on another device: it takes the place.
+    const text = encodeProgress({ ...PROGRESS[0]!, pos: 60_000, at: 8000 })
+    await engine.merge([rec(SyncTypes.PROGRESS, mediaKey('movie', NEW, 7), text)])
+    expect(rows.get('default', 'movie', 7)).toMatchObject({
+      positionSecs: 60,
+      hhIdentity: NEW,
+      hhProgress: text
+    })
+    // Its film 8 un-marked elsewhere is not the old provider's film 8: that row stays.
+    await engine.merge([rec(SyncTypes.WATCHED, mediaKey('movie', NEW, 8), null)])
+    expect(rows.get('default', 'movie', 8)).toMatchObject({ watched: true, hhIdentity: ACC })
+    await engine.scan()
+    expect(held(records, SyncTypes.PROGRESS, mediaKey('movie', NEW, 7))).toBe(text)
+    expect(records.get(SyncTypes.WATCHED, mediaKey('movie', NEW, 8))?.value ?? null).toBeNull()
+  })
+
   it('adds up two histories the first time they meet: nothing removed, the later position kept', async () => {
     const pc = device()
     const other = device()
@@ -722,7 +756,8 @@ describe('household resume points and « Vu » marks', () => {
       seriesId: null,
       hhProgress: 'x',
       hhProgressFp: '90|5400',
-      hhWatched: '{"at":1}'
+      hhWatched: '{"at":1}',
+      hhIdentity: null
     }
     expect(withoutResume(row)).toEqual({
       ...row,

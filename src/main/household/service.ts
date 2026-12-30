@@ -56,6 +56,10 @@ export function startHousehold(emit: Emit): void {
   shown = gathered(() => emit(EventChannels.PROGRESS_CHANGED, {}), SHOWN_MS)
   const progressShown = (): void => shown?.call()
   progressRepo.onProgressWritten(() => playback.call())
+  // A film saved by the player says which provider account it was watched on, in a
+  // household or not: a PC that joins later must not tell under its provider of that day
+  // what it watched on another one before.
+  progressRepo.onProgressAccount((sourceId) => connectionsStore.accountIdentity(sourceId))
   manager = new HouseholdManager({
     state,
     records: new SplitRecordStore(state.secretRecords, syncRecordsRepo.store),
@@ -119,6 +123,7 @@ export function householdProgressChanged(): void {
 
 export function stopHousehold(): void {
   progressRepo.onProgressWritten(null)
+  progressRepo.onProgressAccount(null)
   playback.cancel()
   shown?.cancel()
   shown = null
