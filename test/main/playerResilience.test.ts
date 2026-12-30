@@ -230,11 +230,11 @@ describe('PlayerController — screen targeting, reuse on zap, VOD reconnect, ke
     const ipc = h.ipcs[0]!
     ipc.emit('property-change', { name: 'pause', data: false })
     ipc.emit('property-change', { name: 'duration', data: 6000 })
-    ipc.emit('property-change', { name: 'time-pos', data: 1200 })
+    for (let p = 1100; p <= 1200; p++) ipc.emit('property-change', { name: 'time-pos', data: p })
 
-    // Server drops socket mid-movie → mpv (--keep-open=yes) emits eof-reached then pause=true
-    ipc.emit('property-change', { name: 'eof-reached', data: true })
+    // Server drops socket mid-movie → mpv (--keep-open=yes) emits pause=true then eof-reached
     ipc.emit('property-change', { name: 'pause', data: true })
+    ipc.emit('property-change', { name: 'eof-reached', data: true })
     await vi.advanceTimersByTimeAsync(0)
     expect(player.getStatus().state).toBe('reconnecting')
     expect(ipc.commands).toContainEqual(['stop'])

@@ -15,6 +15,8 @@ const STEP_MAX_SECS = 2
 const AT_END_SECS = 2
 /** Played at least this long where it stands, an end short of the length is believed. */
 const PLAYED_SECS = 1
+/** Under a minute in all, an end short of the length is a cut: a few seconds came, then nothing. */
+const SHORT_END_MIN_SECS = 60
 
 export class PlayedTrack {
   /** Something of this film was played since it was asked for. */
@@ -23,21 +25,32 @@ export class PlayedTrack {
   private last: number | null = null
   /** Played without a break up to `last`. */
   private stretch = 0
+  /** Played in all since the film was asked for. */
+  private total = 0
+  /** Where a jump to the end landed: a place after all if it is then seen playing. */
+  private jump: number | null = null
 
   /** Another film is asked for. */
   reset(): void {
     this.any = false
+    this.total = 0
     this.reload()
   }
 
   /** The same film is opened again (after a cut). */
   reload(): void {
     this.last = null
+    this.jump = null
     this.stretch = 0
   }
 
   /** A position from mpv: false when it is its jump to the end, not a place in the film. */
   accept(pos: number, durationSecs: number | null): boolean {
+    // The person jumped there themselves (twice in a row): it plays. mpv's own jump stays still.
+    if (this.jump !== null && pos > this.jump && pos - this.jump <= STEP_MAX_SECS) {
+      this.last = this.jump
+    }
+    this.jump = null
     const from = this.last
     if (
       from !== null &&
@@ -47,11 +60,13 @@ export class PlayedTrack {
       pos >= durationSecs - AT_END_SECS &&
       from / durationSecs < WATCHED_RATIO
     ) {
+      this.jump = pos
       return false
     }
     const step = from === null ? 0 : pos - from
     if (step > 0 && step <= STEP_MAX_SECS) {
       this.stretch += step
+      this.total += step
       this.any = true
     } else if (step !== 0) {
       this.stretch = 0
@@ -63,7 +78,8 @@ export class PlayedTrack {
   /** mpv says the file is over: is it the end of the film, or did nothing come? */
   isRealEnd(durationSecs: number | null): boolean {
     if (!this.any || this.last === null) return false
-    if (this.stretch >= PLAYED_SECS) return true
-    return durationSecs !== null && this.last / durationSecs >= WATCHED_RATIO
+    if (durationSecs === null) return this.stretch >= PLAYED_SECS
+    if (this.last / durationSecs >= WATCHED_RATIO) return true
+    return this.stretch >= PLAYED_SECS && this.total >= SHORT_END_MIN_SECS
   }
 }

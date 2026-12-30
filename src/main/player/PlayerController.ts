@@ -96,6 +96,8 @@ const OBS = {
 const POSITION_THROTTLE_MS = 500
 /** How often the position of a movie / episode is saved while it plays. */
 const PROGRESS_REPORT_MS = 10_000
+/** mpv (`--keep-open`) pauses by itself just before it reports the end of the file. */
+const END_PAUSE_MS = 500
 const STREAM_EMPTY =
   'Le fournisseur n’a rien renvoyé à cet endroit. Votre position est gardée : réessayez plus tard.'
 const FILE_EMPTY = 'Rien n’a pu être lu à cet endroit du fichier. Votre position est gardée.'
@@ -152,6 +154,8 @@ export class PlayerController {
   private currentAid: number | null = null
   private currentSid: number | null = null
   private lastPaused = false
+  /** When the pause going on began. */
+  private pausedAt = 0
   /** True once the active playback reached `playing` (gates VOD auto-reconnect). */
   private hadPlayed = false
   /** What was really played of the current film (see playedTrack.ts). */
@@ -837,6 +841,7 @@ export class PlayerController {
         // media switches before the new file is loaded.
         if (this.status.state === 'reconnecting' || this.loadingInPlace) break
         const paused = change.data === true
+        if (paused && !this.lastPaused) this.pausedAt = Date.now()
         this.lastPaused = paused
         // Becomes authoritative once mpv starts decoding. A successful start
         // clears the reconnect backoff (for live, or VOD once progress resumes).
@@ -875,7 +880,11 @@ export class PlayerController {
         break
       }
       case 'eof-reached': {
-        if (change.data === true) this.onEndFile({ reason: 'eof' })
+        if (change.data === true) {
+          // Not a pause of the person's: it must not stop a cut film from resuming.
+          if (Date.now() - this.pausedAt < END_PAUSE_MS) this.lastPaused = false
+          this.onEndFile({ reason: 'eof' })
+        }
         break
       }
     }
