@@ -154,6 +154,8 @@ export function onGroupingFailed(fn: ((message: string) => void) | null): void {
 /** How many updates under way want their grouping left for the end, and what it then owes. */
 let held = 0
 const owed = new Set<VersionsTable>()
+/** The grouping was asked for during such an update: done as soon as none is under way. */
+let asked: (() => Database.Database) | null = null
 
 /**
  * Groups the table after an import. Best effort: if it fails, the import stands, the new rows
@@ -186,14 +188,50 @@ export async function groupingLater<T>(work: () => Promise<T>): Promise<T> {
     return await work()
   } finally {
     held--
+    if (held === 0 && asked) {
+      const connection = asked
+      asked = null
+      await breathe()
+      groupPending(connection)
+    }
   }
+}
+
+/** Long enough for the requests that arrived meanwhile to be read, then answered. */
+const breathe = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 100))
+
+/**
+ * Writes an import, then groups what it wrote. Each holds the app for seconds with a large
+ * catalogue: what the phones and the TVs asked for meanwhile is answered in between, or a TV
+ * would take the PC for switched off (it waits 12 s).
+ */
+export async function importThenGroup(
+  connection: () => Database.Database,
+  write: () => void
+): Promise<void> {
+  held++
+  try {
+    write()
+  } finally {
+    held--
+  }
+  if (held > 0) return
+  await breathe()
+  // An update that leaves its grouping for later may have begun during the pause.
+  if (held > 0) asked = connection
+  else for (const table of [...owed]) regroup(connection, table)
 }
 
 /**
  * Groups, once each, the tables imported under [groupingLater] and not grouped since, and
- * those with rows the grouping never saw.
+ * those with rows the grouping never saw. Asked for during such an update (its window was
+ * reloaded, and will not ask at the end), it is done when that part ends.
  */
 export function groupPending(connection: () => Database.Database): void {
+  if (held > 0) {
+    asked = connection
+    return
+  }
   for (const table of ungrouped(connection())) regroup(connection, table)
 }
 

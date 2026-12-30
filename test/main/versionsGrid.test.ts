@@ -3,7 +3,7 @@
  * are grouped at import, and a list or a search shows the best copy among the rows it
  * lists. Needs the real database.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -286,6 +286,81 @@ describe('one card per title', () => {
       expect(seriesRepo.listSeries(page, both).total).toBe(1)
       // The next import groups by itself again.
       catalogRepo.upsertStreams([film(15, 'Dune (2021) SD')], 'default')
+      expect(count()).toBe(4)
+    })
+
+    it('answers what waits between the import and its grouping', async () => {
+      const seen: string[] = []
+      const done = versionsRepo
+        .importThenGroup(getDb, () =>
+          catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        )
+        .then(() => seen.push('grouped'))
+      // The import is written, and the app is free: a request gets its answer.
+      setTimeout(() => seen.push(`request ${count()}`), 10)
+      expect(versionsRepo.ungrouped(getDb())).toEqual(['vod_streams'])
+      await done
+      expect(seen).toEqual(['request 5', 'grouped'])
+      expect(count()).toBe(4)
+      expect(versionsRepo.ungrouped(getDb())).toEqual([])
+    })
+
+    it('has the films and the series of a provider imported that way, and the playlists', async () => {
+      const xtream = await import('../../src/main/xtream/index')
+      const { refreshCatalog } = await import('../../src/main/xtream/catalogService')
+      const { refreshSeries } = await import('../../src/main/xtream/seriesService')
+      const client = vi.spyOn(xtream, 'getXtreamClient').mockReturnValue({
+        getVodCategories: async () => [],
+        getVodStreams: async () => [film(14, 'Dune (2021) HD')],
+        getSeriesCategories: async () => [],
+        getSeries: async () => [show(1, 'Dark (2017)'), show(2, 'FR - Dark (2017)')],
+        close: async () => undefined
+      } as never)
+      try {
+        for (const [refresh, table] of [
+          [refreshCatalog, 'vod_streams'],
+          [refreshSeries, 'series']
+        ] as const) {
+          let between: string[] = []
+          const watch = setInterval(() => {
+            if (between.length === 0) between = versionsRepo.ungrouped(getDb())
+          }, 5)
+          await refresh(true, 'default')
+          clearInterval(watch)
+          expect(between).toEqual([table])
+          expect(versionsRepo.ungrouped(getDb())).toEqual([])
+        }
+      } finally {
+        client.mockRestore()
+      }
+      const m3u = readFileSync(join(process.cwd(), 'src/main/m3u/m3uService.ts'), 'utf8')
+      expect(m3u).toContain('await versionsRepo.importThenGroup(getDb, write)')
+    })
+
+    it('groups at the end of a part when a window reloaded meanwhile asked for it', async () => {
+      await versionsRepo.groupingLater(async () => {
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+        versionsRepo.groupPending(getDb)
+        expect(count(), 'not in the middle of the part').toBe(5)
+      })
+      expect(count()).toBe(4)
+      // Asked once: the next part leaves its grouping for the end again.
+      await versionsRepo.groupingLater(async () => {
+        catalogRepo.upsertStreams([film(15, 'Dune (2021) SD')], 'default')
+      })
+      expect(count()).toBe(5)
+      versionsRepo.groupPending(getDb)
+      expect(count()).toBe(4)
+    })
+
+    it('groups an import whose pause saw a longer update begin', async () => {
+      const alone = versionsRepo.importThenGroup(getDb, () =>
+        catalogRepo.upsertStreams([film(14, 'Dune (2021) HD')], 'default')
+      )
+      await versionsRepo.groupingLater(async () => {
+        await alone
+        expect(count()).toBe(5)
+      })
       expect(count()).toBe(4)
     })
 

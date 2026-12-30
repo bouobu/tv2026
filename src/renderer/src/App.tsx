@@ -67,8 +67,7 @@ const GRID_ROUTES: ReadonlySet<Route> = new Set<Route>(['catalog', 'series', 'li
 /** Minutes added to a catch-up, after the programme's announced end. */
 const ARCHIVE_PAD_MIN = 5
 
-const GROUPING_TEXT =
-  'Regroupement des versions de chaque titre, une seule fois : quelques secondes…'
+const GROUPING_TEXT = 'Regroupement des versions de chaque titre : quelques secondes…'
 
 export function App(): ReactElement {
   return (
@@ -653,7 +652,7 @@ function AppShell(): ReactElement {
       const configured = connections.filter((c) => c.configured)
       const targets =
         configured.length > 0 ? configured : [{ id: undefined as string | undefined, name: '' }]
-      const { done, failed } = await updateCatalogues(api(), targets)
+      const { done, failed } = await updateCatalogues(api(), targets, setGrouping, painted)
       if (done.length > 0) {
         await reloadFavorites()
         setCatalogEpoch((e) => e + 1)

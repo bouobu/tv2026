@@ -14,7 +14,11 @@ export interface UpdateApi {
 
 export async function updateCatalogues(
   api: UpdateApi,
-  targets: readonly { id: string | undefined; name: string }[]
+  targets: readonly { id: string | undefined; name: string }[],
+  /** The app answers nothing for the few seconds the grouping takes: said on the screen. */
+  say: (grouping: boolean) => void,
+  /** Resolves once what was said is on the screen. */
+  shown: () => Promise<void>
 ): Promise<{ done: string[]; failed: string[] }> {
   const done: string[] = []
   const failed: string[] = []
@@ -53,10 +57,14 @@ export async function updateCatalogues(
       prefix
     )
   }
+  say(true)
   try {
+    await shown()
     await api.catalog.group()
   } catch {
     // Listed one by one until the next update or start.
+  } finally {
+    say(false)
   }
   return { done, failed }
 }
