@@ -43,8 +43,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path resources/bin/win | Out-Null
-          $mpvUrl = 'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-05-fada47d158/mpv-x86_64-20261205-git-fada47d158.7z'
-          $mpvSha = '935ee2c6eb948be19bb7188efc6db8bbab791fd0d427526ae3ae584cb48343b6'
+          $mpvUrl = 'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-18-af46702b05/mpv-x86_64-20261218-git-af46702b05.7z'
+          $mpvSha = 'fec9ce66d868a56465e2aff769ec7be1ad0be8f6e6f5da8e530ed874bb88a6d0'
           Invoke-WebRequest -Headers @{ 'User-Agent' = 'gh-actions' } -Uri $mpvUrl -OutFile mpv.7z
           $actual = (Get-FileHash mpv.7z -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $mpvSha) { throw "SHA-256 mpv inattendu : $actual (attendu $mpvSha)" }
@@ -63,8 +63,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path resources/bin/win | Out-Null
-          $ffUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-05-12-43/ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip'
-          $ffSha = '087c06d4a020bbce39d8834d0aeaa7a4c77f88344a9e10df4657655df25faea8'
+          $ffUrl = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+          $ffSha = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
           Invoke-WebRequest -Headers @{ 'User-Agent' = 'gh-actions' } -Uri $ffUrl -OutFile ffmpeg.zip
           $actual = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $ffSha) { throw "SHA-256 ffmpeg inattendu : $actual (attendu $ffSha)" }
