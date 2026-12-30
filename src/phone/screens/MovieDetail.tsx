@@ -44,7 +44,11 @@ export function MovieDetail({ route }: { route: Extract<Route, { page: 'movie' }
         )
       }
     >
-      {data ? <MovieBody movie={data} scope={route.scope} /> : <PageState error={error} onRetry={retry} />}
+      {data ? (
+        <MovieBody movie={data} scope={route.scope} />
+      ) : (
+        <PageState error={error} onRetry={retry} />
+      )}
     </Frame>
   )
 }

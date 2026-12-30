@@ -66,7 +66,10 @@ export function useTitlePage<T extends { id: number; sourceId?: string }>(
   kind: 'movie' | 'series',
   route: { id: number; sourceId?: string; latest?: boolean; scope?: string }
 ): ReturnType<typeof useResource<T>> & { page: string } {
-  const page = titleKey({ kind, ...route }) + (route.latest ? ':latest' : '') + (route.scope ? `:${route.scope}` : '')
+  const page =
+    titleKey({ kind, ...route }) +
+    (route.latest ? ':latest' : '') +
+    (route.scope ? `:${route.scope}` : '')
   const source = usePhone((s) => (s.server ? s.sourceScope : null))
   const [arrivedWith] = useState(() => peek(page).read)
   const [opened, setOpened] = useState<{ id: number; sourceId?: string } | null>(null)

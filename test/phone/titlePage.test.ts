@@ -41,18 +41,21 @@ describe('la fiche d’un titre', () => {
     expect(movie).toContain("payload: { type: 'movie', id, ")
     expect(movie).toContain("title={{ kind: 'movie', id, sourceId: source }}")
     expect(movie).toContain('<VersionChips kind="movie" scope={scope} versions={movie.versions} />')
+    expect(movie).toContain('<MovieBody movie={data} scope={route.scope} />')
     const series = src('screens/SeriesDetail.tsx')
     expect(series).toContain("title={{ kind: 'series', id: series.id, sourceId: series.sourceId }}")
     expect(series).toContain(
       '<VersionChips kind="series" scope={route.scope} versions={series.versions} />'
     )
     const chips = src('ui/VersionChips.tsx')
-    expect(chips).toContain('nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })')
-    expect(chips).not.toContain('nav.push')
-    // Une fois lue, la fiche reste sur la copie ouverte.
-    expect(src('lib/pageData.ts')).toContain(
-      'setOpened({ id: data.id, sourceId: data.sourceId })'
+    expect(chips).toContain(
+      'nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })'
     )
+    expect(chips).not.toContain('nav.push')
+    // La fiche gardée d'une recherche n'est pas celle d'une autre portée.
+    expect(src('lib/pageData.ts')).toContain('(route.scope ? `:${route.scope}` : ')
+    // Une fois lue, la fiche reste sur la copie ouverte.
+    expect(src('lib/pageData.ts')).toContain('setOpened({ id: data.id, sourceId: data.sourceId })')
   })
 
   // Aucun test n'affiche ces écrans : on lit seulement ce que chacun ouvre.

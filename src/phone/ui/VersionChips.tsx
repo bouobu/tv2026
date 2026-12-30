@@ -24,7 +24,8 @@ export function VersionChips({
         value={String(current)}
         onChange={(i) => {
           const { id, sourceId } = versions[Number(i)]!
-          if (Number(i) !== current) nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })
+          if (Number(i) !== current)
+            nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })
         }}
       />
     </div>
