@@ -1539,6 +1539,7 @@ export const handlers: IpcHandlers = {
         return err('NOT_FOUND', 'Fichier introuvable : il a peut-être été déplacé ou supprimé.')
       }
       playReq.filePath = filePath
+      playReq.libraryId = entry!.id
       // Its progress is saved under the source the file comes from; an unknown one stays
       // unknown (never the Master), as `fileProgress` reads it back.
       playReq.sourceId = entry!.sourceId
