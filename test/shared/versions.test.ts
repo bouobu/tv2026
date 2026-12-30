@@ -92,6 +92,15 @@ const TITLES: Title[] = [
   ['EN-FR-DE - Dune'],
   ['EN FR DE IT - Dune'],
   ['Émile & İstanbul ß ǅ'],
+  ['FR - Blade Runner 2049 4K', 2049],
+  ['Blade Runner 2049 (2017)', 2049],
+  ['Step Up 3D'],
+  ['Step Up 3D 4K FR'],
+  ['Avatar - 3D'],
+  ['Avatar | 3D | HD'],
+  ['Avatar: 3D'],
+  ['Avatar [3D]'],
+  ['Shark 2012 3D', 2012],
   ['']
 ]
 
@@ -200,6 +209,56 @@ const GROUPS: { main: number; items: VersionInput[] }[] = [
       item(8, 'Zoe', 2020, null, 56, 2),
       item(9, 'Zoe (2020) FHD', null, null, null, 0)
     ]
+  },
+  {
+    // The number belongs to the title: the film without a year is another one.
+    main: 0,
+    items: [
+      item(1, 'FR - Blade Runner'),
+      item(2, 'EN - Blade Runner'),
+      item(3, 'FR - Blade Runner 2049', 2049),
+      item(4, 'Blade Runner 2049 4K', 2049),
+      item(5, 'Wonder Woman'),
+      item(6, 'Wonder Woman 1984', 1984)
+    ]
+  },
+  {
+    // The number is the year, as another copy says: one film, whose name ends before it.
+    main: 0,
+    items: [
+      item(1, 'FR - Dune 2021', 2021),
+      item(2, 'EN - Dune (2021)', 2021),
+      item(3, 'Dune')
+    ]
+  },
+  {
+    main: 0,
+    items: [
+      item(1, 'Step Up'),
+      item(2, 'Step Up VOSTFR'),
+      item(3, 'FR - Step Up 3D'),
+      item(4, 'EN - Step Up 3D'),
+      item(5, 'Avatar (2009)', 2009),
+      item(6, 'Avatar 3D (2009)', 2009),
+      item(7, 'Avatar 3D'),
+      item(8, 'Avatar [3D]'),
+      item(9, 'Shark 3D (2012)', 2012),
+      item(10, 'Shark')
+    ]
+  },
+  {
+    // A copy says the year: the name stays short, though the best copy does not say it.
+    main: 0,
+    items: [
+      item(1, 'FR - Dune 2021 4K', 2021),
+      item(2, 'EN - Dune (2021)', 2021),
+      item(3, 'Dune (1984)', 1984)
+    ]
+  },
+  {
+    // Nothing else of that name: shown, and looked up, under the title without its end.
+    main: 0,
+    items: [item(1, 'FR - Dune 2021', 2021), item(2, 'EN - Dune 2021', 2021), item(3, 'Avatar 3D')]
   }
 ]
 
@@ -246,6 +305,43 @@ describe('copies of one film or series, grouped as the Android app groups them',
     expect(now).toEqual(JSON.parse(readFileSync(FILE, 'utf8')) as Vectors)
   })
 
+  it('keeps apart titles whose end may be part of the name', () => {
+    const shown = (items: VersionInput[]): string[] => {
+      const out = group(items)
+      const keys = [...new Set(out.map((o) => o.groupKey))]
+      return out.map((o) => `${keys.indexOf(o.groupKey)} ${o.displayName}`)
+    }
+    const [numbers, year, threeD] = GROUPS.slice(-5, -2).map((g) => shown(g.items))
+    expect(numbers).toEqual([
+      '0 Blade Runner',
+      '0 Blade Runner',
+      '1 Blade Runner 2049',
+      '1 Blade Runner 2049',
+      '2 Wonder Woman',
+      '3 Wonder Woman 1984'
+    ])
+    expect(year).toEqual(['0 Dune', '0 Dune', '0 Dune'])
+    expect(threeD).toEqual([
+      '0 Step Up',
+      '0 Step Up',
+      '1 Step Up 3D',
+      '1 Step Up 3D',
+      '2 Avatar',
+      '2 Avatar',
+      '3 Avatar 3D',
+      '2 Avatar',
+      '4 Shark 3D',
+      '5 Shark'
+    ])
+    expect(shown(GROUPS.at(-2)!.items)).toEqual(['0 Dune', '0 Dune', '1 Dune'])
+    expect(shown(GROUPS.at(-1)!.items)).toEqual(['0 Dune', '0 Dune', '1 Avatar'])
+  })
+
+  it('leaves the group of a copy its key when others leave it, as an older Android keeps it', () => {
+    const keys = group(GROUPS.at(-5)!.items).map((o) => o.groupKey)
+    expect(keys.slice(2, 4)).toEqual(['blade runner|2049', 'blade runner|2049'])
+  })
+
   // The cases of the Android app's own VersionsTest, on this code.
 
   it('strips the usual prefixes', () => {
@@ -271,7 +367,8 @@ describe('copies of one film or series, grouped as the Android app groups them',
       year: 2021,
       langs: ['MULTI'],
       quality: '4K',
-      extras: ['HDR']
+      extras: ['HDR'],
+      loose: null
     })
     expect(p('Mission: Impossible - VF').base).toBe('Mission: Impossible')
     expect(p("Blade Runner (Director's Cut) (1982)").base).toBe("Blade Runner (Director's Cut)")

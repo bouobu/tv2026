@@ -11,7 +11,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -28,7 +29,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -45,7 +47,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -62,7 +65,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -79,7 +83,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -96,7 +101,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -113,7 +119,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -130,7 +137,8 @@
           "FR"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 34,
       "label": "FR · 4K",
@@ -149,7 +157,8 @@
         "quality": "4K",
         "extras": [
           "HDR"
-        ]
+        ],
+        "loose": null
       },
       "rank": 24,
       "label": "MULTI · 4K · HDR",
@@ -166,7 +175,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -181,7 +191,8 @@
         "year": 1982,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -196,7 +207,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -211,7 +223,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -226,7 +239,8 @@
         "year": 2019,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -241,7 +255,8 @@
         "year": 2021,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -256,7 +271,8 @@
         "year": 2021,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -271,7 +287,8 @@
         "year": 2021,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": "2021"
       },
       "rank": 1,
       "label": "",
@@ -286,7 +303,8 @@
         "year": 2021,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -303,7 +321,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -320,7 +339,8 @@
           "EN"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 4,
       "label": "EN · 4K",
@@ -337,7 +357,8 @@
           "VOSTFR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 11,
       "label": "VOSTFR",
@@ -354,7 +375,8 @@
           "FR"
         ],
         "quality": "HD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 32,
       "label": "FR · HD",
@@ -371,7 +393,8 @@
           "FR"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 34,
       "label": "FR · 4K",
@@ -388,7 +411,8 @@
           "MULTI"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 24,
       "label": "MULTI · 4K",
@@ -405,7 +429,8 @@
           "VOSTFR"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 14,
       "label": "VOSTFR · 4K",
@@ -422,7 +447,8 @@
           "EN"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 4,
       "label": "EN · 4K",
@@ -441,7 +467,8 @@
         "quality": "4K",
         "extras": [
           "HDR"
-        ]
+        ],
+        "loose": null
       },
       "rank": 34,
       "label": "FR · 4K · HDR",
@@ -458,7 +485,8 @@
           "IT"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 4,
       "label": "IT · 4K",
@@ -475,7 +503,8 @@
           "FR"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 34,
       "label": "FR · 4K",
@@ -493,7 +522,8 @@
           "MULTI"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR · MULTI",
@@ -510,7 +540,8 @@
           "FR"
         ],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 34,
       "label": "FR · 4K",
@@ -527,7 +558,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -542,7 +574,8 @@
         "year": 2001,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -559,7 +592,8 @@
           "FR"
         ],
         "quality": "FHD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 33,
       "label": "FR · FHD",
@@ -576,7 +610,8 @@
           "DE"
         ],
         "quality": "HD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 2,
       "label": "DE · HD",
@@ -593,7 +628,8 @@
           "VOSTFR"
         ],
         "quality": "FHD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 13,
       "label": "VOSTFR · FHD",
@@ -610,7 +646,8 @@
           "EN"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "EN",
@@ -628,7 +665,8 @@
         "extras": [
           "HDR",
           "DV"
-        ]
+        ],
+        "loose": null
       },
       "rank": 4,
       "label": "4K · HDR · DV",
@@ -647,7 +685,8 @@
           "HEVC",
           "IMAX",
           "3D"
-        ]
+        ],
+        "loose": "3D"
       },
       "rank": 1,
       "label": "HEVC · IMAX · 3D",
@@ -664,7 +703,8 @@
         "quality": null,
         "extras": [
           "HEVC"
-        ]
+        ],
+        "loose": null
       },
       "rank": 1,
       "label": "HEVC",
@@ -679,7 +719,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -694,7 +735,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -709,7 +751,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -724,7 +767,8 @@
         "year": 2021,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -739,7 +783,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -754,7 +799,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -772,7 +818,8 @@
           "EN"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR · EN",
@@ -789,7 +836,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -804,7 +852,8 @@
         "year": 1984,
         "langs": [],
         "quality": "SD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 0,
       "label": "SD",
@@ -819,7 +868,8 @@
         "year": 1984,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -834,7 +884,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -849,7 +900,8 @@
         "year": null,
         "langs": [],
         "quality": "HD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 2,
       "label": "HD",
@@ -866,7 +918,8 @@
           "VO"
         ],
         "quality": "SD",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 0,
       "label": "VO · SD",
@@ -883,7 +936,8 @@
           "NL"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "NL",
@@ -900,7 +954,8 @@
           "PT"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "PT",
@@ -915,7 +970,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -930,7 +986,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -945,7 +1002,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -962,7 +1020,8 @@
           "FR"
         ],
         "quality": "FHD",
-        "extras": []
+        "extras": [],
+        "loose": "1994"
       },
       "rank": 33,
       "label": "FR · FHD",
@@ -977,7 +1036,8 @@
         "year": 2019,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -992,7 +1052,8 @@
         "year": 1968,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -1007,7 +1068,8 @@
         "year": null,
         "langs": [],
         "quality": "4K",
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 4,
       "label": "4K",
@@ -1024,7 +1086,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -1039,7 +1102,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -1056,7 +1120,8 @@
           "FR"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "FR",
@@ -1075,7 +1140,8 @@
           "DE"
         ],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 31,
       "label": "EN · FR · DE",
@@ -1090,7 +1156,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -1105,11 +1172,174 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
       "title": "emile istanbul ss ǆ"
+    },
+    {
+      "name": "FR - Blade Runner 2049 4K",
+      "year": 2049,
+      "category": null,
+      "parsed": {
+        "base": "Blade Runner",
+        "year": 2049,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": [],
+        "loose": "2049"
+      },
+      "rank": 34,
+      "label": "FR · 4K",
+      "title": "blade runner"
+    },
+    {
+      "name": "Blade Runner 2049 (2017)",
+      "year": 2049,
+      "category": null,
+      "parsed": {
+        "base": "Blade Runner 2049",
+        "year": 2017,
+        "langs": [],
+        "quality": null,
+        "extras": [],
+        "loose": null
+      },
+      "rank": 1,
+      "label": "",
+      "title": "blade runner 2049"
+    },
+    {
+      "name": "Step Up 3D",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Step Up",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "3D"
+        ],
+        "loose": "3D"
+      },
+      "rank": 1,
+      "label": "3D",
+      "title": "step up"
+    },
+    {
+      "name": "Step Up 3D 4K FR",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Step Up",
+        "year": null,
+        "langs": [
+          "FR"
+        ],
+        "quality": "4K",
+        "extras": [
+          "3D"
+        ],
+        "loose": "3D"
+      },
+      "rank": 34,
+      "label": "FR · 4K · 3D",
+      "title": "step up"
+    },
+    {
+      "name": "Avatar - 3D",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "3D"
+        ],
+        "loose": null
+      },
+      "rank": 1,
+      "label": "3D",
+      "title": "avatar"
+    },
+    {
+      "name": "Avatar | 3D | HD",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": "HD",
+        "extras": [
+          "3D"
+        ],
+        "loose": null
+      },
+      "rank": 2,
+      "label": "HD · 3D",
+      "title": "avatar"
+    },
+    {
+      "name": "Avatar: 3D",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "3D"
+        ],
+        "loose": null
+      },
+      "rank": 1,
+      "label": "3D",
+      "title": "avatar"
+    },
+    {
+      "name": "Avatar [3D]",
+      "year": null,
+      "category": null,
+      "parsed": {
+        "base": "Avatar",
+        "year": null,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "3D"
+        ],
+        "loose": null
+      },
+      "rank": 1,
+      "label": "3D",
+      "title": "avatar"
+    },
+    {
+      "name": "Shark 2012 3D",
+      "year": 2012,
+      "category": null,
+      "parsed": {
+        "base": "Shark",
+        "year": 2012,
+        "langs": [],
+        "quality": null,
+        "extras": [
+          "3D"
+        ],
+        "loose": "2012 3D"
+      },
+      "rank": 1,
+      "label": "3D",
+      "title": "shark"
     },
     {
       "name": "",
@@ -1120,7 +1350,8 @@
         "year": null,
         "langs": [],
         "quality": null,
-        "extras": []
+        "extras": [],
+        "loose": null
       },
       "rank": 1,
       "label": "",
@@ -2000,6 +2231,491 @@
           "label": "FHD",
           "rank": 3,
           "count": 3,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - Blade Runner",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "EN - Blade Runner",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "FR - Blade Runner 2049",
+          "year": 2049,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "name": "Blade Runner 2049 4K",
+          "year": 2049,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "name": "Wonder Woman",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "name": "Wonder Woman 1984",
+          "year": 1984,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "blade runner|",
+          "displayName": "Blade Runner",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "blade runner|",
+          "displayName": "Blade Runner",
+          "label": "EN",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "blade runner|2049",
+          "displayName": "Blade Runner 2049",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "groupKey": "blade runner|2049",
+          "displayName": "Blade Runner 2049",
+          "label": "4K",
+          "rank": 4,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "groupKey": "id:5",
+          "displayName": "Wonder Woman",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "groupKey": "id:6",
+          "displayName": "Wonder Woman 1984",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - Dune 2021",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "EN - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Dune",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "EN",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "Step Up",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "Step Up VOSTFR",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "FR - Step Up 3D",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "name": "EN - Step Up 3D",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "name": "Avatar (2009)",
+          "year": 2009,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "name": "Avatar 3D (2009)",
+          "year": 2009,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 7,
+          "name": "Avatar 3D",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 8,
+          "name": "Avatar [3D]",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 9,
+          "name": "Shark 3D (2012)",
+          "year": 2012,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 10,
+          "name": "Shark",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "step up|",
+          "displayName": "Step Up",
+          "label": "",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "step up|",
+          "displayName": "Step Up",
+          "label": "VOSTFR",
+          "rank": 11,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "step up 3d|",
+          "displayName": "Step Up 3D",
+          "label": "FR · 3D",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 4,
+          "groupKey": "step up 3d|",
+          "displayName": "Step Up 3D",
+          "label": "EN · 3D",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 5,
+          "groupKey": "avatar|2009",
+          "displayName": "Avatar",
+          "label": "",
+          "rank": 1,
+          "count": 3,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 6,
+          "groupKey": "avatar|2009",
+          "displayName": "Avatar",
+          "label": "3D",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 7,
+          "groupKey": "id:7",
+          "displayName": "Avatar 3D",
+          "label": "3D",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 8,
+          "groupKey": "avatar|2009",
+          "displayName": "Avatar",
+          "label": "3D",
+          "rank": 1,
+          "count": 3,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 9,
+          "groupKey": "id:9",
+          "displayName": "Shark 3D",
+          "label": "3D",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 10,
+          "groupKey": "id:10",
+          "displayName": "Shark",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - Dune 2021 4K",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "EN - Dune (2021)",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Dune (1984)",
+          "year": 1984,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "FR · 4K",
+          "rank": 34,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "EN",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "id:3",
+          "displayName": "Dune",
+          "label": "",
+          "rank": 1,
+          "count": 1,
+          "primary": true
+        }
+      ]
+    },
+    {
+      "main": 0,
+      "items": [
+        {
+          "provider": 0,
+          "id": 1,
+          "name": "FR - Dune 2021",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "name": "EN - Dune 2021",
+          "year": 2021,
+          "categoryName": null,
+          "tmdbId": null
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "name": "Avatar 3D",
+          "year": null,
+          "categoryName": null,
+          "tmdbId": null
+        }
+      ],
+      "out": [
+        {
+          "provider": 0,
+          "id": 1,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "FR",
+          "rank": 31,
+          "count": 2,
+          "primary": true
+        },
+        {
+          "provider": 0,
+          "id": 2,
+          "groupKey": "dune|2021",
+          "displayName": "Dune",
+          "label": "EN",
+          "rank": 1,
+          "count": 2,
+          "primary": false
+        },
+        {
+          "provider": 0,
+          "id": 3,
+          "groupKey": "id:3",
+          "displayName": "Avatar",
+          "label": "3D",
+          "rank": 1,
+          "count": 1,
           "primary": true
         }
       ]

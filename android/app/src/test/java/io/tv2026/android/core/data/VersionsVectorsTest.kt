@@ -46,6 +46,7 @@ class VersionsVectorsTest {
             assertEquals(name, want.texts("langs"), p.langs)
             assertEquals(name, want.textOrNull("quality"), p.quality)
             assertEquals(name, want.texts("extras"), p.extras)
+            assertEquals(name, want.textOrNull("loose"), p.loose)
             assertEquals(name, v.getValue("rank").jsonPrimitive.int, Versions.rank(p))
             assertEquals(name, v.text("label"), Versions.label(p))
             assertEquals(name, v.text("title"), SearchText.normalize(p.base))

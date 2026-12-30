@@ -11,6 +11,10 @@
  * source). The group key is the normalised base title plus the year; a copy without a year
  * joins the group of the same title when there is exactly one year for it, so remakes
  * ("Dune (1984)" / "Dune (2021)") stay apart.
+ *
+ * A number at the end of a title may be its year ("Dune 2021") or belong to it ("Blade
+ * Runner 2049"), and so may "3D" ("Avatar 3D", "Step Up 3D"): nothing in the name says which.
+ * Such a copy groups with those of the same year, but a copy without a year never joins it.
  */
 
 export interface Parsed {
@@ -23,6 +27,8 @@ export interface Parsed {
   quality: string | null
   /** Other kept tags: HDR, DV, HEVC, 3D, IMAX. */
   extras: string[]
+  /** What was taken off the end but may belong to the title: "2049", "3D". Null: nothing. */
+  loose: string | null
 }
 
 // ------------------------------------------------------------------ vocabulary
@@ -211,6 +217,12 @@ function trailingToken(s: string): [token: string, at: number] | null {
   return [s.substring(i, end), j]
 }
 
+/** The last token of `s` is set off by a mark ("Avatar - 3D"), not by a mere space. */
+function endsWithMark(s: string, token: string): boolean {
+  const at = skipWsBack(s, skipWsBack(s, s.length) - token.length)
+  return at > 0 && '-|:'.includes(s[at - 1]!)
+}
+
 /** A year at the end, after "-", "–" or "(": the year and where that starts, or null. */
 function trailingYear(s: string): [year: number, at: number] | null {
   let end = skipWsBack(s, s.length)
@@ -268,6 +280,8 @@ export function parse(
   let s = trim(name)
   const tags: string[] = []
   let year: number | null = null
+  let threeD = false
+  let bareYear: string | null = null
 
   // 1. Leading tag groups: "FR - ", "|FR| ", "[4K] ", "4K-FR : ", "NF - FR - "…
   for (;;) {
@@ -312,9 +326,11 @@ export function parse(
     if (!isTag(t[0], false)) break
     if (t[1] < 1) break
     tags.push(t[0])
+    if (t[0].toUpperCase() === '3D' && !endsWithMark(s, t[0])) threeD = true
     s = s.substring(0, t[1])
   }
-  // 4. "Dune - 2021" / "Dune 2021" when it is the known year (never "Blade Runner 2049").
+  // 4. "Dune - 2021" / "Dune 2021" when it is the known year. That one may have been read in
+  // this very name ("Blade Runner 2049"): see `loose`.
   const ty = trailingYear(s)
   if (ty && year === null) {
     year = ty[0]
@@ -323,7 +339,10 @@ export function parse(
   if (year === null && providerYear !== null) {
     const suffix = ` ${providerYear}`
     const t = trimEnd(s)
-    if (t.endsWith(suffix) && t.length > suffix.length) s = t.substring(0, t.length - suffix.length)
+    if (t.endsWith(suffix) && t.length > suffix.length) {
+      s = t.substring(0, t.length - suffix.length)
+      bareYear = String(providerYear)
+    }
   }
   const base = trim(trimMarks(trim(collapseSpaces(s)))) || trim(name)
 
@@ -346,7 +365,8 @@ export function parse(
   const quality =
     bestQuality(tags) ?? (categoryName !== null ? bestQuality(splitTags(categoryName)) : null)
   const extras = [...new Set(tags.flatMap((t) => EXTRA.get(t.toUpperCase()) ?? []))]
-  return { base, year: year ?? providerYear, langs: [...new Set(langTags)], quality, extras }
+  const loose = [bareYear, threeD ? '3D' : null].filter((x) => x !== null).join(' ') || null
+  return { base, year: year ?? providerYear, langs: [...new Set(langTags)], quality, extras, loose }
 }
 
 // --------------------------------------------------------------------- ranking
@@ -460,9 +480,10 @@ function preferredTie(a: VersionInput, b: VersionInput, mainProvider: number): b
 /**
  * 1. Same provider TMDB id → same title, whatever the language ("Arrival" / "Premier Contact").
  * 2. Same clean title + year → same title, unless that would merge two different TMDB ids.
- *    Year-less copies join the single year known for that title — except when the same
- *    exact name appears twice in one category of one provider: those are episodes or parts
- *    listed as films, so they stay apart.
+ *    Year-less copies join the single year known for that title, when a copy says it is one
+ *    (not the "2049" of "Blade Runner 2049") — except when the same exact name appears twice in
+ *    one category of one provider: those are episodes or parts listed as films, so they stay
+ *    apart.
  *
  * Returns one output per input, in input order. Several providers: copies from all of them
  * group together. The preferred copy is the best one whatever its provider; between equally
@@ -475,6 +496,7 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
   const year = new Int32Array(n)
   const rankOf = new Int32Array(n)
   const labelOf: string[] = new Array<string>(n)
+  const loose: (string | null)[] = new Array<string | null>(n)
   for (let i = 0; i < n; i++) {
     const it = items[i]!
     const p = parse(it.name, it.year, it.categoryName)
@@ -483,7 +505,9 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
     year[i] = p.year ?? 0
     rankOf[i] = rank(p)
     labelOf[i] = label(p)
+    loose[i] = p.loose
   }
+  const in3D = (i: number): boolean => loose[i]?.endsWith('3D') === true
   const parent = new Int32Array(n)
   for (let i = 0; i < n; i++) parent[i] = i
   // Per root; 0 = none.
@@ -527,7 +551,12 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
     if (end - start > 1) {
       const run = order.slice(start, end)
       const years = new Set<number>()
-      for (const i of run) if (year[i] !== 0) years.add(year[i]!)
+      let sure = false
+      for (const i of run) {
+        if (year[i] === 0) continue
+        years.add(year[i]!)
+        if (loose[i] === null) sure = true
+      }
       // Within one provider: two providers listing the same film the same way are copies.
       const seen = new Set<string>()
       let episodes = false
@@ -541,13 +570,13 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
         }
         seen.add(k)
       }
-      const single = years.size === 1 ? [...years][0]! : 0
+      const single = years.size === 1 && sure ? [...years][0]! : 0
       const firstOfYear = new Map<number, number>()
       for (const i of run) {
         let y: number
         if (year[i] !== 0) y = year[i]!
         else if (episodes) continue
-        else y = single
+        else y = in3D(i) ? -1 : single
         const f = firstOfYear.get(y)
         if (f === undefined) firstOfYear.set(y, i)
         else union(f, i)
@@ -555,14 +584,25 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
     }
     start = end
   }
+  // Titles two groups or more share: their names must then tell them apart.
+  const shared = new Uint8Array(n)
+  for (let from = 0, to = 0; from < order.length; from = to) {
+    let several = false
+    for (to = from; to < order.length && title[order[to]!] === title[order[from]!]; to++) {
+      if (find(order[to]!) !== find(order[from]!)) several = true
+    }
+    if (several) for (let k = from; k < to; k++) shared[order[k]!] = 1
+  }
   // Per group: size, preferred copy (highest rank), first known year.
   const size = new Int32Array(n)
   const best = new Int32Array(n).fill(-1)
   const firstYear = new Int32Array(n)
   const prim = new Int32Array(n).fill(-1)
+  const plain = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     const r = find(i)
     size[r]!++
+    if (loose[i] === null) plain[r] = 1
     if (best[r]! < 0 || rankOf[i]! > rankOf[best[r]!]!) best[r] = i
     const p = prim[r]!
     if (
@@ -586,16 +626,17 @@ export function group(items: readonly VersionInput[], mainProvider = 0): Version
         tmdb[r] !== 0
           ? `tmdb:${tmdb[r]}`
           : size[r]! > 1 && title[b]!.length > 0
-            ? `${title[b]}|${firstYear[r] !== 0 ? firstYear[r] : ''}`
+            ? `${title[b]}${firstYear[r] !== 0 ? `|${firstYear[r]}` : in3D(b) ? ' 3d|' : '|'}`
             : `id:${globalId(it.provider, it.id)}`
       keyOf.set(r, key)
     }
-    // Display name: the preferred copy's clean title (French first → the French title).
+    // Display name: the preferred copy's clean title (French first → the French title), whole
+    // when no copy tells what its end is and "Blade Runner" is there beside "Blade Runner 2049".
     out.push({
       provider: it.provider,
       id: it.id,
       groupKey: key,
-      displayName: base[b]!,
+      displayName: plain[r] === 0 && shared[b] === 1 ? `${base[b]} ${loose[b]}` : base[b]!,
       label: labelOf[i]!,
       rank: rankOf[i]!,
       count: size[r]!,
