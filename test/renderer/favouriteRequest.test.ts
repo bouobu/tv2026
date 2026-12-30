@@ -73,6 +73,11 @@ describe('the star on the Favourites screen', () => {
     const lib = readFileSync(join(__dirname, '../../src/renderer/src/lib/favorites.tsx'), 'utf8')
     expect(lib).toContain('isStarred(lists[kind], itemId, sourceId)')
     expect(lib).toContain('pressStar(lists[req.kind], req, api().favorites)')
+    const button = readFileSync(
+      join(__dirname, '../../src/renderer/src/features/favorites/FavoriteButton.tsx'),
+      'utf8'
+    )
+    expect(button).toContain('isFavorite(req.kind, req.itemId, req.sourceId)')
   })
 
   it('is given the favourite with its source, in both layouts', () => {
@@ -83,5 +88,9 @@ describe('the star on the Favourites screen', () => {
     )
     const given = [...view.matchAll(/<FavoriteButton req=\{([^}]+)\}/g)].map((m) => m[1])
     expect(given).toEqual(['requestOf(f)', 'requestOf(f)'])
+    // Two favourites of the same number are two cards.
+    const keys = [...view.matchAll(/key=\{(.+)\}$/gm)].map((m) => m[1])
+    const own = "`${f.sourceId ?? 'default'}:${f.itemId}`"
+    expect(keys).toEqual([own, own])
   })
 })
