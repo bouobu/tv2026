@@ -23,6 +23,9 @@ interface El {
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
+/** What took the focus, in order. */
+const focused: Record<string, string>[] = []
+
 /** Just enough of a page: buttons are found again in the HTML the app wrote. */
 function makeEl(attrs: Record<string, string> = {}): El {
   let html = ''
@@ -64,7 +67,9 @@ function makeEl(attrs: Record<string, string> = {}): El {
     querySelector: (selector: string) => all(selector)[0] ?? null,
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     style: {},
-    focus() {},
+    focus() {
+      focused.push(attrs)
+    },
     contains: () => false,
     scrollIntoView() {}
   }
@@ -351,11 +356,33 @@ describe('the TV app says the source of a title', () => {
     expect(t.titles(), 'the one on screen').toHaveLength(1)
     await t.panel('[data-ver="0"]')[0]!.click()
     expect(t.titles()[1]).toBe('/api/movie?id=7&sourceId=a')
+    expect(focused.at(-1), 'the focus stays on the picker').toMatchObject({ 'data-ver': '0' })
 
     await t.open('series')
     await t.cards('.poster-card')[0]!.click()
+    // Shown by the PC under another number than the card's.
+    await t.panel('[data-ep-idx]')[0]!.click()
+    expect(t.play.mock.calls[1]![0]).toMatchObject({ seriesId: 3, sourceId: 'b' })
+    await t.el('sFav').click()
+    expect(t.posted.at(-1)![1]).toMatchObject({ kind: 'series', id: 3, sourceId: 'b' })
     await t.panel('[data-ver="0"]')[0]!.click()
     expect(t.titles()[3]).toBe('/api/series?id=5&sourceId=a')
+    expect(focused.at(-1)).toMatchObject({ 'data-ver': '0' })
+  })
+
+  it('resumes on the copy left off, not the one watched last', async () => {
+    const left = { kind: 'movie', ...film(7, 'a'), positionSecs: 60, durationSecs: 6000 }
+    const t = tv({
+      '/api/resume': { items: [left] },
+      '/api/browse': { items: [], total: 0, categories: [] },
+      '/api/movie': film(7, 'a')
+    })
+    await t.open('home')
+    await t.cards('.wide-card')[0]!.click()
+    await t.open('resume')
+    await t.cards('.poster-card')[0]!.click()
+    expect(new Set(t.titles())).toEqual(new Set(['/api/movie?id=7&sourceId=a']))
+    expect(t.titles().length).toBeGreaterThanOrEqual(2)
   })
 
   it('offers no version for a title that has one copy', async () => {

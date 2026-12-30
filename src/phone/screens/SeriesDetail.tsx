@@ -86,7 +86,7 @@ export function SeriesDetail({
       {series ? (
         <>
           <About series={series} />
-          <VersionChips kind="series" versions={series.versions} />
+          <VersionChips kind="series" scope={route.scope} versions={series.versions} />
           {series.seasons.length > 1 && shown && (
             <SeasonChips
               seasons={series.seasons}

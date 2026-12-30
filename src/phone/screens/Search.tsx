@@ -416,14 +416,14 @@ function Found({
         'Films',
         totals.movies,
         movies.length,
-        <Posters kind="movie" items={movies} grid={!all} remember={remember} />
+        <Posters kind="movie" items={movies} grid={!all} scope={view.source} remember={remember} />
       )}
       {section(
         'series',
         'Séries',
         totals.series,
         series.length,
-        <Posters kind="series" items={series} grid={!all} remember={remember} />
+        <Posters kind="series" items={series} grid={!all} scope={view.source} remember={remember} />
       )}
       {section(
         'live',
@@ -451,11 +451,14 @@ function Posters({
   kind,
   items,
   grid,
+  scope,
   remember
 }: {
   kind: 'movie' | 'series'
   items: CatalogItem[]
   grid: boolean
+  /** Les sources cherchées : toutes, peut-être, quand la page n'en montre qu'une. */
+  scope: string
   remember: () => void
 }): ReactElement {
   const { push } = useNav()
@@ -485,7 +488,7 @@ function Posters({
             rating={rating}
             onOpen={() => {
               remember()
-              push({ page: kind, id, sourceId, latest: true })
+              push({ page: kind, id, sourceId, latest: true, scope })
             }}
           />
         )

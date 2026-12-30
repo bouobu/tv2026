@@ -28,6 +28,33 @@ describe('la fiche d’un titre', () => {
     })
   })
 
+  it('garde les sources de la recherche, même quand la page n’en montre qu’une', () => {
+    const found = { id: 7, sourceId: 'a', latest: true, scope: 'mix' }
+    expect(openedParams(found, null, 'master')).toMatchObject({ source: 'mix' })
+    expect(openedParams(found, { id: 8, sourceId: 'b' }, 'master')).toMatchObject({ source: 'mix' })
+  })
+
+  it('agit sur la copie affichée, et propose les autres sur place', () => {
+    const src = (f: string): string => readFileSync(join(process.cwd(), 'src/phone', f), 'utf8')
+    const movie = src('screens/MovieDetail.tsx')
+    expect(movie).toContain('const id = data?.id ?? route.id')
+    expect(movie).toContain("payload: { type: 'movie', id, ")
+    expect(movie).toContain("title={{ kind: 'movie', id, sourceId: source }}")
+    expect(movie).toContain('<VersionChips kind="movie" scope={scope} versions={movie.versions} />')
+    const series = src('screens/SeriesDetail.tsx')
+    expect(series).toContain("title={{ kind: 'series', id: series.id, sourceId: series.sourceId }}")
+    expect(series).toContain(
+      '<VersionChips kind="series" scope={route.scope} versions={series.versions} />'
+    )
+    const chips = src('ui/VersionChips.tsx')
+    expect(chips).toContain('nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })')
+    expect(chips).not.toContain('nav.push')
+    // Une fois lue, la fiche reste sur la copie ouverte.
+    expect(src('lib/pageData.ts')).toContain(
+      'setOpened({ id: data.id, sourceId: data.sourceId })'
+    )
+  })
+
   // Aucun test n'affiche ces écrans : on lit seulement ce que chacun ouvre.
   it('est ouverte par les cartes, pas par les favoris, sur la version regardée en dernier', () => {
     const src = (f: string): string =>
@@ -37,7 +64,8 @@ describe('la fiche d’un titre', () => {
     expect(src('Home.tsx')).toContain(latest)
     expect(src('Mine.tsx')).not.toContain('latest')
     const search = src('Search.tsx')
-    expect(search.split(latest)).toHaveLength(2)
+    expect(search.split('push({ page: kind, id, sourceId, latest: true, scope })')).toHaveLength(2)
+    expect(search.split('scope={view.source} remember={remember} />')).toHaveLength(3)
     const favourites = search.slice(search.indexOf('<Block title="Favoris">'))
     expect(favourites.slice(0, favourites.indexOf('</Block>'))).toContain(
       'push({ page: kind, id, sourceId })'

@@ -44,7 +44,7 @@ export function MovieDetail({ route }: { route: Extract<Route, { page: 'movie' }
         )
       }
     >
-      {data ? <MovieBody movie={data} /> : <PageState error={error} onRetry={retry} />}
+      {data ? <MovieBody movie={data} scope={route.scope} /> : <PageState error={error} onRetry={retry} />}
     </Frame>
   )
 }
@@ -84,7 +84,7 @@ function Download({
   )
 }
 
-function MovieBody({ movie }: { movie: Movie }): ReactElement {
+function MovieBody({ movie, scope }: { movie: Movie; scope?: string }): ReactElement {
   const { tmdbRating, tmdbVoteCount, rating, director, cast, imdbId } = movie
   const facts = [movie.year, fmtLength(movie.durationSecs)].filter(Boolean).join(', ')
   const credits = [director && `De ${director}`, cast && `avec ${cast}`].filter(Boolean).join(', ')
@@ -101,7 +101,7 @@ function MovieBody({ movie }: { movie: Movie }): ReactElement {
           </p>
         )}
       </TitleHead>
-      <VersionChips kind="movie" versions={movie.versions} />
+      <VersionChips kind="movie" scope={scope} versions={movie.versions} />
       <div className="flex flex-col gap-3 px-4 text-sm text-gray-300">
         {movie.local && (
           <p>

@@ -46,7 +46,7 @@ export function usePageData<T>(
 
 /** Ce qu'on demande pour la fiche : la copie déjà ouverte, sinon celle de l'adresse. */
 export function openedParams(
-  route: { id: number; sourceId?: string; latest?: boolean },
+  route: { id: number; sourceId?: string; latest?: boolean; scope?: string },
   opened: { id: number; sourceId?: string } | null,
   source: string
 ): Params {
@@ -54,7 +54,7 @@ export function openedParams(
   return {
     ...titleParams(id, sourceId),
     ...(route.latest && !opened ? { latest: '1' } : {}),
-    source
+    source: route.scope ?? source
   }
 }
 
@@ -64,9 +64,9 @@ export function openedParams(
  */
 export function useTitlePage<T extends { id: number; sourceId?: string }>(
   kind: 'movie' | 'series',
-  route: { id: number; sourceId?: string; latest?: boolean }
+  route: { id: number; sourceId?: string; latest?: boolean; scope?: string }
 ): ReturnType<typeof useResource<T>> & { page: string } {
-  const page = titleKey({ kind, ...route }) + (route.latest ? ':latest' : '')
+  const page = titleKey({ kind, ...route }) + (route.latest ? ':latest' : '') + (route.scope ? `:${route.scope}` : '')
   const source = usePhone((s) => (s.server ? s.sourceScope : null))
   const [arrivedWith] = useState(() => peek(page).read)
   const [opened, setOpened] = useState<{ id: number; sourceId?: string } | null>(null)

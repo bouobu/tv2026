@@ -9,10 +9,20 @@ export type Section = 'home' | 'movies' | 'series' | 'live' | 'mine'
 
 export type Route =
   | { page: 'section'; section: Section }
-  /** `latest` : une carte, qui ouvre la copie du titre regardée en dernier. */
-  | { page: 'movie'; id: number; sourceId?: string; latest?: boolean }
+  /**
+   * `latest` : une carte, qui ouvre la copie du titre regardée en dernier. `scope` : les
+   * sources de la liste d'où l'on vient, si ce ne sont pas celles choisies pour la page.
+   */
+  | { page: 'movie'; id: number; sourceId?: string; latest?: boolean; scope?: string }
   /** `episodeId` : celui à proposer, venu d'une reprise. */
-  | { page: 'series'; id: number; sourceId?: string; latest?: boolean; episodeId?: number }
+  | {
+      page: 'series'
+      id: number
+      sourceId?: string
+      latest?: boolean
+      scope?: string
+      episodeId?: number
+    }
   | { page: 'libraryMovie'; libraryId: number }
   | { page: 'librarySeries'; key: string }
   | { page: 'search' }

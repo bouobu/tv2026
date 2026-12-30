@@ -6,9 +6,12 @@ import { Chips } from './Chips'
 /** Les copies d'un titre, quand il en a plusieurs. En choisir une ouvre sa fiche ici même. */
 export function VersionChips({
   kind,
+  scope,
   versions
 }: {
   kind: 'movie' | 'series'
+  /** Celle de la fiche : les versions proposées restent les mêmes. */
+  scope: string | undefined
   versions: TitleVersion[]
 }): ReactElement | null {
   if (versions.length < 2) return null
@@ -21,7 +24,7 @@ export function VersionChips({
         value={String(current)}
         onChange={(i) => {
           const { id, sourceId } = versions[Number(i)]!
-          if (Number(i) !== current) nav.replace({ page: kind, id, sourceId })
+          if (Number(i) !== current) nav.replace({ page: kind, id, sourceId, ...(scope ? { scope } : {}) })
         }}
       />
     </div>

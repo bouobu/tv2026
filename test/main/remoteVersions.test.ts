@@ -2,7 +2,7 @@
  * The copies of a title on the phone and the TVs: one card per title, the page on the copy
  * watched last, the versions to pick from. The real server on the real store.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,6 +65,7 @@ const servers: RemoteServer[] = []
 async function start(over: Partial<RemoteServerDeps> = {}): Promise<{
   get: <T>(path: string) => Promise<T>
   tvPost: (path: string, body: unknown) => Promise<number>
+  srv: RemoteServer
 }> {
   const none = { total: 0, page: 1, pageSize: 20, items: [] }
   const deps = {
@@ -119,6 +120,7 @@ async function start(over: Partial<RemoteServerDeps> = {}): Promise<{
   const Cookie = await pairPhone(st)
   const token = new URL(st.pairUrl!).searchParams.get('t')!
   return {
+    srv,
     get: async <T>(path: string) => {
       const r = await fetch(`${st.baseUrl}${path}`, { headers: { Cookie } })
       expect(r.status).toBe(200)
@@ -237,6 +239,67 @@ describe('the page of a title on the phone and the TVs', () => {
     })
     const page = await get<MovieDetail>('/api/movie?id=10&sourceId=b&source=all&latest=1')
     expect([refs([page]), page.versions]).toEqual([['b/10'], []])
+  })
+
+  it('has as many versions on the page as on the card, whatever sources were searched', async () => {
+    const { get } = await start()
+    for (const source of ['all', 'master']) {
+      const card = (await get<SearchResponse>(`/api/search?q=dark&source=${source}`)).series![0]!
+      const page = await get<SeriesDetail>(
+        `/api/series?id=${card.id}&sourceId=${card.sourceId}&latest=1&source=${source}`
+      )
+      expect(page.versions.length || 1, source).toBe(card.versionCount)
+    }
+  })
+
+  it('notes what is started: the series of an episode, the title of a file, on a phone too', async () => {
+    const noted: unknown[][] = []
+    const file = (over: object): object => ({ title: 'x', filePath: '/x.mkv', ...over })
+    const files: Record<number, object> = {
+      1: file({ kind: 'movie', sourceId: 'b', streamId: 20 }),
+      2: file({ kind: 'episode', sourceId: 'b', streamId: 901, seriesId: 4 }),
+      3: file({ kind: 'movie', streamId: 20 })
+    }
+    const { srv, tvPost } = await start({
+      titlePlayed: (...args) => void noted.push(args),
+      getLibraryItem: ((id: number) => files[id] ?? null) as RemoteServerDeps['getLibraryItem'],
+      resolveLibraryFile: async (p) => p,
+      getCompletedDownloadPath: () => '/x.mkv',
+      getSeriesInfo: (async (seriesId: number, sourceId?: string) => ({
+        ...show(seriesId, 'Dark'),
+        sourceId,
+        seasons: [{ seasonNumber: 1, episodes: [{ episodeId: 901, title: 'E1' }] }]
+      })) as unknown as RemoteServerDeps['getSeriesInfo']
+    })
+    const hls = (srv as unknown as { hlsManager: Record<string, unknown> }).hlsManager
+    hls['isAvailable'] = () => true
+    hls['start'] = async () => ({ playlistPath: '/x.m3u8', durationSecs: 60 })
+    const starts: [object, unknown[] | null][] = [
+      [{ type: 'movie', id: 10, sourceId: 'b' }, ['movie', 'b', 10]],
+      [{ type: 'episode', id: 901, seriesId: 4, sourceId: 'b' }, ['series', 'b', 4]],
+      [{ type: 'library', id: 1 }, ['movie', 'b', 20]],
+      [{ type: 'library', id: 2 }, ['series', 'b', 4]],
+      [{ type: 'library', id: 3 }, null]
+    ]
+    for (const [path, client] of [
+      ['/api/media-link', 'tizen'],
+      ['/api/hls/start', 'phone']
+    ] as const) {
+      for (const [body, wanted] of starts) {
+        noted.length = 0
+        expect(await tvPost(path, { client, ...body }), `${client} ${JSON.stringify(body)}`).toBe(
+          200
+        )
+        expect(noted, `${client} ${JSON.stringify(body)}`).toEqual(wanted ? [wanted] : [])
+      }
+    }
+  })
+
+  // The wiring needs the whole app: only that both are handed to the server.
+  it('is wired to the store', () => {
+    const wire = readFileSync(join(process.cwd(), 'src/main/remoteServer/wire.ts'), 'utf8')
+    expect(wire).toContain('titleVersions: titleCopies,')
+    expect(wire).toMatch(/titlePlayed: \(kind, sourceId, itemId\) => titleChoicesRepo\.played\(/)
   })
 
   it('opens next on the copy a TV started, and playing never waits for that', async () => {
