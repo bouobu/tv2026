@@ -252,6 +252,34 @@ describe('the first catalogue of a provider received', () => {
     }
   })
 
+  it('groups what is left after what plays, not once the app closes, and has it shown', async () => {
+    for (const closes of [false, true]) {
+      const home = new Home()
+      home.receive('a')
+      let plays = false
+      home.free = async () => {
+        while (plays) await new Promise((r) => setTimeout(r, 50))
+      }
+      home.during = () => {
+        home.left = true
+        home.accounts.delete('a')
+        plays = true
+      }
+      const it = home.start()
+      it.received('a')
+      await settle()
+      expect(home.asked).toEqual(['a films'])
+      expect(home.grouped, 'over what plays').toEqual([])
+      expect(home.screens).toBe(0)
+      if (closes) it.close()
+      // The wait ends with the app too.
+      plays = false
+      await settle()
+      expect(home.grouped).toHaveLength(closes ? 0 : 1)
+      expect(home.screens, 'the lists are read again').toBe(closes ? 0 : 1)
+    }
+  })
+
   it('groups nothing when no title came, nor once the app closes', async () => {
     const home = new Home()
     home.receive('a')
