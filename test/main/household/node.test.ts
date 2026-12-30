@@ -9,7 +9,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { PakeSession, gcmOpen, gcmSeal, householdTag, type PakeKeys } from '@main/household/crypto'
 import { SyncEngine } from '@main/household/engine'
 import { isLanAddress } from '@main/household/lan'
-import { SyncNode, createHousehold, hostOf, type Household } from '@main/household/node'
+import {
+  SyncNode,
+  createHousehold,
+  hostOf,
+  knownRefusal,
+  type Household
+} from '@main/household/node'
 import { MemoryRecordStore, SyncTypes } from '@main/household/records'
 import {
   FrameIo,
@@ -106,6 +112,38 @@ async function member(port: number, h: Household): Promise<Call & { ch: SecureCh
   await call.io.writePlain({ t: 'hello', h: householdTag(h.id), n: b64(nc) })
   const hello = await call.io.readPlain()
   return { ...call, ch: new SecureChannel(call.io, h.key, nc, unb64(hello.n)!, true) }
+}
+
+/**
+ * A household device that is not a node, its session open: both sides said who they are.
+ * `answered`: the bytes it had received by then.
+ */
+async function session(
+  port: number,
+  h: Household,
+  id: string
+): Promise<Call & { ch: SecureChannel; answered: number }> {
+  const call = await member(port, h)
+  await call.ch.write({ t: 'who', dev: { id, name: id }, port: 0, epoch: `e-${id}` })
+  expect((await call.ch.read()).t).toBe('who')
+  return { ...call, answered: call.socket.bytesRead }
+}
+
+/** True when the other end closes `call` within `ms`. */
+function gone(call: Call, ms = 1_000): Promise<boolean> {
+  return Promise.race([call.closed.then(() => true), sleep(ms).then(() => false)])
+}
+
+/** True when nothing listens on `port` any more. */
+function refusedAt(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = connect({ host: HOST, port })
+    s.once('connect', () => {
+      s.destroy()
+      resolve(false)
+    })
+    s.once('error', () => resolve(true))
+  })
 }
 
 describe('household sync node', () => {
@@ -960,5 +998,227 @@ describe('household sync node', () => {
     const replayed = reader([frames[0]!, frames[0]!])
     expect(await replayed.read()).toEqual({ t: 'pull', since: 1 })
     expect((await refusal(replayed.read())).message).toBe('Pas de la même maison')
+  })
+
+  it('cuts what devices hold open, once what is being handled is done, and answers the next caller', async () => {
+    const a = new Device('box')
+    const h = createHousehold()
+    a.store.h = h
+    const nodeA = node(a)
+    const port = await nodeA.serve(0)
+    const idle = await session(port, h, 'phone')
+    const busy = await session(port, h, 'tablet')
+    // A push whose merge is held in the middle.
+    let release: () => void = () => undefined
+    const hold = new Promise<void>((r) => (release = r))
+    let merging = false
+    const merge = a.engine.merge.bind(a.engine)
+    a.engine.merge = async (records) => {
+      merging = true
+      await hold
+      return merge(records)
+    }
+    await busy.ch.write({
+      t: 'push',
+      records: [
+        { type: SyncTypes.PROGRESS, key: 'k', value: 'v', updatedAt: 5000, origin: 'tablet' }
+      ],
+      next: 1
+    })
+    while (!merging) await sleep(5)
+
+    let cut = false
+    const cutting = nodeA.cut().then(() => (cut = true))
+    expect(await gone(idle), 'the one that was only waiting is cut at once').toBe(true)
+    await sleep(50)
+    expect(cut, 'not done while a connection is still handled').toBe(false)
+    release()
+    await cutting
+    expect(a.progress.data.get('k'), 'what was begun ended before the cut returned').toBe('v')
+    expect(await gone(busy)).toBe(true)
+
+    // The server itself goes on: a later caller is served as usual.
+    const b = new Device('pc')
+    b.store.h = h
+    expect((await node(b).syncWith(HOST, port)).id).toBe('box')
+    expect(b.progress.data.get('k')).toBe('v')
+  })
+
+  it('cuts the connections it is answering when it stops, and takes no more', async () => {
+    const a = new Device('box')
+    const h = createHousehold()
+    a.store.h = h
+    const nodeA = node(a)
+    const port = await nodeA.serve(0)
+    const held = await session(port, h, 'phone')
+    const silent = await dial(port)
+    nodeA.stop()
+    expect(await gone(held), 'a session of the household').toBe(true)
+    expect(await gone(silent), 'a caller that had said nothing yet').toBe(true)
+    expect(await refusedAt(port), 'no longer listening').toBe(true)
+  })
+
+  it('ends a session when the household was left or changed under it', async () => {
+    const a = new Device('box')
+    const h = createHousehold()
+    a.store.h = h
+    a.progress.data.set('M|acc|1', 'film')
+    await a.engine.scan()
+    let merged = 0
+    const port = await node(a, { onMerged: () => merged++ }).serve(0)
+    const pusher = await session(port, h, 'phone')
+    const puller = await session(port, h, 'phone')
+    // While in the household the session gives what it holds.
+    await puller.ch.write({ t: 'pull', since: 0 })
+    expect((await puller.ch.read()).records?.map((r) => r.key)).toEqual(['M|acc|1'])
+    const held = a.records.since(0, 10)
+
+    // Left, the connection not cut: a removal pushed on it is not taken, and not answered.
+    a.store.h = null
+    await pusher.ch.write({
+      t: 'push',
+      records: [
+        { type: SyncTypes.PROGRESS, key: 'M|acc|1', value: null, updatedAt: 9000, origin: 'phone' }
+      ],
+      next: 7
+    })
+    expect((await refusal(pusher.ch.read())).message, 'no ok').toBe('Connexion fermée')
+    await pusher.closed
+    expect(pusher.socket.bytesRead, 'nothing answered after the who').toBe(pusher.answered)
+    expect(a.progress.data.get('M|acc|1')).toBe('film')
+    expect(a.records.since(0, 10)).toEqual(held)
+    expect(a.store.cursors.size, 'its cursor is not moved either').toBe(0)
+    expect(merged).toBe(0)
+
+    // In another household by now: nothing is given on the old connection.
+    a.store.h = createHousehold()
+    const before = puller.socket.bytesRead
+    await puller.ch.write({ t: 'pull', since: 0 })
+    expect((await refusal(puller.ch.read())).message, 'no records').toBe('Connexion fermée')
+    await puller.closed
+    expect(puller.socket.bytesRead).toBe(before)
+  })
+
+  it('gives the household of a code to nobody once it is in another household', async () => {
+    // In another household before the proof arrives: refused before anything is prepared.
+    const a = new Device('box')
+    const joined: string[] = []
+    const nodeA = node(a, { onPaired: (dev) => joined.push(dev.id) })
+    const port = await nodeA.serve(0)
+    const shown = nodeA.startPairing('111111', 60_000)
+    const other = createHousehold()
+    a.store.h = other
+    let scans = 0
+    const snapshot = a.progress.snapshot.bind(a.progress)
+    a.progress.snapshot = () => {
+      scans++
+      return snapshot()
+    }
+    const b = new Device('phone')
+    const e = await refusal(node(b).pair(HOST, port, '111111'))
+    expect(e.message).toBe("Déjà associé à d'autres appareils")
+    expect((e as PairError).guessed).toBe(true)
+    expect(b.store.h, 'nobody joins').toBeNull()
+    expect(a.store.h, 'its household is the one it had').toBe(other)
+    expect(a.store.seenPeers.size).toBe(0)
+    expect(joined).toEqual([])
+    expect(scans, 'refused before its data is read').toBe(0)
+    expect(nodeA.pairing, 'the code is not spent').toBe(shown)
+    expect(shown.done).toBe(false)
+
+    // In another household while its data is being read, after the proof was accepted.
+    const c = new Device('tv')
+    const nodeC = node(c, { onPaired: (dev) => joined.push(dev.id) })
+    const portC = await nodeC.serve(0)
+    nodeC.startPairing('222222', 60_000)
+    const late = createHousehold()
+    c.progress.snapshot = () => {
+      c.store.h = late
+      return new Map()
+    }
+    const d = new Device('tablet')
+    const e2 = await refusal(node(d).pair(HOST, portC, '222222'))
+    expect(e2.message).toBe("Déjà associé à d'autres appareils")
+    expect(d.store.h).toBeNull()
+    expect(c.store.h).toBe(late)
+    expect(c.store.seenPeers.size).toBe(0)
+    expect(joined).toEqual([])
+  })
+
+  it('does not join a household from inside another one', async () => {
+    const a = new Device('box')
+    const nodeA = node(a)
+    const port = await nodeA.serve(0)
+    nodeA.startPairing('111111', 60_000)
+    const b = new Device('phone')
+    const mine = createHousehold()
+    b.store.h = mine
+    const e = await refusal(node(b).pair(HOST, port, '111111'))
+    expect(e).toBeInstanceOf(PairError)
+    expect(e.message).toBe("Déjà associé à d'autres appareils")
+    expect((e as PairError).guessed, 'the code was spent').toBe(true)
+    expect(b.store.h, 'still in its own household').toBe(mine)
+    expect(b.store.seenPeers.size, 'the other device is not one of its own').toBe(0)
+  })
+
+  it('shows only the app’s own refusals, never a text chosen by a device that proved nothing', async () => {
+    const refused = "Refusé par l'autre appareil"
+    const foreign = 'Mise à jour requise : ouvrez http://example.invalid'
+    for (const own of [
+      "Aucun ajout d'appareil en cours sur cet appareil",
+      "Code incorrect. Trop d'essais : demandez un nouveau code.",
+      'Code incorrect',
+      'Code déjà utilisé',
+      'Échange invalide',
+      'Pas de la même maison',
+      "Déjà associé à d'autres appareils"
+    ]) {
+      expect(knownRefusal(own)).toBe(own)
+    }
+    for (const other of [
+      foreign,
+      '',
+      'code incorrect',
+      'Code incorrect ',
+      'Code incorrect\n' + foreign
+    ])
+      expect(knownRefusal(other), other).toBe(refused)
+
+    // Pairing, refused at the first message.
+    const b = new Device('phone')
+    const first = await fakeHost(async (io) => {
+      await io.readPlain()
+      await io.writePlain({ t: 'error', error: foreign })
+    })
+    const e1 = await refusal(node(b).pair(HOST, first, '111111'))
+    expect(e1).toBeInstanceOf(PairError)
+    expect(e1.message).toBe(refused)
+    expect((e1 as PairError).guessed).toBe(false)
+
+    // Pairing, refused after the proof (a device that doesn't know the code can do this too).
+    const answering = (error: string): Promise<number> =>
+      fakeHost(async (io) => {
+        await io.readPlain()
+        await io.writePlain({ t: 'pair', x: b64(new PakeSession('999999', false).message) })
+        await io.readPlain()
+        await io.writePlain({ t: 'error', error })
+      })
+    const e2 = await refusal(node(b).pair(HOST, await answering(foreign), '111111'))
+    expect(e2.message).toBe(refused)
+    expect((e2 as PairError).guessed).toBe(true)
+    // One of the app's own is shown as it is.
+    const e3 = await refusal(node(b).pair(HOST, await answering('Code déjà utilisé'), '111111'))
+    expect(e3.message).toBe('Code déjà utilisé')
+    expect(b.store.h).toBeNull()
+
+    // A sync, refused at the hello.
+    const hello = await fakeHost(async (io) => {
+      await io.readPlain()
+      await io.writePlain({ t: 'error', error: foreign })
+    })
+    b.store.h = createHousehold()
+    const e4 = await refusal(node(b).syncWith(HOST, hello))
+    expect(e4).toBeInstanceOf(SyncError)
+    expect(e4.message).toBe(refused)
   })
 })

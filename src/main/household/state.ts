@@ -192,12 +192,28 @@ export class HouseholdState implements NodeStore {
     }
   }
 
+  /** The last write failed: the file on disk is older than what is held here. */
+  private unsaved = false
+
   private save(): void {
     if (!this.path) return
+    this.unsaved = true
     // Whole under another name, then moved into place: never half a file.
     const tmp = `${this.path}.tmp`
     writeFileSync(tmp, JSON.stringify(this.file), { encoding: 'utf8', mode: 0o600 })
     renameSync(tmp, this.path)
+    this.unsaved = false
+  }
+
+  /** Writes again what a failed write left unsaved. False while it still can't be written. */
+  flush(): boolean {
+    if (!this.unsaved) return true
+    try {
+      this.save()
+      return true
+    } catch {
+      return false
+    }
   }
 
   private changed(): void {
@@ -290,9 +306,17 @@ export class HouseholdState implements NodeStore {
   }
 
   /** Leaves the household: forgets its key, its devices and the records held of it. */
+  /**
+   * Out of the household here even when the file can't be written (it throws then, after
+   * telling the listeners): see [flush].
+   */
   leave(): void {
     this.forgetHousehold()
-    this.changed()
+    try {
+      this.save()
+    } finally {
+      for (const l of this.listeners) l()
+    }
   }
 
   /**

@@ -2,10 +2,20 @@
  * What this PC keeps of the household between runs (`household.json`): the secrets are
  * sealed, nothing unreadable is guessed, and the two record stores behave as one.
  */
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import fs, {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SyncEngine } from '@main/household/engine'
 import {
   MemoryRecordStore,
@@ -300,6 +310,79 @@ describe('household state on this PC', () => {
     expect(split.get(SyncTypes.SETTING, 'tmdbKey')?.value).toBe('key')
     split.clear()
     expect(engine.since(0).records).toEqual([])
+  })
+
+  it('is out of the household even when leaving cannot be written, and writes it once it can', () => {
+    const path = file()
+    const s = new HouseholdState(path, sealer(), 'PC')
+    s.join({ id: 'h1', key: KEY })
+    s.seen({ id: 'box', name: 'Box' }, '192.168.1.20', 47820)
+    s.secretRecords.put(record(SyncTypes.PROVIDER, 'acc', 'secret'), false)
+    const id = s.device.id
+    let told = 0
+    s.onChange(() => told++)
+    const stored = (): { householdEnc: string | null } =>
+      JSON.parse(readFileSync(path, 'utf8')) as { householdEnc: string | null }
+
+    // A folder where the file is first written whole: nothing can be written there.
+    mkdirSync(`${path}.tmp`)
+    expect(() => s.leave()).toThrow()
+    expect(s.household(), 'out of it here all the same').toBeNull()
+    expect(s.peers()).toEqual([])
+    expect(s.secretRecords.all(SyncTypes.PROVIDER)).toEqual([])
+    expect(told, 'who listens is told').toBe(1)
+    expect(stored().householdEnc, 'the file is the older one').not.toBeNull()
+    expect(s.flush(), 'still not written').toBe(false)
+    expect(stored().householdEnc).not.toBeNull()
+
+    rmSync(`${path}.tmp`, { recursive: true })
+    expect(s.flush(), 'written now').toBe(true)
+    expect(stored().householdEnc).toBeNull()
+    const again = new HouseholdState(path, sealer(), 'PC')
+    expect(again.household()).toBeNull()
+    expect(again.peers()).toEqual([])
+    expect(again.device.id, 'still the same device').toBe(id)
+    expect(s.flush(), 'nothing left to write').toBe(true)
+  })
+
+  it('writes the file whole beside itself and moves it into place, never over the one there', () => {
+    const path = file()
+    const s = new HouseholdState(path, sealer(), 'PC')
+    s.join({ id: 'h1', key: KEY })
+    s.setCursor('box', 'e1', 1)
+    const before = readFileSync(path, 'utf8')
+    // A second name for the file as it is now: written in place, it would change with it.
+    const kept = `${path}.kept`
+    linkSync(path, kept)
+    s.setCursor('box', 'e1', 2)
+    expect(readFileSync(kept, 'utf8'), 'the file that was there is not written to').toBe(before)
+    expect(readFileSync(path, 'utf8')).not.toBe(before)
+    expect(existsSync(`${path}.tmp`), 'moved, not copied').toBe(false)
+    expect(new HouseholdState(path, sealer(), 'PC').cursor('box', 'e1')).toBe(2)
+
+    // The new file can't be written: the one in place is left as it was.
+    const second = readFileSync(path, 'utf8')
+    mkdirSync(`${path}.tmp`)
+    expect(() => s.setCursor('box', 'e1', 3)).toThrow()
+    expect(readFileSync(path, 'utf8')).toBe(second)
+    rmSync(`${path}.tmp`, { recursive: true })
+
+    // It is written but can't be moved: the same.
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('disk')
+    })
+    syncBuiltinESMExports()
+    try {
+      expect(() => s.setCursor('box', 'e1', 4)).toThrow('disk')
+      expect(rename).toHaveBeenCalledWith(`${path}.tmp`, path)
+      expect(readFileSync(path, 'utf8')).toBe(second)
+      expect(s.flush()).toBe(false)
+    } finally {
+      rename.mockRestore()
+      syncBuiltinESMExports()
+    }
+    expect(s.flush()).toBe(true)
+    expect(new HouseholdState(path, sealer(), 'PC').cursor('box', 'e1')).toBe(4)
   })
 
   it('draws codes of six digits', () => {

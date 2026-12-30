@@ -9,6 +9,7 @@
  */
 
 import type { EventEmitter } from 'node:events'
+import { isIPv4 } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { Bonjour, type Browser, type Service } from 'bonjour-service'
 import { isLanAddress } from './lan'
@@ -108,6 +109,50 @@ export function lanAddresses(
   return out
 }
 
+/** A network this computer is on: one of its IPv4 addresses and the mask that goes with it. */
+export interface LocalNetwork {
+  address: string
+  netmask: string
+}
+
+/** The home-range IPv4 networks this computer is on (`loopback`: its own too, for tests). */
+export function lanNetworks(
+  loopback = false,
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()
+): LocalNetwork[] {
+  const out: LocalNetwork[] = []
+  for (const list of Object.values(interfaces)) {
+    for (const a of list ?? []) {
+      if (a.family === 'IPv4' && (loopback || !a.internal) && isLanAddress(a.address, loopback))
+        out.push({ address: a.address, netmask: a.netmask })
+    }
+  }
+  return out
+}
+
+function v4Number(text: string): number | null {
+  if (!isIPv4(text)) return null
+  return text.split('.').reduce((n, part) => n * 256 + Number(part), 0)
+}
+
+/** True when the IPv4 address `host` is on one of `networks`. */
+export function onSameNetwork(host: string, networks: readonly LocalNetwork[]): boolean {
+  const h = v4Number(host)
+  if (h === null) return false
+  return networks.some((n) => {
+    const a = v4Number(n.address)
+    const m = v4Number(n.netmask)
+    // A mask of nothing would make every address a neighbour.
+    if (a === null || m === null || m === 0) return false
+    // Compared a half at a time: the bitwise operators work on 32 signed bits.
+    const same = (x: number, y: number, mask: number): boolean => ((x ^ y) & mask) === 0
+    return (
+      same(Math.floor(h / 65536), Math.floor(a / 65536), Math.floor(m / 65536)) &&
+      same(h % 65536, a % 65536, m % 65536)
+    )
+  })
+}
+
 /** The records announced, without the addresses that aren't home network IPv4 ones. */
 export function keepLanRecords<T extends { type: string; data: unknown }>(records: T[]): T[] {
   return records.filter(
@@ -124,23 +169,28 @@ export class BonjourDiscovery implements Discovery {
   /** False once the network refused multicast DNS (port taken, no permission). */
   available = true
 
+  /** `options`: the library's own (tests give it a stand-in socket). */
   constructor(
     private readonly events: DiscoveryEvents,
-    private readonly onError: (e: unknown) => void = () => undefined
+    private readonly onError: (e: unknown) => void = () => undefined,
+    private readonly options: Record<string, unknown> = {}
   ) {}
 
   private open(): Bonjour | null {
     if (this.bonjour || !this.available) return this.bonjour
     try {
-      const bonjour = new Bonjour({}, (e: unknown) => this.onError(e))
-      // The library leaves socket errors unlistened: one would end the whole app.
-      const mdns = (bonjour as unknown as { server: { mdns: EventEmitter } }).server.mdns
-      mdns.on('error', (e: unknown) => {
-        this.available = false
-        this.onError(e)
-        this.close()
-      })
-      mdns.on('warning', () => undefined)
+      const bonjour = new Bonjour(this.options, (e: unknown) => this.onError(e))
+      try {
+        this.prepare(bonjour)
+      } catch (e) {
+        // Not left behind with its socket open and nobody listening to its errors.
+        try {
+          bonjour.destroy()
+        } catch {
+          // Nothing more can be done with it.
+        }
+        throw e
+      }
       this.bonjour = bonjour
     } catch (e) {
       this.available = false
@@ -149,6 +199,41 @@ export class BonjourDiscovery implements Discovery {
     return this.bonjour
   }
 
+  /**
+   * Two things the library doesn't offer, done through its internals (its version is pinned;
+   * with another one where they have moved this throws, and nothing is announced or searched).
+   */
+  private prepare(bonjour: Bonjour): void {
+    const inside = bonjour as unknown as {
+      server?: { mdns?: EventEmitter }
+      registry?: { announce?: (server: unknown, service: Service) => void }
+    }
+    const mdns = inside.server?.mdns
+    const registry = inside.registry
+    const announce = registry?.announce
+    if (!mdns || typeof mdns.on !== 'function' || !registry || typeof announce !== 'function')
+      throw new Error('bonjour-service: unexpected version')
+    // It leaves socket errors unlistened: one would end the whole app.
+    mdns.on('error', (e: unknown) => {
+      this.available = false
+      this.onError(e)
+      this.close()
+    })
+    mdns.on('warning', () => undefined)
+    // It announces every IPv4 address of the computer (VPN, carrier, public ones too). The
+    // records are read once, when the announcement starts, for the answers and for every
+    // repeat: so they are filtered here, before that first reading.
+    registry.announce = (server, service) => {
+      const records = service.records.bind(service)
+      service.records = () => keepLanRecords(records())
+      this.filtered = true
+      announce.call(registry, server, service)
+    }
+  }
+
+  /** The announcement being published went through the address filter. */
+  private filtered = false
+
   advertise(deviceId: string, port: number, tag: string, pairing: boolean): void {
     this.unadvertise()
     const bonjour = this.open()
@@ -156,6 +241,7 @@ export class BonjourDiscovery implements Discovery {
     const name = serviceName(deviceId)
     this.ownName = name
     try {
+      this.filtered = false
       const service = bonjour.publish({
         name,
         type: TYPE,
@@ -167,9 +253,12 @@ export class BonjourDiscovery implements Discovery {
         probe: false,
         disableIPv6: true
       })
-      const records = service.records.bind(service)
-      service.records = () => keepLanRecords(records())
       this.service = service
+      if (!this.filtered) {
+        // Published another way than the one filtered above: withdrawn at once.
+        this.unadvertise()
+        throw new Error('bonjour-service: announcement not filtered')
+      }
     } catch (e) {
       this.onError(e)
     }

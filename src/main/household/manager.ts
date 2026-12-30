@@ -3,8 +3,13 @@
  * the Android app's `SyncManager.kt`.
  *
  * Nothing touches the network until the person asks: the server, the announcement and the
- * search run only while this PC is in a household, shows a code, or is joining one. So
- * someone who never opens this setting never gets a firewall question for it.
+ * search run only while this PC shows a code, is joining a household, or is in one and on
+ * its network (see `atHome`). So someone who never opens this setting never gets a firewall
+ * question for it, and a PC taken to a network in another address range says nothing of
+ * itself there. Only that: a café or an office in the same range as the home (192.168.1.x
+ * and 192.168.0.x are everywhere) is taken for it, and the PC listens and announces its
+ * device id and household tag there as at home. Nothing of the data is reachable either way
+ * without the household key.
  *
  * Light by design, as on Android: a change here is sent half a second later, a device that
  * appears is synced with at once, and every five minutes a check with each device catches
@@ -13,7 +18,13 @@
 
 import type { HouseholdStatus } from '@shared/types/household'
 import { householdTag } from './crypto'
-import type { Discovery, Found } from './discovery'
+import {
+  lanNetworks,
+  onSameNetwork,
+  type Discovery,
+  type Found,
+  type LocalNetwork
+} from './discovery'
 import { SyncEngine, type SyncSource } from './engine'
 import { DEFAULT_PORT, SyncNode } from './node'
 import type { RecordStore } from './records'
@@ -31,6 +42,12 @@ const RESTART =
   "Le chiffrement du système n'était pas disponible à l'ouverture. Relancez l'application."
 const ALREADY_MEMBER =
   "Cet ordinateur est déjà associé à d'autres appareils. Quittez d'abord « Appareils de la maison »."
+const BUSY = 'Une association est en cours sur cet ordinateur. Patientez un instant.'
+const LEAVE_UNSAVED =
+  "Cet ordinateur a quitté la maison, mais le disque a refusé de l'enregistrer. L'application réessaie ; fermée avant d'y arriver, elle y reviendrait."
+/** How long « Synchroniser maintenant » looks for the household away from its known network. */
+const LOOK_MS = 60_000
+const MAX_NAME = 40
 const NOT_FOUND =
   "Aucun appareil trouvé. Sur l'autre appareil : Réglages › Appareils de la maison › Ajouter un appareil (même Wi-Fi)."
 
@@ -51,6 +68,8 @@ export interface ManagerOptions {
   port?: number
   /** How long a device showing a code is waited for when joining (tests). */
   searchMs?: number
+  /** The home-range networks this computer is on now (tests; default: read from the OS). */
+  networks?: () => LocalNetwork[]
 }
 
 export class HouseholdManager {
@@ -72,6 +91,13 @@ export class HouseholdManager {
   private joining = false
   private scanTimer: NodeJS.Timeout | null = null
   private checkTimer: NodeJS.Timeout | null = null
+  private lookTimer: NodeJS.Timeout | null = null
+  /** Until when the household is looked for on a network it isn't known on. */
+  private lookUntil = 0
+  /** In a household, and on a network where none of its devices was reached. */
+  private away = false
+  /** What is announced now (null: nothing), so that the same isn't announced again. */
+  private announced: string | null = null
   /** One sync at a time. */
   private syncTail: Promise<unknown> = Promise.resolve()
   /** Server and announcement changes, in the order asked. */
@@ -96,7 +122,9 @@ export class HouseholdManager {
       },
       onPaired: (dev) => {
         this.clearPairing()
-        this.options.onMessage?.(`${dev.name} ajouté`)
+        // The other device chose its name: a short one only goes into this app's sentence.
+        const name = dev.name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME)
+        this.options.onMessage?.(`${name || 'Appareil'} ajouté`)
         void this.announce()
         this.notify()
       },
@@ -125,9 +153,30 @@ export class HouseholdManager {
       // Tried again, and then refused aloud, before a household is entered.
     }
     void this.announce()
-    if (this.state.household()) void this.scanAndSend().then(() => this.syncAll())
-    this.checkTimer = setInterval(() => void this.syncAll(), CHECK_MS)
+    if (this.state.household()) {
+      void this.retryWaiting()
+        .then(() => this.scanAndSend())
+        .then(() => this.syncAll())
+    }
+    this.checkTimer = setInterval(() => this.check(), CHECK_MS)
     this.checkTimer.unref()
+  }
+
+  /** Every five minutes: what a failed write or a change of network left behind, then a sync. */
+  private check(): void {
+    this.state.flush()
+    void this.announce()
+    void this.retryWaiting().then(() => this.syncAll())
+  }
+
+  /**
+   * What arrived and could not be applied then (a write that failed, a provider not here
+   * yet) is tried again when the app opens and at each check: otherwise it would stay behind
+   * on this PC with nothing said.
+   */
+  private async retryWaiting(): Promise<void> {
+    if (!this.state.household()) return
+    await this.engine.retryPending().catch(() => undefined)
   }
 
   /** The app closes: what isn't sent yet goes now, then everything stops. */
@@ -135,11 +184,14 @@ export class HouseholdManager {
     if (!this.started) return
     if (this.scanTimer) clearTimeout(this.scanTimer)
     if (this.checkTimer) clearInterval(this.checkTimer)
+    if (this.lookTimer) clearTimeout(this.lookTimer)
     this.scanTimer = null
     this.checkTimer = null
+    this.lookTimer = null
     this.clearPairing()
     if (this.state.household()) await this.scanAndSend().catch(() => undefined)
     this.started = false
+    this.state.flush()
     await this.announce()
     this.discovery.close()
   }
@@ -149,6 +201,7 @@ export class HouseholdManager {
       available: this.state.available(),
       discovery: this.discovery.available !== false,
       member: this.state.household() !== null,
+      away: this.away,
       deviceName: this.state.device.name,
       peers: this.state
         .peers()
@@ -193,26 +246,55 @@ export class HouseholdManager {
 
   // ------------------------------------------------------------------ network
 
-  /** Server, announcement and search while there is a household or a code shown. */
+  private networks(): LocalNetwork[] {
+    return this.options.networks?.() ?? lanNetworks(this.options.allowLoopback ?? false)
+  }
+
+  /**
+   * This computer is on a network where a device of the household was last reached. A PC
+   * that travels (a café, an office, a VPN) is in a home address range there too: without
+   * this it would listen and tell its device id and household tag to every such network.
+   */
+  private atHome(networks: readonly LocalNetwork[]): boolean {
+    return this.state.peers().some((p) => onSameNetwork(p.host, networks))
+  }
+
+  /**
+   * Server, announcement and search: while the person is adding a device (a code shown, a
+   * code typed), and in a household while on its network — or for a minute after
+   * « Synchroniser maintenant », which is how a household that moved (new router, new
+   * addresses) is found again.
+   */
   private announce(): Promise<void> {
     const run = this.netTail.then(async () => {
       const h = this.state.household()
-      if (!this.started || (!h && !this.pairing && !this.joining)) {
+      const networks = this.networks()
+      const member = h !== null && (this.atHome(networks) || this.now() < this.lookUntil)
+      // Said on the screen: a PC that keeps quiet must not look like one that syncs.
+      const away = this.started && h !== null && !member
+      if (away !== this.away) {
+        this.away = away
+        this.notify()
+      }
+      if (!this.started || (!member && !this.pairing && !this.joining)) {
         this.quiet()
         return
       }
       const port = await this.node.serve(this.options.port ?? DEFAULT_PORT)
-      if (h || this.pairing) {
-        this.discovery.advertise(
-          this.state.device.id,
-          port,
-          h ? householdTag(h.id) : '',
-          this.pairing !== null
-        )
+      if (member || this.pairing) {
+        const tag = h ? householdTag(h.id) : ''
+        const pairing = this.pairing !== null
+        // Announced again only when something in it changed (its addresses included).
+        const what = [port, tag, pairing, ...networks.map((n) => n.address)].join('|')
+        if (what !== this.announced) {
+          this.discovery.advertise(this.state.device.id, port, tag, pairing)
+          this.announced = what
+        }
       } else {
         this.discovery.unadvertise()
+        this.announced = null
       }
-      if (h || this.joining) this.discovery.startSearch()
+      if (member || this.joining) this.discovery.startSearch()
       else this.discovery.stopSearch()
     })
     this.netTail = run.catch(() => undefined)
@@ -221,6 +303,7 @@ export class HouseholdManager {
 
   private quiet(): void {
     this.discovery.unadvertise()
+    this.announced = null
     this.discovery.stopSearch()
     this.node.stop()
     this.pairingHosts.clear()
@@ -262,6 +345,7 @@ export class HouseholdManager {
   }
 
   private async scanAndSend(): Promise<void> {
+    if (!this.state.household()) return
     const changed = await this.engine.scan().catch(() => false)
     if (changed) await this.syncAll()
   }
@@ -298,6 +382,19 @@ export class HouseholdManager {
 
   /** « Synchroniser maintenant » : changes here first, then every device. */
   async syncNow(): Promise<boolean> {
+    // Out of a household nothing is recorded as held: what the person removes before a first
+    // device joins would otherwise be sent to it as a removal, at a meeting that is a union.
+    if (!this.started || !this.state.household()) return false
+    // The person asks: the household is looked for here too, for a moment.
+    this.lookUntil = this.now() + LOOK_MS
+    if (this.lookTimer) clearTimeout(this.lookTimer)
+    this.lookTimer = setTimeout(() => {
+      this.lookTimer = null
+      void this.announce()
+    }, LOOK_MS + 1_000)
+    this.lookTimer.unref()
+    await this.announce()
+    this.discovery.refresh()
     await this.engine.scan().catch(() => false)
     return this.syncAll()
   }
@@ -314,6 +411,9 @@ export class HouseholdManager {
   /** Shows a code for 5 minutes: a device typing it joins this PC's household. */
   startPairing(): { code: string; expiresAt: number } {
     this.requireKeychain()
+    // A code shown while this PC joins a household would give a device typing it another
+    // one, and take this PC into both.
+    if (this.joining) throw new SyncError(BUSY)
     this.clearPairing()
     this.enter()
     const code = newPairingCode()
@@ -332,6 +432,11 @@ export class HouseholdManager {
   private clearPairing(): void {
     if (this.pairingTimer) clearTimeout(this.pairingTimer)
     this.pairingTimer = null
+    // Off show, and of no use any more to an exchange already begun on it.
+    if (this.node.pairing) {
+      this.node.pairing.done = true
+      this.node.pairing.withdrawn = true
+    }
     this.node.pairing = null
     this.pairing = null
   }
@@ -354,11 +459,14 @@ export class HouseholdManager {
     // A malformed code would cost the other device one of its tries.
     const digits = code.trim()
     if (!/^\d{6}$/.test(digits)) throw new PairError('Code incorrect', false)
-    // A code on show here would let a device pull this PC into a second household.
-    if (this.pairing) this.cancelPairing()
-    this.enter()
+    if (this.joining) throw new SyncError(BUSY)
     this.joining = true
     try {
+      // A code on show here would let a device pull this PC into a second household: taken
+      // off, and what was begun on it ended, before anything else.
+      if (this.pairing) this.cancelPairing()
+      await this.node.cut()
+      this.enter()
       // Its own server first: the other device is told where to reach this one back.
       await this.announce()
       const waitUntil = Date.now() + (this.options.searchMs ?? SEARCH_MS)
@@ -401,10 +509,20 @@ export class HouseholdManager {
 
   /** Leaves the household; this PC keeps its data, the others forget nothing either. */
   async leave(): Promise<void> {
+    if (this.joining) throw new SyncError(BUSY)
     this.clearPairing()
-    // After the exchange under way, so that it writes nothing once the records are cleared.
+    let unsaved = false
+    // After the exchange this PC started, so that it writes nothing once the records are
+    // cleared; and with every connection a device holds open here cut first, so that none
+    // goes on giving or taking under the household just left — or the next one.
     await this.locked(async () => {
-      this.state.leave()
+      await this.node.cut()
+      try {
+        this.state.leave()
+      } catch {
+        // Out of the household all the same; the file is written again later (`check`).
+        unsaved = true
+      }
       try {
         this.records.clear()
       } catch {
@@ -412,8 +530,11 @@ export class HouseholdManager {
       }
     })
     this.lastSync = null
+    this.lookUntil = 0
+    // Whatever the disk did: off the network, and the screen told.
     await this.announce()
     this.notify()
+    if (unsaved) throw new SyncError(LEAVE_UNSAVED)
   }
 
   forget(peerId: string): void {

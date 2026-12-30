@@ -34,6 +34,26 @@ const INVALID = 'Échange invalide'
 const TIMEOUT_MS = 15_000
 const CONNECT_MS = 4_000
 const LINGER_MS = 2_000
+const REFUSED = "Refusé par l'autre appareil"
+const OTHER_HOUSEHOLD = "Déjà associé à d'autres appareils"
+/**
+ * What a device may be quoted saying before it has proven anything (the code, or the
+ * household key): the app's own refusals, as both apps word them. Anything else it sends
+ * is not shown — the person would read it as this app speaking.
+ */
+const KNOWN_REFUSALS: ReadonlySet<string> = new Set([
+  "Aucun ajout d'appareil en cours sur cet appareil",
+  TOO_MANY,
+  'Code incorrect',
+  'Code déjà utilisé',
+  INVALID,
+  'Pas de la même maison',
+  OTHER_HOUSEHOLD
+])
+
+export function knownRefusal(error: string): string {
+  return KNOWN_REFUSALS.has(error) ? error : REFUSED
+}
 
 /** The devices sharing one key (32 random bytes, made by the first device, given when pairing). */
 export interface Household {
@@ -64,6 +84,8 @@ export class PairingHost {
   /** Attempts taken, counted when they start (parallel connections can't exceed the limit). */
   attempts = 0
   done = false
+  /** Taken off show by the person or by time: nobody joins on it any more, even mid-way. */
+  withdrawn = false
 
   constructor(
     readonly code: string,
@@ -105,6 +127,8 @@ export class SyncNode {
 
   private serving: Promise<Server> | null = null
   private connections = 0
+  /** The connections being answered, each with the end of its handling. */
+  private readonly answering = new Map<Socket, Promise<void>>()
   private readonly now: () => number
   private readonly allowLoopback: boolean
 
@@ -157,6 +181,7 @@ export class SyncNode {
     return server
   }
 
+  /** No more connections taken, and those open are cut. */
   stop(): void {
     const serving = this.serving
     this.serving = null
@@ -165,6 +190,20 @@ export class SyncNode {
       (server) => server.close(),
       () => undefined
     )
+    for (const socket of this.answering.keys()) socket.destroy()
+  }
+
+  /**
+   * Cuts every connection being answered and waits until none is handled any more: what a
+   * device holds open stops there, whatever household it was opened for. The caller changes
+   * household right after (in the same turn), so nothing is taken in or given in between.
+   */
+  async cut(): Promise<void> {
+    while (this.answering.size > 0) {
+      const open = [...this.answering]
+      for (const [socket] of open) socket.destroy()
+      await Promise.allSettled(open.map(([, done]) => done))
+    }
   }
 
   private accept(socket: Socket): void {
@@ -178,15 +217,17 @@ export class SyncNode {
     this.connections++
     socket.once('close', () => this.connections--)
     const io = new FrameIo(socket, TIMEOUT_MS)
-    this.handle(socket, io)
+    const done = this.handle(socket, io)
       .catch(() => undefined)
       .finally(() => {
+        this.answering.delete(socket)
         // Ended, not cut: the last answer (a refusal, often) must reach the other device.
         // Nothing it still sends is kept, and it is cut shortly after whatever it does.
         io.discard()
         socket.end()
         setTimeout(() => socket.destroy(), LINGER_MS).unref()
       })
+    this.answering.set(socket, done)
   }
 
   private async handle(socket: Socket, io: FrameIo): Promise<void> {
@@ -216,6 +257,9 @@ export class SyncNode {
     })
     for (;;) {
       const m = await ch.read()
+      // The household is the one this connection was opened for, at every message: left or
+      // changed since, nothing more is taken in or given on it.
+      if (this.store.household()?.id !== h.id) return
       if (m.t === 'pull') {
         const page = this.engine.since(m.since ?? 0)
         await ch.write({ t: 'records', records: page.records, next: page.next, more: page.full })
@@ -283,10 +327,20 @@ export class SyncNode {
     if (!joiner) return io.writePlain({ t: 'error', error: INVALID })
     // One device per code, even if two prove it at the same moment.
     if (p.done) return io.writePlain({ t: 'error', error: 'Code déjà utilisé' })
+    // A code gives the household it was shown for. If this device is in another one by now,
+    // nobody is taken into either.
+    const mine = (): boolean => {
+      const now = this.store.household()
+      return !now || now.id === p.household.id
+    }
+    if (!mine()) return io.writePlain({ t: 'error', error: OTHER_HOUSEHOLD })
     p.done = true
-    if (this.pairing === p) this.pairing = null
-    // Its data recorded before the other device asks for it (right after this answer).
+    // Its data recorded before the other device asks for it (right after this answer). The
+    // code stays this node's meanwhile, so that taking it off show is seen here.
     await this.engine.scan().catch(() => false)
+    if (p.withdrawn) return io.writePlain({ t: 'error', error: 'Code déjà utilisé' })
+    if (!mine()) return io.writePlain({ t: 'error', error: OTHER_HOUSEHOLD })
+    if (this.pairing === p) this.pairing = null
     const invitation = { h: p.household.id, key: b64(p.household.key), dev: this.store.device }
     const box = gcmSeal(keys.enc, Buffer.from(JSON.stringify(invitation), 'utf8'))
     // In the household, with the new device known, before it gets the answer: it syncs at once.
@@ -324,7 +378,7 @@ export class SyncNode {
       const session = new PakeSession(code, true)
       await io.writePlain({ t: 'pair', x: b64(session.message) })
       const reply = await io.readPlain()
-      if (reply.error !== undefined) throw new PairError(reply.error, false)
+      if (reply.error !== undefined) throw new PairError(knownRefusal(reply.error), false)
       const other = unb64(reply.x)
       const keys = other && session.keys(other)
       if (!keys) throw new PairError(INVALID, false)
@@ -344,7 +398,7 @@ export class SyncNode {
           ? e
           : new PairError(e instanceof SyncError ? e.message : INVALID, true)
       }
-      if (done.error !== undefined) throw new PairError(done.error, true)
+      if (done.error !== undefined) throw new PairError(knownRefusal(done.error), true)
       if (!constantEquals(unb64(done.c) ?? Buffer.alloc(0), keys.serverConfirm()))
         throw new PairError('Code incorrect', true)
       let household: Household
@@ -363,6 +417,9 @@ export class SyncNode {
       } catch {
         throw new PairError(INVALID, true)
       }
+      // Never from one household into another: left first, knowingly.
+      const now = this.store.household()
+      if (now && now.id !== household.id) throw new PairError(OTHER_HOUSEHOLD, true)
       this.store.join(household)
       this.store.seen(dev, host, port)
       return dev
@@ -426,7 +483,7 @@ export class SyncNode {
       const nc = randomBytes(NONCE_BYTES)
       await io.writePlain({ t: 'hello', h: householdTag(h.id), n: b64(nc) })
       const hello = await io.readPlain()
-      if (hello.error !== undefined) throw new SyncError(hello.error)
+      if (hello.error !== undefined) throw new SyncError(knownRefusal(hello.error))
       const ns = unb64(hello.n)
       if (!ns || ns.length !== NONCE_BYTES) throw new SyncError(INVALID)
       const ch = new SecureChannel(io, h.key, nc, ns, true)

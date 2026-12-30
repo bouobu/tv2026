@@ -18,6 +18,11 @@ export interface HouseholdStatus {
   discovery: boolean
   /** Ce PC fait partie d'un foyer. */
   member: boolean
+  /**
+   * Dans un foyer, mais sur un réseau où aucun de ses appareils n'a été joint : ce PC n'y
+   * écoute pas et ne s'y annonce pas (« Synchroniser maintenant » l'y fait chercher).
+   */
+  away: boolean
   deviceName: string
   peers: HouseholdPeer[]
   /** Le code affiché pour ajouter un appareil, s'il y en a un. */

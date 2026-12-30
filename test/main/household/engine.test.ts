@@ -317,6 +317,36 @@ describe('household sync engine', () => {
     expect(await b.engine.scan()).toBe(false)
   })
 
+  it('takes its starting point when the record arrives, not at the next look', async () => {
+    const a = new Device('a', 1000)
+    const b = new Device('b', 1000)
+    for (const k of ['changed', 'removed']) a.progress.data.set(k, '10 min')
+    await a.engine.scan()
+    await exchange(a, b)
+    for (const k of ['changed', 'removed']) a.progress.data.set(k, '50 min')
+    a.progress.data.set('new', '50 min')
+    await a.engine.scan()
+    for (const k of ['changed', 'removed', 'new']) b.progress.blocked.add(k)
+    await exchange(a, b)
+
+    // The person changes B right away, before B has looked at its own data again.
+    b.progress.data.set('changed', '70 min')
+    b.progress.data.delete('removed')
+    b.progress.data.set('new', '5 min')
+    expect(await b.engine.scan()).toBe(true)
+    expect(b.records.get(SyncTypes.PROGRESS, 'changed')).toMatchObject({
+      value: '70 min',
+      origin: 'b',
+      pending: false
+    })
+    expect(b.records.get(SyncTypes.PROGRESS, 'removed')).toMatchObject({ value: null, origin: 'b' })
+    expect(b.records.get(SyncTypes.PROGRESS, 'new')).toMatchObject({ value: '5 min', origin: 'b' })
+    await exchange(b, a)
+    expect(a.progress.data.get('changed')).toBe('70 min')
+    expect(a.progress.data.has('removed')).toBe(false)
+    expect(a.progress.data.get('new')).toBe('5 min')
+  })
+
   it('takes what it has as the starting point again after a restart, for a record that waits', async () => {
     const records = new MemoryRecordStore()
     const progress = new MapSource(SyncTypes.PROGRESS)

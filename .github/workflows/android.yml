@@ -65,6 +65,15 @@ jobs:
           # between the PC and Android.
           HOUSEHOLD_PC_PEER: '1'
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: The live sync exchange really ran
+        # A skipped test is green. This one is the only check of the encrypted channel between
+        # the PC and Android: if it stops running, the job says so.
+        run: |
+          report=app/build/test-results/testDebugUnitTest/TEST-io.tv2026.android.core.sync.PcInteropTest.xml
+          grep -q '<testcase ' "$report"
+          grep -q ' skipped="0"' "$report"
+          grep -q ' failures="0"' "$report"
+          grep -q ' errors="0"' "$report"
       - name: Release APK (minified, unsigned)
         # The variant that gets published, built here so that a pull request fails rather than
         # a release. No key and no secret: the APKs stay unsigned and aren't kept.

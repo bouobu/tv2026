@@ -106,6 +106,13 @@ export function HouseholdCard(): ReactElement | null {
           programme ou le pare-feu l’empêche).
         </div>
       )}
+      {status.away && (
+        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Cet ordinateur ne reconnaît pas le réseau de la maison : il n’échange rien avec vos autres
+          appareils pour le moment. Si vous êtes bien chez vous (nouvelle box, par exemple), appuyez
+          sur « Synchroniser maintenant ».
+        </div>
+      )}
 
       {status.member && (
         <div className="mt-4">
