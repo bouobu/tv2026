@@ -25,13 +25,16 @@ function files(path: string): string[] {
   return readdirSync(join(ROOT, path)).flatMap((name) => files(`${path}/${name}`))
 }
 
-/** Où commence et finit chaque commentaire. L'étoile-barre-étoile d'un en-tête `accept` n'en ouvre pas un. */
+/**
+ * Où commence et finit chaque commentaire. Un `/*` n'en ouvre un qu'en début de texte ou
+ * après un blanc ou `{ ( , ; >` : celui de `video/*`, dans un texte, ne cache pas la suite.
+ */
 function comments(code: string): [start: number, end: number][] {
   const found: [number, number][] = []
   for (let at = 0; at < code.length; at++) {
     const close = code.startsWith('<!--', at)
       ? '-->'
-      : code.startsWith('/*', at) && code[at - 1] !== '*'
+      : code.startsWith('/*', at) && /^[\s{(,;>]?$/.test(code[at - 1] ?? '')
         ? '*/'
         : null
     const end = close ? code.indexOf(close, at + (close === '-->' ? 4 : 2)) : -1
@@ -60,6 +63,7 @@ describe('nom affiché', () => {
     expect(named('<!-- TV2026\nTV2026 --><p>Ouvre TV2026</p>')).toHaveLength(1)
     expect(named('/* TV2026 */ a\n// TV2026\n/** TV2026\n * TV2026 */')).toEqual([])
     expect(named("accept: '*/*'\nb('Ouvre TV2026') /* c */")).toHaveLength(1)
+    expect(named("a('type=video/*')\nb('Ouvre TV2026') /* c */")).toHaveLength(1)
     expect(named('window.TV2026Api; __TV2026_X__')).toEqual([])
   })
 
