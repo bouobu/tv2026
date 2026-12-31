@@ -25,16 +25,44 @@ function files(path: string): string[] {
   return readdirSync(join(ROOT, path)).flatMap((name) => files(`${path}/${name}`))
 }
 
-/** Le nom en toutes lettres, hors commentaires et hors identifiants (`TV2026Api`, `__TV2026_…`). */
+/** Où commence et finit chaque commentaire. L'étoile-barre-étoile d'un en-tête `accept` n'en ouvre pas un. */
+function comments(code: string): [start: number, end: number][] {
+  const found: [number, number][] = []
+  for (let at = 0; at < code.length; at++) {
+    const close = code.startsWith('<!--', at)
+      ? '-->'
+      : code.startsWith('/*', at) && code[at - 1] !== '*'
+        ? '*/'
+        : null
+    const end = close ? code.indexOf(close, at + (close === '-->' ? 4 : 2)) : -1
+    if (!close || end < 0) continue
+    found.push([at, end + close.length])
+    at = end + close.length - 1
+  }
+  return found
+}
+
+/** Les lignes où le nom est en toutes lettres, hors commentaires et identifiants (`TV2026Api`, `__TV2026_…`). */
 function named(code: string): string[] {
-  return code
-    .replace(/(?<!\*)\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '')
-    .split('\n')
-    .filter((line) => !/^\s*\/\//.test(line) && /\bTV2026\b/.test(line))
-    .map((line) => line.trim())
+  const skipped = comments(code)
+  const lines = new Map<number, string>()
+  for (const { index } of code.matchAll(/\bTV2026\b/g)) {
+    if (skipped.some(([start, end]) => index >= start && index < end)) continue
+    const start = code.lastIndexOf('\n', index) + 1
+    const line = code.slice(start).split('\n', 1)[0].trim()
+    if (!line.startsWith('//')) lines.set(start, line)
+  }
+  return [...lines.values()]
 }
 
 describe('nom affiché', () => {
+  it('ne saute que les vrais commentaires', () => {
+    expect(named('<!-- TV2026\nTV2026 --><p>Ouvre TV2026</p>')).toHaveLength(1)
+    expect(named('/* TV2026 */ a\n// TV2026\n/** TV2026\n * TV2026 */')).toEqual([])
+    expect(named("accept: '*/*'\nb('Ouvre TV2026') /* c */")).toHaveLength(1)
+    expect(named('window.TV2026Api; __TV2026_X__')).toEqual([])
+  })
+
   it('ne montre plus « TV2026 » dans les textes du PC, du téléphone et de la TV', () => {
     const all = SOURCES.flatMap(files)
     expect(all.length).toBeGreaterThan(200)
